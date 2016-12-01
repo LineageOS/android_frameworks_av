@@ -1,0 +1,872 @@
+From b9cd902802f3dea5a3d9579138e5174391b33d9c Mon Sep 17 00:00:00 2001
+From: Eric Laurent <elaurent@google.com>
+Date: Thu, 1 Dec 2016 15:28:29 -0800
+Subject: [PATCH] DO NOT MERGE - improve audio effect framwework thread safety
+
+- Reorganize handle effect creation code to make sure the effect engine
+is created with both thread and effect chain mutex held.
+- Reorganize handle disconnect code to make sure the effect engine
+is released with both thread and effect chain mutex held.
+- Protect IEffect interface methods in EffectHande with a Mutex.
+- Only pin effect if the session was acquired first.
+- Do not use strong pointer to EffectModule in EffectHandles:
+only the EffectChain has a single strong reference to the EffectModule.
+
+Bug: 32707507
+Change-Id: Ia1098cba2cd32cc2d1c9dfdff4adc2388dfed80e
+(cherry picked from commit b378b73dd7480b584340b8028802c9ca2d625123)
+---
+ services/audioflinger/AudioFlinger.cpp        |  23 +-
+ services/audioflinger/AudioFlinger.h          |   1 +
+ services/audioflinger/Effects.cpp             | 226 +++++++++++-------
+ services/audioflinger/Effects.h               |  37 ++-
+ services/audioflinger/Threads.cpp             |  45 +++-
+ services/audioflinger/Threads.h               |   7 +-
+ .../audiopolicy/AudioPolicyInterfaceImpl.cpp  |   5 +-
+ 7 files changed, 226 insertions(+), 118 deletions(-)
+
+diff --git a/services/audioflinger/AudioFlinger.cpp b/services/audioflinger/AudioFlinger.cpp
+index 0c9b646..321f45e 100644
+--- a/services/audioflinger/AudioFlinger.cpp
++++ b/services/audioflinger/AudioFlinger.cpp
+@@ -1548,7 +1548,7 @@ void AudioFlinger::removeNotificationClient(pid_t pid)
+     ALOGV("%d died, releasing its sessions", pid);
+     size_t num = mAudioSessionRefs.size();
+     bool removed = false;
+-    for (size_t i = 0; i< num; ) {
++    for (size_t i = 0; i < num; ) {
+         AudioSessionRef *ref = mAudioSessionRefs.itemAt(i);
+         ALOGV(" pid %d @ %d", ref->mPid, i);
+         if (ref->mPid == pid) {
+@@ -2599,7 +2599,7 @@ void AudioFlinger::acquireAudioSessionId(int audioSession, pid_t pid)
+     }
+ 
+     size_t num = mAudioSessionRefs.size();
+-    for (size_t i = 0; i< num; i++) {
++    for (size_t i = 0; i < num; i++) {
+         AudioSessionRef *ref = mAudioSessionRefs.editItemAt(i);
+         if (ref->mSessionid == audioSession && ref->mPid == caller) {
+             ref->mCnt++;
+@@ -2620,7 +2620,7 @@ void AudioFlinger::releaseAudioSessionId(int audioSession, pid_t pid)
+         caller = pid;
+     }
+     size_t num = mAudioSessionRefs.size();
+-    for (size_t i = 0; i< num; i++) {
++    for (size_t i = 0; i < num; i++) {
+         AudioSessionRef *ref = mAudioSessionRefs.itemAt(i);
+         if (ref->mSessionid == audioSession && ref->mPid == caller) {
+             ref->mCnt--;
+@@ -2638,6 +2638,18 @@ void AudioFlinger::releaseAudioSessionId(int audioSession, pid_t pid)
+     ALOGW_IF(caller != getpid_cached, "session id %d not found for pid %d", audioSession, caller);
+ }
+ 
++bool AudioFlinger::isSessionAcquired_l(int audioSession)
++{
++    size_t num = mAudioSessionRefs.size();
++    for (size_t i = 0; i < num; i++) {
++        AudioSessionRef *ref = mAudioSessionRefs.itemAt(i);
++        if (ref->mSessionid == audioSession) {
++            return true;
++        }
++    }
++    return false;
++}
++
+ void AudioFlinger::purgeStaleEffects_l() {
+ 
+     ALOGV("purging stale effects");
+@@ -2978,8 +2990,9 @@ sp<IEffect> AudioFlinger::createEffect(
+         sp<Client> client = registerPid(pid);
+ 
+         // create effect on selected output thread
++        bool pinned = (sessionId > AUDIO_SESSION_OUTPUT_MIX) && isSessionAcquired_l(sessionId);
+         handle = thread->createEffect_l(client, effectClient, priority, sessionId,
+-                &desc, enabled, &lStatus);
++                &desc, enabled, &lStatus, pinned);
+         if (handle != 0 && id != NULL) {
+             *id = handle->id();
+         }
+@@ -3191,7 +3204,7 @@ bool AudioFlinger::updateOrphanEffectChains(const sp<AudioFlinger::EffectModule>
+     ALOGV("updateOrphanEffectChains session %d index %d", session, index);
+     if (index >= 0) {
+         sp<EffectChain> chain = mOrphanEffectChains.valueAt(index);
+-        if (chain->removeEffect_l(effect) == 0) {
++        if (chain->removeEffect_l(effect, true) == 0) {
+             ALOGV("updateOrphanEffectChains removing effect chain at index %d", index);
+             mOrphanEffectChains.removeItemsAt(index);
+         }
+diff --git a/services/audioflinger/AudioFlinger.h b/services/audioflinger/AudioFlinger.h
+index 60eed29..5d1538d 100644
+--- a/services/audioflinger/AudioFlinger.h
++++ b/services/audioflinger/AudioFlinger.h
+@@ -739,6 +739,7 @@ private:
+                 void        removeNotificationClient(pid_t pid);
+                 bool isNonOffloadableGlobalEffectEnabled_l();
+                 void onNonOffloadableGlobalEffectEnable();
++                bool isSessionAcquired_l(int audioSession);
+ 
+                 // Store an effect chain to mOrphanEffectChains keyed vector.
+                 // Called when a thread exits and effects are still attached to it.
+diff --git a/services/audioflinger/Effects.cpp b/services/audioflinger/Effects.cpp
+index 0e469d2..2151377 100644
+--- a/services/audioflinger/Effects.cpp
++++ b/services/audioflinger/Effects.cpp
+@@ -79,8 +79,9 @@ AudioFlinger::EffectModule::EffectModule(ThreadBase *thread,
+                                         const wp<AudioFlinger::EffectChain>& chain,
+                                         effect_descriptor_t *desc,
+                                         int id,
+-                                        int sessionId)
+-    : mPinned(sessionId > AUDIO_SESSION_OUTPUT_MIX),
++                                        int sessionId,
++                                        bool pinned)
++    : mPinned(pinned),
+       mThread(thread), mChain(chain), mId(id), mSessionId(sessionId),
+       mDescriptor(*desc),
+       // mConfig is set by configure() and not used before then
+@@ -99,7 +100,7 @@ AudioFlinger::EffectModule::EffectModule(ThreadBase *thread,
+       mAudioFlinger(thread->mAudioFlinger)
+ #endif
+ {
+-    ALOGV("Constructor %p", this);
++    ALOGV("Constructor %p pinned %d", this, pinned);
+     int lStatus;
+ 
+     // create effect engine from effect factory
+@@ -114,6 +115,8 @@ AudioFlinger::EffectModule::EffectModule(ThreadBase *thread,
+         goto Error;
+     }
+ 
++    setOffloaded(thread->type() == ThreadBase::OFFLOAD, thread->id());
++
+     ALOGV("Constructor success name %s, Interface %p", mDescriptor.name, mEffectInterface);
+     return;
+ Error:
+@@ -126,9 +129,8 @@ AudioFlinger::EffectModule::~EffectModule()
+ {
+     ALOGV("Destructor %p", this);
+     if (mEffectInterface != NULL) {
+-        remove_effect_from_hal_l();
+-        // release effect engine
+-        EffectRelease(mEffectInterface);
++        ALOGW("EffectModule %p destructor called with unreleased interface", this);
++        release_l();
+     }
+ }
+ 
+@@ -143,7 +145,7 @@ status_t AudioFlinger::EffectModule::addHandle(EffectHandle *handle)
+     size_t i;
+     for (i = 0; i < size; i++) {
+         EffectHandle *h = mHandles[i];
+-        if (h == NULL || h->destroyed_l()) {
++        if (h == NULL || h->disconnected()) {
+             continue;
+         }
+         // first non destroyed handle is considered in control
+@@ -171,9 +173,14 @@ status_t AudioFlinger::EffectModule::addHandle(EffectHandle *handle)
+     return status;
+ }
+ 
+-size_t AudioFlinger::EffectModule::removeHandle(EffectHandle *handle)
++ssize_t AudioFlinger::EffectModule::removeHandle(EffectHandle *handle)
+ {
+     Mutex::Autolock _l(mLock);
++    return removeHandle_l(handle);
++}
++
++ssize_t AudioFlinger::EffectModule::removeHandle_l(EffectHandle *handle)
++{
+     size_t size = mHandles.size();
+     size_t i;
+     for (i = 0; i < size; i++) {
+@@ -182,9 +189,10 @@ size_t AudioFlinger::EffectModule::removeHandle(EffectHandle *handle)
+         }
+     }
+     if (i == size) {
+-        return size;
++        ALOGW("%s %p handle not found %p", __FUNCTION__, this, handle);
++        return BAD_VALUE;
+     }
+-    ALOGV("removeHandle() %p removed handle %p in position %d", this, handle, i);
++    ALOGV("removeHandle_l() %p removed handle %p in position %zu", this, handle, i);
+ 
+     mHandles.removeAt(i);
+     // if removed from first place, move effect control from this handle to next in line
+@@ -211,7 +219,7 @@ AudioFlinger::EffectHandle *AudioFlinger::EffectModule::controlHandle_l()
+     // the first valid handle in the list has control over the module
+     for (size_t i = 0; i < mHandles.size(); i++) {
+         EffectHandle *h = mHandles[i];
+-        if (h != NULL && !h->destroyed_l()) {
++        if (h != NULL && !h->disconnected()) {
+             return h;
+         }
+     }
+@@ -219,29 +227,22 @@ AudioFlinger::EffectHandle *AudioFlinger::EffectModule::controlHandle_l()
+     return NULL;
+ }
+ 
+-size_t AudioFlinger::EffectModule::disconnect(EffectHandle *handle, bool unpinIfLast)
++// unsafe method called when the effect parent thread has been destroyed
++ssize_t AudioFlinger::EffectModule::disconnectHandle(EffectHandle *handle, bool unpinIfLast)
+ {
+     ALOGV("disconnect() %p handle %p", this, handle);
+-    // keep a strong reference on this EffectModule to avoid calling the
+-    // destructor before we exit
+-    sp<EffectModule> keep(this);
+-    {
+-        if (removeHandle(handle) == 0) {
+-            if (!isPinned() || unpinIfLast) {
+-                sp<ThreadBase> thread = mThread.promote();
+-                if (thread != 0) {
+-                    Mutex::Autolock _l(thread->mLock);
+-                    thread->removeEffect_l(this);
+-                }
+-                sp<AudioFlinger> af = mAudioFlinger.promote();
+-                if (af != 0) {
+-                    af->updateOrphanEffectChains(this);
+-                }
+-                AudioSystem::unregisterEffect(mId);
+-            }
++    Mutex::Autolock _l(mLock);
++    ssize_t numHandles = removeHandle_l(handle);
++    if ((numHandles == 0) && (!mPinned || unpinIfLast)) {
++        AudioSystem::unregisterEffect(mId);
++        sp<AudioFlinger> af = mAudioFlinger.promote();
++        if (af != 0) {
++            mLock.unlock();
++            af->updateOrphanEffectChains(this);
++            mLock.lock();
+         }
+     }
+-    return mHandles.size();
++    return numHandles;
+ }
+ 
+ void AudioFlinger::EffectModule::updateState() {
+@@ -610,6 +611,17 @@ status_t AudioFlinger::EffectModule::stop_l()
+     return status;
+ }
+ 
++// must be called with EffectChain::mLock held
++void AudioFlinger::EffectModule::release_l()
++{
++    if (mEffectInterface != NULL) {
++        remove_effect_from_hal_l();
++        // release effect engine
++        EffectRelease(mEffectInterface);
++        mEffectInterface = NULL;
++    }
++}
++
+ status_t AudioFlinger::EffectModule::remove_effect_from_hal_l()
+ {
+     if ((mDescriptor.flags & EFFECT_FLAG_TYPE_MASK) == EFFECT_FLAG_TYPE_PRE_PROC ||
+@@ -702,7 +714,7 @@ status_t AudioFlinger::EffectModule::command(uint32_t cmdCode,
+         uint32_t size = (replySize == NULL) ? 0 : *replySize;
+         for (size_t i = 1; i < mHandles.size(); i++) {
+             EffectHandle *h = mHandles[i];
+-            if (h != NULL && !h->destroyed_l()) {
++            if (h != NULL && !h->disconnected()) {
+                 h->commandExecuted(cmdCode, cmdSize, pCmdData, size, pReplyData);
+             }
+         }
+@@ -760,7 +772,7 @@ status_t AudioFlinger::EffectModule::setEnabled_l(bool enabled)
+         }
+         for (size_t i = 1; i < mHandles.size(); i++) {
+             EffectHandle *h = mHandles[i];
+-            if (h != NULL && !h->destroyed_l()) {
++            if (h != NULL && !h->disconnected()) {
+                 h->setEnabled(enabled);
+             }
+         }
+@@ -945,8 +957,7 @@ bool AudioFlinger::EffectModule::purgeHandles()
+     Mutex::Autolock _l(mLock);
+     for (size_t i = 0; i < mHandles.size(); i++) {
+         EffectHandle *handle = mHandles[i];
+-        if (handle != NULL && !handle->destroyed_l()) {
+-            handle->effect().clear();
++        if (handle != NULL && !handle->disconnected()) {
+             if (handle->hasControl()) {
+                 enabled = handle->enabled();
+             }
+@@ -1173,7 +1184,7 @@ void AudioFlinger::EffectModule::dump(int fd, const Vector<String16>& args __unu
+     result.append("\t\t\t  Pid Priority Ctrl Locked client server\n");
+     for (size_t i = 0; i < mHandles.size(); ++i) {
+         EffectHandle *handle = mHandles[i];
+-        if (handle != NULL && !handle->destroyed_l()) {
++        if (handle != NULL && !handle->disconnected()) {
+             handle->dumpToBuffer(buffer, SIZE);
+             result.append(buffer);
+         }
+@@ -1199,7 +1210,7 @@ AudioFlinger::EffectHandle::EffectHandle(const sp<EffectModule>& effect,
+                                         int32_t priority)
+     : BnEffect(),
+     mEffect(effect), mEffectClient(effectClient), mClient(client), mCblk(NULL),
+-    mPriority(priority), mHasControl(false), mEnabled(false), mDestroyed(false)
++    mPriority(priority), mHasControl(false), mEnabled(false), mDisconnected(false)
+ {
+     ALOGV("constructor %p", this);
+ 
+@@ -1222,14 +1233,6 @@ AudioFlinger::EffectHandle::EffectHandle(const sp<EffectModule>& effect,
+ AudioFlinger::EffectHandle::~EffectHandle()
+ {
+     ALOGV("Destructor %p", this);
+-
+-    if (mEffect == 0) {
+-        mDestroyed = true;
+-        return;
+-    }
+-    mEffect->lock();
+-    mDestroyed = true;
+-    mEffect->unlock();
+     disconnect(false);
+ }
+ 
+@@ -1240,13 +1243,15 @@ status_t AudioFlinger::EffectHandle::initCheck()
+ 
+ status_t AudioFlinger::EffectHandle::enable()
+ {
++    AutoMutex _l(mLock);
+     ALOGV("enable %p", this);
++    sp<EffectModule> effect = mEffect.promote();
++    if (effect == 0 || mDisconnected) {
++        return DEAD_OBJECT;
++    }
+     if (!mHasControl) {
+         return INVALID_OPERATION;
+     }
+-    if (mEffect == 0) {
+-        return DEAD_OBJECT;
+-    }
+ 
+     if (mEnabled) {
+         return NO_ERROR;
+@@ -1254,20 +1259,20 @@ status_t AudioFlinger::EffectHandle::enable()
+ 
+     mEnabled = true;
+ 
+-    sp<ThreadBase> thread = mEffect->thread().promote();
++    sp<ThreadBase> thread = effect->thread().promote();
+     if (thread != 0) {
+-        thread->checkSuspendOnEffectEnabled(mEffect, true, mEffect->sessionId());
++        thread->checkSuspendOnEffectEnabled(effect, true, effect->sessionId());
+     }
+ 
+     // checkSuspendOnEffectEnabled() can suspend this same effect when enabled
+-    if (mEffect->suspended()) {
++    if (effect->suspended()) {
+         return NO_ERROR;
+     }
+ 
+-    status_t status = mEffect->setEnabled(true);
++    status_t status = effect->setEnabled(true);
+     if (status != NO_ERROR) {
+         if (thread != 0) {
+-            thread->checkSuspendOnEffectEnabled(mEffect, false, mEffect->sessionId());
++            thread->checkSuspendOnEffectEnabled(effect, false, effect->sessionId());
+         }
+         mEnabled = false;
+     } else {
+@@ -1293,13 +1298,13 @@ status_t AudioFlinger::EffectHandle::enable()
+             }
+ #endif
+ 
+-            if (!mEffect->isOffloadable() || invalidate) {
++            if (!effect->isOffloadable()) {
+                 ALOGV("invalidate");
+                 if (thread->type() == ThreadBase::OFFLOAD) {
+                     PlaybackThread *t = (PlaybackThread *)thread.get();
+                     t->invalidateTracks(AUDIO_STREAM_MUSIC);
+                 }
+-                if (mEffect->sessionId() == AUDIO_SESSION_OUTPUT_MIX) {
++                if (effect->sessionId() == AUDIO_SESSION_OUTPUT_MIX) {
+                     thread->mAudioFlinger->onNonOffloadableGlobalEffectEnable();
+                 }
+             }
+@@ -1311,27 +1316,29 @@ status_t AudioFlinger::EffectHandle::enable()
+ status_t AudioFlinger::EffectHandle::disable()
+ {
+     ALOGV("disable %p", this);
++    AutoMutex _l(mLock);
++    sp<EffectModule> effect = mEffect.promote();
++    if (effect == 0 || mDisconnected) {
++        return DEAD_OBJECT;
++    }
+     if (!mHasControl) {
+         return INVALID_OPERATION;
+     }
+-    if (mEffect == 0) {
+-        return DEAD_OBJECT;
+-    }
+ 
+     if (!mEnabled) {
+         return NO_ERROR;
+     }
+     mEnabled = false;
+ 
+-    if (mEffect->suspended()) {
++    if (effect->suspended()) {
+         return NO_ERROR;
+     }
+ 
+-    status_t status = mEffect->setEnabled(false);
++    status_t status = effect->setEnabled(false);
+ 
+-    sp<ThreadBase> thread = mEffect->thread().promote();
++    sp<ThreadBase> thread = effect->thread().promote();
+     if (thread != 0) {
+-        thread->checkSuspendOnEffectEnabled(mEffect, false, mEffect->sessionId());
++        thread->checkSuspendOnEffectEnabled(effect, false, effect->sessionId());
+         if (thread->type() == ThreadBase::OFFLOAD) {
+             PlaybackThread *t = (PlaybackThread *)thread.get();
+             Mutex::Autolock _l(t->mLock);
+@@ -1344,25 +1351,39 @@ status_t AudioFlinger::EffectHandle::disable()
+ 
+ void AudioFlinger::EffectHandle::disconnect()
+ {
++    ALOGV("%s %p", __FUNCTION__, this);
+     disconnect(true);
+ }
+ 
+ void AudioFlinger::EffectHandle::disconnect(bool unpinIfLast)
+ {
+-    ALOGV("disconnect(%s)", unpinIfLast ? "true" : "false");
+-    if (mEffect == 0) {
++    AutoMutex _l(mLock);
++    ALOGV("disconnect(%s) %p", unpinIfLast ? "true" : "false", this);
++    if (mDisconnected) {
++        if (unpinIfLast) {
++            android_errorWriteLog(0x534e4554, "32707507");
++        }
+         return;
+     }
+-    // restore suspended effects if the disconnected handle was enabled and the last one.
+-    if ((mEffect->disconnect(this, unpinIfLast) == 0) && mEnabled) {
+-        sp<ThreadBase> thread = mEffect->thread().promote();
+-        if (thread != 0) {
+-            thread->checkSuspendOnEffectEnabled(mEffect, false, mEffect->sessionId());
++    mDisconnected = true;
++    sp<ThreadBase> thread;
++    {
++        sp<EffectModule> effect = mEffect.promote();
++        if (effect != 0) {
++            thread = effect->thread().promote();
++        }
++    }
++    if (thread != 0) {
++        thread->disconnectEffectHandle(this, unpinIfLast);
++    } else {
++        ALOGW("%s Effect handle %p disconnected after thread destruction", __FUNCTION__, this);
++        // try to cleanup as much as we can
++        sp<EffectModule> effect = mEffect.promote();
++        if (effect != 0) {
++            effect->disconnectHandle(this, unpinIfLast);
+         }
+     }
+ 
+-    // release sp on module => module destructor can be called now
+-    mEffect.clear();
+     if (mClient != 0) {
+         if (mCblk != NULL) {
+             // unlike ~TrackBase(), mCblk is never a local new, so don't delete
+@@ -1382,15 +1403,17 @@ status_t AudioFlinger::EffectHandle::command(uint32_t cmdCode,
+                                              void *pReplyData)
+ {
+     ALOGVV("command(), cmdCode: %d, mHasControl: %d, mEffect: %p",
+-            cmdCode, mHasControl, (mEffect == 0) ? 0 : mEffect.get());
++            cmdCode, mHasControl, mEffect.unsafe_get());
+ 
++    AutoMutex _l(mLock);
++    sp<EffectModule> effect = mEffect.promote();
++    if (effect == 0 || mDisconnected) {
++        return DEAD_OBJECT;
++    }
+     // only get parameter command is permitted for applications not controlling the effect
+     if (!mHasControl && cmdCode != EFFECT_CMD_GET_PARAM) {
+         return INVALID_OPERATION;
+     }
+-    if (mEffect == 0) {
+-        return DEAD_OBJECT;
+-    }
+     if (mClient == 0) {
+         return INVALID_OPERATION;
+     }
+@@ -1401,7 +1424,6 @@ status_t AudioFlinger::EffectHandle::command(uint32_t cmdCode,
+         // particular client process:  no risk to block the whole media server process or mixer
+         // threads if we are stuck here
+         Mutex::Autolock _l(mCblk->lock);
+-
+         // keep local copy of index in case of client corruption b/32220769
+         const uint32_t clientIndex = mCblk->clientIndex;
+         const uint32_t serverIndex = mCblk->serverIndex;
+@@ -1435,7 +1457,7 @@ status_t AudioFlinger::EffectHandle::command(uint32_t cmdCode,
+ 
+             int reply = 0;
+             uint32_t rsize = sizeof(reply);
+-            status_t ret = mEffect->command(EFFECT_CMD_SET_PARAM,
++            status_t ret = effect->command(EFFECT_CMD_SET_PARAM,
+                                             size,
+                                             param,
+                                             &rsize,
+@@ -1483,7 +1505,7 @@ status_t AudioFlinger::EffectHandle::command(uint32_t cmdCode,
+         mClient->audioFlinger()->audioConfigChanged(AudioSystem::EFFECT_CONFIG_CHANGED, 0, NULL);
+     }
+ #endif
+-    return mEffect->command(cmdCode, cmdSize, pCmdData, replySize, pReplyData);
++    return effect->command(cmdCode, cmdSize, pCmdData, replySize, pReplyData);
+ }
+ 
+ void AudioFlinger::EffectHandle::setControl(bool hasControl, bool signal, bool enabled)
+@@ -1569,7 +1591,6 @@ AudioFlinger::EffectChain::~EffectChain()
+     if (mOwnInBuffer) {
+         delete mInBuffer;
+     }
+-
+ }
+ 
+ // getEffectFromDesc_l() must be called with ThreadBase::mLock held
+@@ -1712,13 +1733,38 @@ void AudioFlinger::EffectChain::process_l()
+     }
+ }
+ 
+-// addEffect_l() must be called with PlaybackThread::mLock held
++// createEffect_l() must be called with ThreadBase::mLock held
++status_t AudioFlinger::EffectChain::createEffect_l(sp<EffectModule>& effect,
++                                                   ThreadBase *thread,
++                                                   effect_descriptor_t *desc,
++                                                   int id,
++                                                   int sessionId,
++                                                   bool pinned)
++{
++    Mutex::Autolock _l(mLock);
++    effect = new EffectModule(thread, this, desc, id, sessionId, pinned);
++    status_t lStatus = effect->status();
++    if (lStatus == NO_ERROR) {
++        lStatus = addEffect_ll(effect);
++    }
++    if (lStatus != NO_ERROR) {
++        effect.clear();
++    }
++    return lStatus;
++}
++
++// addEffect_l() must be called with ThreadBase::mLock held
+ status_t AudioFlinger::EffectChain::addEffect_l(const sp<EffectModule>& effect)
++{
++    Mutex::Autolock _l(mLock);
++    return addEffect_ll(effect);
++}
++// addEffect_l() must be called with ThreadBase::mLock and EffectChain::mLock held
++status_t AudioFlinger::EffectChain::addEffect_ll(const sp<EffectModule>& effect)
+ {
+     effect_descriptor_t desc = effect->desc();
+     uint32_t insertPref = desc.flags & EFFECT_FLAG_INSERT_MASK;
+ 
+-    Mutex::Autolock _l(mLock);
+     effect->setChain(this);
+     sp<ThreadBase> thread = mThread.promote();
+     if (thread == 0) {
+@@ -1832,8 +1878,9 @@ status_t AudioFlinger::EffectChain::addEffect_l(const sp<EffectModule>& effect)
+ #endif
+ }
+ 
+-// removeEffect_l() must be called with PlaybackThread::mLock held
+-size_t AudioFlinger::EffectChain::removeEffect_l(const sp<EffectModule>& effect)
++// removeEffect_l() must be called with ThreadBase::mLock held
++size_t AudioFlinger::EffectChain::removeEffect_l(const sp<EffectModule>& effect,
++                                                 bool release)
+ {
+     Mutex::Autolock _l(mLock);
+     size_t size = mEffects.size();
+@@ -1848,6 +1895,10 @@ size_t AudioFlinger::EffectChain::removeEffect_l(const sp<EffectModule>& effect)
+                     mEffects[i]->state() == EffectModule::STOPPING) {
+                 mEffects[i]->stop();
+             }
++            if (release) {
++                mEffects[i]->release_l();
++            }
++
+             if (type == EFFECT_FLAG_TYPE_AUXILIARY) {
+                 delete[] effect->inBuffer();
+             } else {
+@@ -1859,6 +1910,7 @@ size_t AudioFlinger::EffectChain::removeEffect_l(const sp<EffectModule>& effect)
+             mEffects.removeAt(i);
+             ALOGV("removeEffect_l() effect %p, removed from chain %p at rank %d", effect.get(),
+                     this, i);
++
+             break;
+         }
+     }
+@@ -1866,7 +1918,7 @@ size_t AudioFlinger::EffectChain::removeEffect_l(const sp<EffectModule>& effect)
+     return mEffects.size();
+ }
+ 
+-// setDevice_l() must be called with PlaybackThread::mLock held
++// setDevice_l() must be called with ThreadBase::mLock held
+ void AudioFlinger::EffectChain::setDevice_l(audio_devices_t device)
+ {
+     size_t size = mEffects.size();
+@@ -1875,7 +1927,7 @@ void AudioFlinger::EffectChain::setDevice_l(audio_devices_t device)
+     }
+ }
+ 
+-// setMode_l() must be called with PlaybackThread::mLock held
++// setMode_l() must be called with ThreadBase::mLock held
+ void AudioFlinger::EffectChain::setMode_l(audio_mode_t mode)
+ {
+     size_t size = mEffects.size();
+@@ -1884,7 +1936,7 @@ void AudioFlinger::EffectChain::setMode_l(audio_mode_t mode)
+     }
+ }
+ 
+-// setAudioSource_l() must be called with PlaybackThread::mLock held
++// setAudioSource_l() must be called with ThreadBase::mLock held
+ void AudioFlinger::EffectChain::setAudioSource_l(audio_source_t source)
+ {
+     size_t size = mEffects.size();
+@@ -1893,7 +1945,7 @@ void AudioFlinger::EffectChain::setAudioSource_l(audio_source_t source)
+     }
+ }
+ 
+-// setVolume_l() must be called with PlaybackThread::mLock held
++// setVolume_l() must be called with ThreadBase::mLock held
+ bool AudioFlinger::EffectChain::setVolume_l(uint32_t *left, uint32_t *right)
+ {
+     uint32_t newLeft = *left;
+@@ -2045,7 +2097,7 @@ void AudioFlinger::EffectChain::setEffectSuspended_l(
+                     effect->setSuspended(false);
+                     effect->lock();
+                     EffectHandle *handle = effect->controlHandle_l();
+-                    if (handle != NULL && !handle->destroyed_l()) {
++                    if (handle != NULL && !handle->disconnected()) {
+                         effect->setEnabled_l(handle->enabled());
+                     }
+                     effect->unlock();
+diff --git a/services/audioflinger/Effects.h b/services/audioflinger/Effects.h
+index f948d87..65acf91 100644
+--- a/services/audioflinger/Effects.h
++++ b/services/audioflinger/Effects.h
+@@ -46,7 +46,8 @@ public:
+                     const wp<AudioFlinger::EffectChain>& chain,
+                     effect_descriptor_t *desc,
+                     int id,
+-                    int sessionId);
++                    int sessionId,
++                    bool pinned);
+     virtual ~EffectModule();
+ 
+     enum effect_state {
+@@ -105,8 +106,9 @@ public:
+     const wp<ThreadBase>& thread() { return mThread; }
+ 
+     status_t addHandle(EffectHandle *handle);
+-    size_t disconnect(EffectHandle *handle, bool unpinIfLast);
+-    size_t removeHandle(EffectHandle *handle);
++    ssize_t  disconnectHandle(EffectHandle *handle, bool unpinIfLast);
++    ssize_t removeHandle(EffectHandle *handle);
++    ssize_t removeHandle_l(EffectHandle *handle);
+ 
+     const effect_descriptor_t& desc() const { return mDescriptor; }
+     wp<EffectChain>&     chain() { return mChain; }
+@@ -132,6 +134,7 @@ public:
+     status_t         setOffloaded(bool offloaded, audio_io_handle_t io);
+     bool             isOffloaded() const;
+     void             addEffectToHal_l();
++    void             release_l();
+ #ifdef QCOM_DIRECTTRACK
+     bool             isOnLPA() { return mIsForLPA;}
+     void             setLPAFlag(bool isForLPA) {mIsForLPA = isForLPA; }
+@@ -226,12 +229,17 @@ public:
+     bool enabled() const { return mEnabled; }
+ 
+     // Getters
+-    int id() const { return mEffect->id(); }
++    wp<EffectModule> effect() const { return mEffect; }
++    int id() const {
++        sp<EffectModule> effect = mEffect.promote();
++        if (effect == 0) {
++            return 0;
++        }
++        return effect->id();
++    }
+     int priority() const { return mPriority; }
+     bool hasControl() const { return mHasControl; }
+-    sp<EffectModule> effect() const { return mEffect; }
+-    // destroyed_l() must be called with the associated EffectModule mLock held
+-    bool destroyed_l() const { return mDestroyed; }
++    bool disconnected() const { return mDisconnected; }
+ 
+     void dumpToBuffer(char* buffer, size_t size);
+ 
+@@ -240,7 +248,8 @@ protected:
+     EffectHandle(const EffectHandle&);
+     EffectHandle& operator =(const EffectHandle&);
+ 
+-    sp<EffectModule> mEffect;           // pointer to controlled EffectModule
++    Mutex mLock;                        // protects IEffect method calls
++    wp<EffectModule> mEffect;           // pointer to controlled EffectModule
+     sp<IEffectClient> mEffectClient;    // callback interface for client notifications
+     /*const*/ sp<Client> mClient;       // client for shared memory allocation, see disconnect()
+     sp<IMemory>         mCblkMemory;    // shared memory for control block
+@@ -251,8 +260,7 @@ protected:
+     bool mHasControl;                   // true if this handle is controlling the effect
+     bool mEnabled;                      // cached enable state: needed when the effect is
+                                         // restored after being suspended
+-    bool mDestroyed;                    // Set to true by destructor. Access with EffectModule
+-                                        // mLock held
++    bool mDisconnected;                 // Set to true by disconnect()
+ };
+ 
+ // the EffectChain class represents a group of effects associated to one audio session.
+@@ -285,8 +293,15 @@ public:
+         mLock.unlock();
+     }
+ 
++    status_t createEffect_l(sp<EffectModule>& effect,
++                            ThreadBase *thread,
++                            effect_descriptor_t *desc,
++                            int id,
++                            int sessionId,
++                            bool pinned);
+     status_t addEffect_l(const sp<EffectModule>& handle);
+-    size_t removeEffect_l(const sp<EffectModule>& handle);
++    status_t addEffect_ll(const sp<EffectModule>& handle);
++    size_t removeEffect_l(const sp<EffectModule>& handle, bool release = false);
+ #ifdef QCOM_DIRECTTRACK
+     size_t getNumEffects() { return mEffects.size(); }
+ #endif
+diff --git a/services/audioflinger/Threads.cpp b/services/audioflinger/Threads.cpp
+index b8e27e2..ddd8ed2 100644
+--- a/services/audioflinger/Threads.cpp
++++ b/services/audioflinger/Threads.cpp
+@@ -1079,7 +1079,8 @@ sp<AudioFlinger::EffectHandle> AudioFlinger::ThreadBase::createEffect_l(
+         int sessionId,
+         effect_descriptor_t *desc,
+         int *enabled,
+-        status_t *status)
++        status_t *status,
++        bool pinned)
+ {
+     sp<EffectModule> effect;
+     sp<EffectHandle> handle;
+@@ -1181,14 +1182,7 @@ sp<AudioFlinger::EffectHandle> AudioFlinger::ThreadBase::createEffect_l(
+             }
+             effectRegistered = true;
+             // create a new effect module if none present in the chain
+-            effect = new EffectModule(this, chain, desc, id, sessionId);
+-            lStatus = effect->status();
+-            if (lStatus != NO_ERROR) {
+-                goto Exit;
+-            }
+-            effect->setOffloaded(mType == OFFLOAD, mId);
+-
+-            lStatus = chain->addEffect_l(effect);
++            lStatus = chain->createEffect_l(effect, this, desc, id, sessionId, pinned);
+             if (lStatus != NO_ERROR) {
+                 goto Exit;
+             }
+@@ -1240,6 +1234,33 @@ Exit:
+     return handle;
+ }
+ 
++void AudioFlinger::ThreadBase::disconnectEffectHandle(EffectHandle *handle,
++                                                      bool unpinIfLast)
++{
++    bool remove = false;
++    sp<EffectModule> effect;
++    {
++        Mutex::Autolock _l(mLock);
++
++        effect = handle->effect().promote();
++        if (effect == 0) {
++            return;
++        }
++        // restore suspended effects if the disconnected handle was enabled and the last one.
++        remove = (effect->removeHandle(handle) == 0) && (!effect->isPinned() || unpinIfLast);
++        if (remove) {
++            removeEffect_l(effect, true);
++        }
++    }
++    if (remove) {
++        mAudioFlinger->updateOrphanEffectChains(effect);
++        AudioSystem::unregisterEffect(effect->id());
++        if (handle->enabled()) {
++            checkSuspendOnEffectEnabled(effect, false, effect->sessionId());
++        }
++    }
++}
++
+ sp<AudioFlinger::EffectModule> AudioFlinger::ThreadBase::getEffect(int sessionId, int effectId)
+ {
+     Mutex::Autolock _l(mLock);
+@@ -1301,9 +1322,9 @@ status_t AudioFlinger::ThreadBase::addEffect_l(const sp<EffectModule>& effect)
+     return NO_ERROR;
+ }
+ 
+-void AudioFlinger::ThreadBase::removeEffect_l(const sp<EffectModule>& effect) {
++void AudioFlinger::ThreadBase::removeEffect_l(const sp<EffectModule>& effect, bool release) {
+ 
+-    ALOGV("removeEffect_l() %p effect %p", this, effect.get());
++    ALOGV("%s %p effect %p", __FUNCTION__, this, effect.get());
+     effect_descriptor_t desc = effect->desc();
+     if ((desc.flags & EFFECT_FLAG_TYPE_MASK) == EFFECT_FLAG_TYPE_AUXILIARY) {
+         detachAuxEffect_l(effect->id());
+@@ -1312,7 +1333,7 @@ void AudioFlinger::ThreadBase::removeEffect_l(const sp<EffectModule>& effect) {
+     sp<EffectChain> chain = effect->chain().promote();
+     if (chain != 0) {
+         // remove effect chain if removing last effect
+-        if (chain->removeEffect_l(effect) == 0) {
++        if (chain->removeEffect_l(effect, release) == 0) {
+             removeEffectChain_l(chain);
+         }
+     } else {
+diff --git a/services/audioflinger/Threads.h b/services/audioflinger/Threads.h
+index 18f209e..34d522e 100644
+--- a/services/audioflinger/Threads.h
++++ b/services/audioflinger/Threads.h
+@@ -288,7 +288,8 @@ public:
+                                     int sessionId,
+                                     effect_descriptor_t *desc,
+                                     int *enabled,
+-                                    status_t *status /*non-NULL*/);
++                                    status_t *status /*non-NULL*/,
++                                    bool pinned);
+ 
+                 // return values for hasAudioSession (bit field)
+                 enum effect_state {
+@@ -325,7 +326,9 @@ public:
+                 status_t addEffect_l(const sp< EffectModule>& effect);
+                 // remove and effect module. Also removes the effect chain is this was the last
+                 // effect
+-                void removeEffect_l(const sp< EffectModule>& effect);
++                void removeEffect_l(const sp< EffectModule>& effect, bool release = false);
++                // disconnect an effect handle from module and destroy module if last handle
++                void disconnectEffectHandle(EffectHandle *handle, bool unpinIfLast);
+                 // detach all tracks connected to an auxiliary effect
+     virtual     void detachAuxEffect_l(int effectId __unused) {}
+                 // returns either EFFECT_SESSION if effects on this audio session exist in one
+diff --git a/services/audiopolicy/AudioPolicyInterfaceImpl.cpp b/services/audiopolicy/AudioPolicyInterfaceImpl.cpp
+index 517c46d..05bdae6 100644
+--- a/services/audiopolicy/AudioPolicyInterfaceImpl.cpp
++++ b/services/audiopolicy/AudioPolicyInterfaceImpl.cpp
+@@ -354,7 +354,6 @@ void AudioPolicyService::releaseInput(audio_io_handle_t input,
+     sp<AudioPolicyEffects>audioPolicyEffects;
+     {
+         Mutex::Autolock _l(mLock);
+-        mAudioPolicyManager->releaseInput(input, session);
+         audioPolicyEffects = mAudioPolicyEffects;
+     }
+     if (audioPolicyEffects != 0) {
+@@ -364,6 +363,10 @@ void AudioPolicyService::releaseInput(audio_io_handle_t input,
+             ALOGW("Failed to release effects on input %d", input);
+         }
+     }
++    {
++        Mutex::Autolock _l(mLock);
++        mAudioPolicyManager->releaseInput(input, session);
++    }
+ }
+ 
+ status_t AudioPolicyService::initStreamVolume(audio_stream_type_t stream,
+-- 
+2.56.1
+
