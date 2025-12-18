@@ -2785,8 +2785,11 @@ std::shared_ptr<Codec2Client> Codec2Client::_CreateFromIndex(size_t index) {
                 LOG(VERBOSE) << "Client to Codec2 AIDL service \"" << name << "\" created";
                 std::shared_ptr<c2_aidl::IConfigurable> configurable;
                 ::ndk::ScopedAStatus transStatus = baseStore->getConfigurable(&configurable);
-                CHECK(transStatus.isOk()) << "Codec2 AIDL service \"" << name << "\""
-                                            "does not have IConfigurable.";
+                if (!transStatus.isOk()) {
+                    LOG(ERROR) << "Codec2 AIDL service \"" << name << "\""
+                               "does not have IConfigurable. Possibly C2 HAL crashed just before.";
+                    return nullptr;
+                }
                 return std::make_shared<Codec2Client>(baseStore, configurable, index);
             } else {
                 LOG(ERROR) << "Codec2 AIDL service \"" << name << "\" is not declared";
