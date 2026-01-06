@@ -1486,6 +1486,12 @@ status_t Camera3Device::filterParamsAndConfigureLocked(const CameraMetadata& par
         filteredParams = request->mSettingsList.begin()->metadata;
     }
 
+    CameraMetadata cachedInjectedSessionParams = mRequestThread->getInjectedSessionParams();
+    if (!cachedInjectedSessionParams.isEmpty()) {
+        mRequestThread->injectSessionParamsIntoMetadata(filteredParams,
+                cachedInjectedSessionParams);
+    }
+
     return configureStreamsLocked(operatingMode, filteredParams);
 }
 
@@ -5411,13 +5417,12 @@ bool Camera3Device::RequestThread::overrideAutoframing(const sp<CaptureRequest> 
     return false;
 }
 
-void Camera3Device::RequestThread::injectSessionParams(
-    const sp<CaptureRequest> &request,
+void Camera3Device::RequestThread::injectSessionParamsIntoMetadata(
+    CameraMetadata& metadata,
     const CameraMetadata& injectedSessionParams) {
     if (injectedSessionParams.isEmpty()) {
         return; // nothing to inject
     }
-    CameraMetadata &requestMetadata = request->mSettingsList.begin()->metadata;
     uint32_t tag_section;
     camera_metadata_ro_entry entry;
     for (auto tag : mSessionParamKeys) {
@@ -5428,9 +5433,16 @@ void Camera3Device::RequestThread::injectSessionParams(
         }
         entry = injectedSessionParams.find(tag);
         if (entry.count > 0) {
-            requestMetadata.update(entry);
+            metadata.update(entry);
         }
     }
+}
+
+void Camera3Device::RequestThread::injectSessionParams(
+    const sp<CaptureRequest> &request,
+    const CameraMetadata& injectedSessionParams) {
+    CameraMetadata &requestMetadata = request->mSettingsList.begin()->metadata;
+    injectSessionParamsIntoMetadata(requestMetadata, injectedSessionParams);
 }
 
 status_t Camera3Device::RequestThread::setInjectedSessionParams(
@@ -5439,6 +5451,11 @@ status_t Camera3Device::RequestThread::setInjectedSessionParams(
     Mutex::Autolock l(mTriggerMutex);
     mInjectedSessionParams = injectedSessionParams;
     return OK;
+}
+
+CameraMetadata Camera3Device::RequestThread::getInjectedSessionParams() {
+    Mutex::Autolock l(mTriggerMutex);
+    return mInjectedSessionParams;
 }
 
 status_t Camera3Device::injectSessionParams(const CameraMetadata& injectedSessionParams) {

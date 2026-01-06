@@ -241,7 +241,8 @@ public:
                        bool clientPackageOverride, const std::string& cameraId, int cameraFacing,
                        int sensorOrientation, int servicePid, bool overrideForPerfClass,
                        const CameraCompatibilityInfo& compatInfo,
-                       const std::string& originalCameraId, bool sharedMode, bool isVendorClient);
+                       const std::string& originalCameraId, bool sharedMode,
+                       bool isVendorClient);
     virtual ~CameraDeviceClient();
 
     virtual status_t      initialize(sp<CameraProviderManager> manager,

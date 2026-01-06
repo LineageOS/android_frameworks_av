@@ -139,6 +139,7 @@ cc_library {
         "CameraService.cpp",
         "CameraServiceWatchdog.cpp",
         "CameraFlashlight.cpp",
+        "InjectedSessionParamManager.cpp",
         "common/Camera2ClientBase.cpp",
         "common/CameraDeviceBase.cpp",
         "common/CameraOfflineSessionBase.cpp",
