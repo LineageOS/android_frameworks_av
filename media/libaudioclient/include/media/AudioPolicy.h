@@ -137,6 +137,8 @@ public:
     /** The AudioMix is persistent and will be kept alive to output silence even when no audio data
      *  is provided */
     bool            mIsPersistent = false;
+    /** Indicates if the caller is using batch capture */
+    bool            mIsBatchCapture = false;
 };
 
 

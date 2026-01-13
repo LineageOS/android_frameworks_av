@@ -45,4 +45,6 @@ parcelable AudioMix {
     int mVirtualDeviceId;
     /** The AudioMix is persistent and will be kept alive to output silence when no audio data is injected */
     boolean mIsPersistent;
+    /** Indicates if the caller use batch capture */
+    boolean isBatchCapture;
 }
