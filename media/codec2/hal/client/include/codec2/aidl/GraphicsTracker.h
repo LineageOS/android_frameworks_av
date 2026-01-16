@@ -135,10 +135,18 @@ public:
                        const ::android::SurfaceQueueBufferInput& input,
                        ::android::SurfaceQueueBufferOutput* output);
 
+#if COM_ANDROID_GRAPHICS_LIBGUI_FLAGS(WB_MEDIA_MIGRATION)
+    /**
+     * Retrieve a single frame's timestamp from the current surface if any.
+     */
+    ::android::status_t getFrameTimestamps(uint64_t frameNumber, nsecs_t* outLatchTime,
+                                           nsecs_t* outDisplayPresentTime);
+#else
     /**
      * Retrieve frame event history from the crurrent surface if any.
      */
     void pollForRenderedFrames(FrameEventHistoryDelta* delta);
+#endif
 
     /**
      * Notifies when a Buffer is ready to allocate from Graphics.

@@ -197,13 +197,13 @@ struct FrameQueue {
     }
 };
 
-} // namespace anonymous
+}  // namespace
 
 class GraphicsTrackerTest : public ::testing::Test {
-public:
+  public:
     const uint64_t kTestUsageFlag = GRALLOC_USAGE_SW_WRITE_OFTEN;
 
-    void queueBuffer(FrameQueue *queue) {
+    void queueBuffer(FrameQueue* queue) {
         while (true) {
             std::shared_ptr<Frame> frame;
             if (!queue->waitItem(&frame)) {
@@ -1002,8 +1002,13 @@ TEST_F(GraphicsTrackerTest, PollForRenderedFramesTest) {
     ASSERT_EQ(C2_OK, mTracker->configureGraphics(mSurface, generation));
 
     // Just verify it doesn't crash on valid or empty call
+#if COM_ANDROID_GRAPHICS_LIBGUI_FLAGS(WB_MEDIA_MIGRATION)
+    nsecs_t latchTime, presentTime;
+    mTracker->getFrameTimestamps(0, &latchTime, &presentTime);
+#else
     android::FrameEventHistoryDelta delta;
     mTracker->pollForRenderedFrames(&delta);
+#endif
 }
 
 TEST_F(GraphicsTrackerTest, GarbageCollectionTest) {

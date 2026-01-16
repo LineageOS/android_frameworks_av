@@ -503,9 +503,10 @@ void setOutputSurface(const std::shared_ptr<android::Codec2Client::Component>& c
           (unsigned long long)poolIdsTuning->m.values[0], err);
     ASSERT_EQ(err, C2_OK) << "config poolId failed";
 
-    err = component->setOutputSurface(poolId, producer, generation, maxDequeueBuffers);
-    std::string surfStr = surfMode == NO_SURFACE ? "NO_SURFACE" :
-            (surfMode == NULL_SURFACE ? "NULL_SURFACE" : "WITH_SURFACE");
+    err = component->setOutputSurface(poolId, surface, generation, maxDequeueBuffers);
+    std::string surfStr = surfMode == NO_SURFACE
+                                  ? "NO_SURFACE"
+                                  : (surfMode == NULL_SURFACE ? "NULL_SURFACE" : "WITH_SURFACE");
 
     ASSERT_EQ(err, C2_OK) << "setOutputSurface failed, surfMode: " << surfStr;
     maxDequeueCount = maxDequeueBuffers;

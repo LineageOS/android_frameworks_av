@@ -77,12 +77,13 @@
 #include <cutils/native_handle.h>
 #include <gui/bufferqueue/2.0/B2HGraphicBufferProducer.h>
 #include <gui/bufferqueue/2.0/H2BGraphicBufferProducer.h>
-#include <hardware/gralloc.h> // for GRALLOC_USAGE_*
+#include <gui/bufferqueue/2.0/Surface2HGraphicBufferProducer.h>
+#include <hardware/gralloc.h>  // for GRALLOC_USAGE_*
 #include <hidl/HidlSupport.h>
-#include <media/stagefright/foundation/ADebug.h> // for asString(status_t)
-#include <utils/AndroidThreads.h>
+#include <media/stagefright/foundation/ADebug.h>  // for asString(status_t)
 #include <private/android/AHardwareBufferHelpers.h>
-#include <system/window.h> // for NATIVE_WINDOW_QUERY_*
+#include <system/window.h>  // for NATIVE_WINDOW_QUERY_*
+#include <utils/AndroidThreads.h>
 
 #include <algorithm>
 #include <deque>
@@ -112,10 +113,17 @@ using B2HGraphicBufferProducer2 = ::android::hardware::graphics::bufferqueue::
         V2_0::utils::B2HGraphicBufferProducer;
 using H2BGraphicBufferProducer2 = ::android::hardware::graphics::bufferqueue::
         V2_0::utils::H2BGraphicBufferProducer;
+using Surface2HGraphicBufferProducer =
+        ::android::hardware::graphics::bufferqueue::V2_0::utils::Surface2HGraphicBufferProducer;
 using ::android::hardware::media::c2::V1_2::SurfaceSyncObj;
 
+#if COM_ANDROID_GRAPHICS_LIBGUI_FLAGS(WB_MEDIA_MIGRATION)
+using AidlGraphicBufferAllocator =
+        ::aidl::android::hardware::media::c2::implementation::GraphicBufferAllocator;
+#else
 using AidlGraphicBufferAllocator =
         ::aidl::android::hardware::media::c2::implementation::LegacyGraphicBufferAllocator;
+#endif
 
 namespace bufferpool2_aidl = ::aidl::android::hardware::media::bufferpool2;
 namespace bufferpool_hidl = ::android::hardware::media::bufferpool::V2_0;
@@ -2187,9 +2195,14 @@ public:
             mCurrent.reset();
             mCurrentInterface.reset();
         }
+#if COM_ANDROID_GRAPHICS_LIBGUI_FLAGS(WB_MEDIA_MIGRATION)
+        mCurrent =
+                AidlGraphicBufferAllocator::CreateGraphicBufferAllocator(3 /* maxDequeueCount */);
+#else
         // TODO: integrate initial value with CCodec/CCodecBufferChannel
         mCurrent = AidlGraphicBufferAllocator::CreateLegacyGraphicBufferAllocator(
                 3 /* maxDequeueCount */);
+#endif
         mCurrentInterface = std::make_shared<C2IgbaInterfaceImpl>(
                 c2_aidl::IGraphicBufferAllocator::fromBinder(mCurrent->asBinder()));
         ALOGD("GraphicBufferAllocator created");
@@ -3720,11 +3733,9 @@ c2_status_t Codec2Client::Component::configureVideoTunnel(
     return status;
 }
 
-c2_status_t Codec2Client::Component::setOutputSurface(
-        C2BlockPool::local_id_t blockPoolId,
-        const sp<IGraphicBufferProducer>& surface,
-        uint32_t generation,
-        int maxDequeueCount) {
+c2_status_t Codec2Client::Component::setOutputSurface(C2BlockPool::local_id_t blockPoolId,
+                                                      const sp<Surface>& surface,
+                                                      uint32_t generation, int maxDequeueCount) {
     if (mApexBase) {
         return C2_OMITTED;
     }
@@ -3739,13 +3750,17 @@ c2_status_t Codec2Client::Component::setOutputSurface(
         // Note: Consumer usage is set ahead of the HAL allocator(gba) being set.
         // This is same as HIDL.
         uint64_t consumerUsage = configConsumerUsage(surface);
+#if COM_ANDROID_GRAPHICS_LIBGUI_FLAGS(WB_MEDIA_MIGRATION)
         bool ret = gba->configure(surface, generation, maxDequeueCount);
+#else
+        bool ret = gba->configure(surface ? surface->getIGraphicBufferProducer() : nullptr,
+                                  generation, maxDequeueCount);
+#endif
         ALOGD("setOutputSurface -- generation=%u consumer usage=%#llx",
               generation, (long long)consumerUsage);
         return ret ? C2_OK : C2_CORRUPTED;
     }
     uint64_t bqId = 0;
-
     std::scoped_lock lock(mOutputMutex);
     std::shared_ptr<SurfaceSyncObj> syncObj;
 
@@ -3786,10 +3801,16 @@ c2_status_t Codec2Client::Component::setOutputSurface(
     return status;
 }
 
+#if COM_ANDROID_GRAPHICS_LIBGUI_FLAGS(WB_MEDIA_MIGRATION)
+status_t Codec2Client::Component::queueToOutputSurface(const C2ConstGraphicBlock& block,
+                                                       const SurfaceQueueBufferInput& input,
+                                                       SurfaceQueueBufferOutput* output) {
+#else
 status_t Codec2Client::Component::queueToOutputSurface(
         const C2ConstGraphicBlock& block,
         const QueueBufferInput& input,
         QueueBufferOutput* output) {
+#endif
     ScopedTrace trace(ATRACE_TAG,"CCodec::Codec2Client::Component::queueToOutputSurface");
     if (mApexBase) {
         return C2_OMITTED;
@@ -3806,8 +3827,7 @@ status_t Codec2Client::Component::queueToOutputSurface(
     return mOutputBufferQueue->outputBuffer(block, input, output);
 }
 
-uint64_t Codec2Client::Component::configConsumerUsage(
-        const sp<IGraphicBufferProducer>& surface) {
+uint64_t Codec2Client::Component::configConsumerUsage(const sp<Surface>& surface) {
     // set consumer bits
     // TODO: should this get incorporated into setOutputSurface method so that consumer bits
     // can be set atomically?
@@ -3844,6 +3864,27 @@ uint64_t Codec2Client::Component::configConsumerUsage(
     return consumerUsage;
 }
 
+#if COM_ANDROID_GRAPHICS_LIBGUI_FLAGS(WB_MEDIA_MIGRATION)
+::android::status_t Codec2Client::Component::getFrameTimestamps(uint64_t frameNumber,
+                                                                nsecs_t* outLatchTime,
+                                                                nsecs_t* outDisplayPresentTime) {
+    if (mApexBase) {
+        return ::android::INVALID_OPERATION;
+    }
+    if (mAidlBase) {
+        std::shared_ptr<AidlGraphicBufferAllocator> gba = mGraphicBufferAllocators->current();
+        if (gba) {
+            return gba->getFrameTimestamps(frameNumber, outLatchTime, outDisplayPresentTime);
+        }
+        return ::android::NO_INIT;
+    }
+    if (mOutputBufferQueue) {
+        return mOutputBufferQueue->getFrameTimestamps(frameNumber, outLatchTime,
+                                                      outDisplayPresentTime);
+    }
+    return ::android::NO_INIT;
+}
+#else
 void Codec2Client::Component::pollForRenderedFrames(FrameEventHistoryDelta* delta) {
     if (mApexBase) {
         return;
@@ -3858,6 +3899,7 @@ void Codec2Client::Component::pollForRenderedFrames(FrameEventHistoryDelta* delt
     }
     mOutputBufferQueue->pollForRenderedFrames(delta);
 }
+#endif
 
 void Codec2Client::Component::setOutputSurfaceMaxDequeueCount(
         int maxDequeueCount) {
@@ -3939,14 +3981,42 @@ void Codec2Client::Component::onBufferAttachedToOutputSurface(
 
 void Codec2Client::Component::onBufferDetachedFromOutputSurface(uint32_t generation,
                                                                 uint64_t bufferId) {
+#if COM_ANDROID_GRAPHICS_LIBGUI_FLAGS(WB_MEDIA_MIGRATION)
+    if (mApexBase) {
+        return;
+    }
+    if (mAidlBase) {
+        std::shared_ptr<AidlGraphicBufferAllocator> gba = mGraphicBufferAllocators->current();
+        if (gba) {
+            gba->onBufferDetached(generation, bufferId);
+        }
+        return;
+    }
+    // Nothing to do for mOutputBufferQueue.
+#else
     (void)generation;
     (void)bufferId;
+#endif
 }
 
 void Codec2Client::Component::onBuffersRemovedFromOutputSurface(
         uint32_t generation, const std::vector<uint64_t>& removedBufferIds) {
+#if COM_ANDROID_GRAPHICS_LIBGUI_FLAGS(WB_MEDIA_MIGRATION)
+    if (mApexBase) {
+        return;
+    }
+    if (mAidlBase) {
+        std::shared_ptr<AidlGraphicBufferAllocator> gba = mGraphicBufferAllocators->current();
+        if (gba) {
+            gba->onBuffersRemoved(generation, removedBufferIds);
+        }
+        return;
+    }
+    // Nothing to do for mOutputBufferQueue.
+#else
     (void)generation;
     (void)removedBufferIds;
+#endif
 }
 
 void Codec2Client::Component::holdIgbaBlocks(
