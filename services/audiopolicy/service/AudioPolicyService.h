@@ -20,6 +20,7 @@
 #include <android/media/BnAudioPolicyService.h>
 #include <android/media/GetSpatializerResponse.h>
 #include <android-base/thread_annotations.h>
+#include <android-base/unique_fd.h>
 #include <audio_utils/mutex.h>
 #include <com/android/media/permission/INativePermissionController.h>
 #include <cutils/misc.h>
@@ -168,6 +169,7 @@ public:
                                         int32_t* _aidl_return) override;
     binder::Status getDevicesForAttributes(const AudioAttributes& attr,
             int32_t uid, bool forVolume, std::vector<AudioDevice>* _aidl_return) override;
+    binder::Status getRoutingCache(::android::os::ParcelFileDescriptor* _aidl_return) override;
     binder::Status getOutputForEffect(const media::EffectDescriptor& desc,
                                       int32_t* _aidl_return) override;
     binder::Status registerEffect(const media::EffectDescriptor& desc, int32_t io, int32_t strategy,
@@ -1143,6 +1145,7 @@ private:
     sp<AudioCommandThread> mAudioCommandThread;     // audio commands thread
     sp<AudioCommandThread> mOutputCommandThread;    // process stop and release output
     AudioPolicyInterface *mAudioPolicyManager;
+    ::android::base::unique_fd mRoutingCacheFd;
     AudioPolicyClient *mAudioPolicyClient;
     std::vector<audio_usage_t> mSupportedSystemUsages;
 

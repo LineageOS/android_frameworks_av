@@ -17,6 +17,7 @@
 package android.media;
 
 import android.content.AttributionSourceState;
+import android.os.ParcelFileDescriptor;
 
 import android.media.AudioDirectMode;
 import android.media.AudioMix;
@@ -565,4 +566,10 @@ interface IAudioPolicyService {
      * Returns if mmap path is preferred for pcm offload playback.
      */
     boolean useMmapForPcmOffload();
+
+    /**
+     * Returns a file descriptor for the shared memory region containing the audio routing cache.
+     * The structure of the shared memory is defined in AudioRoutingCache.h.
+     */
+    ParcelFileDescriptor getRoutingCache();
 }
