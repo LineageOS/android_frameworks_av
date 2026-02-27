@@ -352,3 +352,13 @@ flag {
         purpose: PURPOSE_FEATURE
     }
 }
+
+flag {
+    namespace: "camera_platform"
+    name: "camera_freeze_aware"
+    description: "aware of IPC calls to camera framework freeze and unfreeze"
+    bug: "465769213"
+    metadata {
+        purpose: PURPOSE_FEATURE
+    }
+}
