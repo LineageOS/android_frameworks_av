@@ -28,16 +28,18 @@
 namespace android {
 
 class MtpDataPacket;
+class MtpCursor;
 
 // Represents a utf8 string, with a maximum of 255 characters
 class MtpStringBuffer {
 
 private:
     std::string     mString;
+    bool      mEnableHardenProtocolParsing;
 
 public:
-                    MtpStringBuffer() {};
-                    ~MtpStringBuffer() {};
+                    MtpStringBuffer();
+                    ~MtpStringBuffer();
 
     explicit        MtpStringBuffer(const char* src);
     explicit        MtpStringBuffer(const uint16_t* src);

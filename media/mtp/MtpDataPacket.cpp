@@ -16,6 +16,7 @@
 
 #define LOG_TAG "MtpDataPacket"
 
+#include <android_hardware_usb_flags.h>
 #include "MtpDataPacket.h"
 
 #include <algorithm>
@@ -73,41 +74,77 @@ void MtpDataPacket::setTransactionID(MtpTransactionID id) {
 }
 
 bool MtpDataPacket::getUInt8(uint8_t& value) {
-    if ((mPacketSize - mOffset < sizeof(value)) || (mOffset >= mBufferSize))
+    if (mEnableHardenProtocolParsing) {
+        MtpCursor cursor = getCursor(mOffset);
+        if (cursor.readUInt8(value)) {
+            mOffset = cursor.getOffset();
+            return true;
+        }
         return false;
-    value = mBuffer[mOffset++];
-    return true;
+    } else {
+        if ((mPacketSize - mOffset < sizeof(value)) || (mOffset >= mBufferSize))
+            return false;
+        value = mBuffer[mOffset++];
+        return true;
+    }
 }
 
 bool MtpDataPacket::getUInt16(uint16_t& value) {
-    if ((mPacketSize - mOffset < sizeof(value)) || ((mOffset+1) >= mBufferSize))
+    if (mEnableHardenProtocolParsing) {
+        MtpCursor cursor = getCursor(mOffset);
+        if (cursor.readUInt16(value)) {
+            mOffset = cursor.getOffset();
+            return true;
+        }
         return false;
-    int offset = mOffset;
-    value = (uint16_t)mBuffer[offset] | ((uint16_t)mBuffer[offset + 1] << 8);
-    mOffset += sizeof(value);
-    return true;
+    } else {
+        if ((mPacketSize - mOffset < sizeof(value)) || ((mOffset+1) >= mBufferSize))
+            return false;
+        int offset = mOffset;
+        value = (uint16_t)mBuffer[offset] | ((uint16_t)mBuffer[offset + 1] << 8);
+        mOffset += sizeof(value);
+        return true;
+    }
 }
 
 bool MtpDataPacket::getUInt32(uint32_t& value) {
-    if ((mPacketSize - mOffset < sizeof(value)) || ((mOffset+3) >= mBufferSize))
+    if (mEnableHardenProtocolParsing) {
+        MtpCursor cursor = getCursor(mOffset);
+        if (cursor.readUInt32(value)) {
+            mOffset = cursor.getOffset();
+            return true;
+        }
         return false;
-    int offset = mOffset;
-    value = (uint32_t)mBuffer[offset] | ((uint32_t)mBuffer[offset + 1] << 8) |
-           ((uint32_t)mBuffer[offset + 2] << 16)  | ((uint32_t)mBuffer[offset + 3] << 24);
-    mOffset += sizeof(value);
-    return true;
+    } else {
+        if ((mPacketSize - mOffset < sizeof(value)) || ((mOffset+3) >= mBufferSize))
+            return false;
+        int offset = mOffset;
+        value = (uint32_t)mBuffer[offset] | ((uint32_t)mBuffer[offset + 1] << 8) |
+               ((uint32_t)mBuffer[offset + 2] << 16)  | ((uint32_t)mBuffer[offset + 3] << 24);
+        mOffset += sizeof(value);
+        return true;
+    }
 }
 
 bool MtpDataPacket::getUInt64(uint64_t& value) {
-    if ((mPacketSize - mOffset < sizeof(value)) || ((mOffset+7) >= mBufferSize))
+    if (mEnableHardenProtocolParsing) {
+        MtpCursor cursor = getCursor(mOffset);
+        if (cursor.readUInt64(value)) {
+            mOffset = cursor.getOffset();
+            return true;
+        }
         return false;
-    int offset = mOffset;
-    value = (uint64_t)mBuffer[offset] | ((uint64_t)mBuffer[offset + 1] << 8) |
-           ((uint64_t)mBuffer[offset + 2] << 16) | ((uint64_t)mBuffer[offset + 3] << 24) |
-           ((uint64_t)mBuffer[offset + 4] << 32) | ((uint64_t)mBuffer[offset + 5] << 40) |
-           ((uint64_t)mBuffer[offset + 6] << 48)  | ((uint64_t)mBuffer[offset + 7] << 56);
-    mOffset += sizeof(value);
-    return true;
+    } else {
+        if ((mPacketSize - mOffset < sizeof(value)) || ((mOffset+7) >= mBufferSize))
+            return false;
+        int offset = mOffset;
+        value = (uint64_t)mBuffer[offset] | ((uint64_t)mBuffer[offset + 1] << 8) |
+               ((uint64_t)mBuffer[offset + 2] << 16) | ((uint64_t)mBuffer[offset + 3] << 24) |
+               ((uint64_t)mBuffer[offset + 4] << 32) | ((uint64_t)mBuffer[offset + 5] << 40) |
+               ((uint64_t)mBuffer[offset + 6] << 48)  | ((uint64_t)mBuffer[offset + 7] << 56);
+        mOffset += sizeof(value);
+        return true;
+    }
 }
 
 bool MtpDataPacket::getUInt128(uint128_t& value) {
@@ -248,81 +285,98 @@ UInt64List* MtpDataPacket::getAUInt64() {
 }
 
 void MtpDataPacket::putInt8(int8_t value) {
-    allocate(mOffset + 1);
-    mBuffer[mOffset++] = (uint8_t)value;
-    if (mPacketSize < mOffset)
-        mPacketSize = mOffset;
+    putUInt8(static_cast<uint8_t>(value));
 }
 
 void MtpDataPacket::putUInt8(uint8_t value) {
-    allocate(mOffset + 1);
-    mBuffer[mOffset++] = (uint8_t)value;
-    if (mPacketSize < mOffset)
-        mPacketSize = mOffset;
+    if (mEnableHardenProtocolParsing) {
+        allocate(mOffset + 1);
+        MtpCursor cursor = getWritableCursor(mOffset);
+        if (cursor.writeUInt8(value)) {
+            mOffset = cursor.getOffset();
+            if (mPacketSize < mOffset)
+                mPacketSize = mOffset;
+        }
+    } else {
+        allocate(mOffset + 1);
+        mBuffer[mOffset++] = (uint8_t)value;
+        if (mPacketSize < mOffset)
+            mPacketSize = mOffset;
+    }
 }
 
 void MtpDataPacket::putInt16(int16_t value) {
-    allocate(mOffset + 2);
-    mBuffer[mOffset++] = (uint8_t)(value & 0xFF);
-    mBuffer[mOffset++] = (uint8_t)((value >> 8) & 0xFF);
-    if (mPacketSize < mOffset)
-        mPacketSize = mOffset;
+    putUInt16(static_cast<uint16_t>(value));
 }
 
 void MtpDataPacket::putUInt16(uint16_t value) {
-    allocate(mOffset + 2);
-    mBuffer[mOffset++] = (uint8_t)(value & 0xFF);
-    mBuffer[mOffset++] = (uint8_t)((value >> 8) & 0xFF);
-    if (mPacketSize < mOffset)
-        mPacketSize = mOffset;
+    if (mEnableHardenProtocolParsing) {
+        allocate(mOffset + 2);
+        MtpCursor cursor = getWritableCursor(mOffset);
+        if (cursor.writeUInt16(value)) {
+            mOffset = cursor.getOffset();
+            if (mPacketSize < mOffset)
+                mPacketSize = mOffset;
+        }
+    } else {
+        allocate(mOffset + 2);
+        mBuffer[mOffset++] = (uint8_t)(value & 0xFF);
+        mBuffer[mOffset++] = (uint8_t)((value >> 8) & 0xFF);
+        if (mPacketSize < mOffset)
+            mPacketSize = mOffset;
+    }
 }
 
 void MtpDataPacket::putInt32(int32_t value) {
-    allocate(mOffset + 4);
-    mBuffer[mOffset++] = (uint8_t)(value & 0xFF);
-    mBuffer[mOffset++] = (uint8_t)((value >> 8) & 0xFF);
-    mBuffer[mOffset++] = (uint8_t)((value >> 16) & 0xFF);
-    mBuffer[mOffset++] = (uint8_t)((value >> 24) & 0xFF);
-    if (mPacketSize < mOffset)
-        mPacketSize = mOffset;
+    putUInt32(static_cast<uint32_t>(value));
 }
 
 void MtpDataPacket::putUInt32(uint32_t value) {
-    allocate(mOffset + 4);
-    mBuffer[mOffset++] = (uint8_t)(value & 0xFF);
-    mBuffer[mOffset++] = (uint8_t)((value >> 8) & 0xFF);
-    mBuffer[mOffset++] = (uint8_t)((value >> 16) & 0xFF);
-    mBuffer[mOffset++] = (uint8_t)((value >> 24) & 0xFF);
-    if (mPacketSize < mOffset)
-        mPacketSize = mOffset;
+    if (mEnableHardenProtocolParsing) {
+        allocate(mOffset + 4);
+        MtpCursor cursor = getWritableCursor(mOffset);
+        if (cursor.writeUInt32(value)) {
+            mOffset = cursor.getOffset();
+            if (mPacketSize < mOffset)
+                mPacketSize = mOffset;
+        }
+    } else {
+        allocate(mOffset + 4);
+        mBuffer[mOffset++] = (uint8_t)(value & 0xFF);
+        mBuffer[mOffset++] = (uint8_t)((value >> 8) & 0xFF);
+        mBuffer[mOffset++] = (uint8_t)((value >> 16) & 0xFF);
+        mBuffer[mOffset++] = (uint8_t)((value >> 24) & 0xFF);
+        if (mPacketSize < mOffset)
+            mPacketSize = mOffset;
+    }
 }
 
 void MtpDataPacket::putInt64(int64_t value) {
-    allocate(mOffset + 8);
-    mBuffer[mOffset++] = (uint8_t)(value & 0xFF);
-    mBuffer[mOffset++] = (uint8_t)((value >> 8) & 0xFF);
-    mBuffer[mOffset++] = (uint8_t)((value >> 16) & 0xFF);
-    mBuffer[mOffset++] = (uint8_t)((value >> 24) & 0xFF);
-    mBuffer[mOffset++] = (uint8_t)((value >> 32) & 0xFF);
-    mBuffer[mOffset++] = (uint8_t)((value >> 40) & 0xFF);
-    mBuffer[mOffset++] = (uint8_t)((value >> 48) & 0xFF);
-    mBuffer[mOffset++] = (uint8_t)((value >> 56) & 0xFF);
-    if (mPacketSize < mOffset)
-        mPacketSize = mOffset;
+    putUInt64(static_cast<uint64_t>(value));
 }
 
 void MtpDataPacket::putUInt64(uint64_t value) {
-    allocate(mOffset + 8);
-    mBuffer[mOffset++] = (uint8_t)(value & 0xFF);
-    mBuffer[mOffset++] = (uint8_t)((value >> 8) & 0xFF);
-    mBuffer[mOffset++] = (uint8_t)((value >> 16) & 0xFF);
-    mBuffer[mOffset++] = (uint8_t)((value >> 24) & 0xFF);
-    mBuffer[mOffset++] = (uint8_t)((value >> 32) & 0xFF);
-    mBuffer[mOffset++] = (uint8_t)((value >> 40) & 0xFF);
-    mBuffer[mOffset++] = (uint8_t)((value >> 48) & 0xFF);
-    mBuffer[mOffset++] = (uint8_t)((value >> 56) & 0xFF);
-    if (mPacketSize < mOffset)
-        mPacketSize = mOffset;
+    if (mEnableHardenProtocolParsing) {
+        allocate(mOffset + 8);
+        MtpCursor cursor = getWritableCursor(mOffset);
+        if (cursor.writeUInt64(value)) {
+            mOffset = cursor.getOffset();
+            if (mPacketSize < mOffset)
+                mPacketSize = mOffset;
+        }
+    } else {
+        allocate(mOffset + 8);
+        mBuffer[mOffset++] = (uint8_t)(value & 0xFF);
+        mBuffer[mOffset++] = (uint8_t)((value >> 8) & 0xFF);
+        mBuffer[mOffset++] = (uint8_t)((value >> 16) & 0xFF);
+        mBuffer[mOffset++] = (uint8_t)((value >> 24) & 0xFF);
+        mBuffer[mOffset++] = (uint8_t)((value >> 32) & 0xFF);
+        mBuffer[mOffset++] = (uint8_t)((value >> 40) & 0xFF);
+        mBuffer[mOffset++] = (uint8_t)((value >> 48) & 0xFF);
+        mBuffer[mOffset++] = (uint8_t)((value >> 56) & 0xFF);
+        if (mPacketSize < mOffset)
+            mPacketSize = mOffset;
+    }
 }
 
 void MtpDataPacket::putInt128(const int128_t& value) {
@@ -463,13 +517,30 @@ int MtpDataPacket::write(IMtpHandle *h) {
 }
 
 int MtpDataPacket::writeData(IMtpHandle *h, void* data, uint32_t length) {
-    allocate(length + MTP_CONTAINER_HEADER_SIZE);
-    memcpy(mBuffer + MTP_CONTAINER_HEADER_SIZE, data, length);
-    length += MTP_CONTAINER_HEADER_SIZE;
-    MtpPacket::putUInt32(MTP_CONTAINER_LENGTH_OFFSET, length);
-    MtpPacket::putUInt16(MTP_CONTAINER_TYPE_OFFSET, MTP_CONTAINER_TYPE_DATA);
-    int ret = h->write(mBuffer, length);
-    return (ret < 0 ? ret : 0);
+    // Note: We intentionally do not set mPacketSize here. writeData writes the
+    // data packet directly to the transport. Setting mPacketSize would cause
+    // mData.hasData() to return true in MtpServer::run(), triggering a duplicate
+    // write of the same packet to the host.
+    if (mEnableHardenProtocolParsing) {
+        allocate(length + MTP_CONTAINER_HEADER_SIZE);
+        MtpCursor cursor = getWritableCursor(MTP_CONTAINER_HEADER_SIZE);
+        if (cursor.writeData(data, length)) {
+            uint32_t totalLength = length + MTP_CONTAINER_HEADER_SIZE;
+            MtpPacket::putUInt32(MTP_CONTAINER_LENGTH_OFFSET, totalLength);
+            MtpPacket::putUInt16(MTP_CONTAINER_TYPE_OFFSET, MTP_CONTAINER_TYPE_DATA);
+            int ret = h->write(mBuffer, totalLength);
+            return (ret < 0 ? ret : 0);
+        }
+        return -1;
+    } else {
+        allocate(length + MTP_CONTAINER_HEADER_SIZE);
+        memcpy(mBuffer + MTP_CONTAINER_HEADER_SIZE, data, length);
+        uint32_t totalLength = length + MTP_CONTAINER_HEADER_SIZE;
+        MtpPacket::putUInt32(MTP_CONTAINER_LENGTH_OFFSET, totalLength);
+        MtpPacket::putUInt16(MTP_CONTAINER_TYPE_OFFSET, MTP_CONTAINER_TYPE_DATA);
+        int ret = h->write(mBuffer, totalLength);
+        return (ret < 0 ? ret : 0);
+    }
 }
 
 #endif // MTP_DEVICE

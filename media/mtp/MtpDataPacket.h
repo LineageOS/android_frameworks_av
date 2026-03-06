@@ -39,6 +39,9 @@ public:
 
     virtual void        reset();
 
+    inline size_t       getOffset() const { return mOffset; }
+    inline void         setOffset(size_t offset) { mOffset = offset; }
+
     void                setOperationCode(MtpOperationCode code);
     void                setTransactionID(MtpTransactionID id);
 
