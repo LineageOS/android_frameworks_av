@@ -183,12 +183,8 @@ Status AudioPolicyService::setDeviceConnectionState(
     ALOGV("setDeviceConnectionState()");
     audio_utils::lock_guard _l(mMutex);
     AutoCallerClear acc;
-    status_t status = mAudioPolicyManager->setDeviceConnectionState(
-            state, port, encodedFormat, deviceSwitch);
-    if (status == NO_ERROR) {
-        maybeCheckSpatializer_l();
-    }
-    return binderStatusFromStatusT(status);
+    return binderStatusFromStatusT(mAudioPolicyManager->setDeviceConnectionState(
+            state, port, encodedFormat, deviceSwitch));
 }
 
 Status AudioPolicyService::getDeviceConnectionState(const AudioDevice& deviceAidl,
@@ -233,13 +229,9 @@ Status AudioPolicyService::handleDeviceConfigChange(
     ALOGV("handleDeviceConfigChange()");
     audio_utils::lock_guard _l(mMutex);
     AutoCallerClear acc;
-    status_t status =  mAudioPolicyManager->handleDeviceConfigChange(
-            device, address.c_str(), deviceNameAidl.c_str(), encodedFormat);
 
-    if (status == NO_ERROR) {
-       maybeCheckSpatializer_l();
-    }
-    return binderStatusFromStatusT(status);
+    return binderStatusFromStatusT(mAudioPolicyManager->handleDeviceConfigChange(
+            device, address.c_str(), deviceNameAidl.c_str(), encodedFormat));
 }
 
 Status AudioPolicyService::setPhoneState(AudioMode stateAidl, int32_t uidAidl)
@@ -314,7 +306,6 @@ Status AudioPolicyService::setForceUse(media::AudioPolicyForceUse usageAidl,
     audio_utils::lock_guard _l(mMutex);
     AutoCallerClear acc;
     mAudioPolicyManager->setForceUse(usage, config);
-    maybeCheckSpatializer_l();
     return Status::ok();
 }
 
@@ -2650,11 +2641,7 @@ Status AudioPolicyService::setDevicesRoleForStrategy(
         return binderStatusFromStatusT(NO_INIT);
     }
     audio_utils::lock_guard _l(mMutex);
-    status_t status = mAudioPolicyManager->setDevicesRoleForStrategy(strategy, role, devices);
-    if (status == NO_ERROR) {
-       maybeCheckSpatializer_l();
-    }
-    return binderStatusFromStatusT(status);
+    return binderStatusFromStatusT(mAudioPolicyManager->setDevicesRoleForStrategy(strategy, role, devices));
 }
 
 Status AudioPolicyService::removeDevicesRoleForStrategy(
@@ -2673,11 +2660,8 @@ Status AudioPolicyService::removeDevicesRoleForStrategy(
         return binderStatusFromStatusT(NO_INIT);
     }
     audio_utils::lock_guard _l(mMutex);
-    status_t status = mAudioPolicyManager->removeDevicesRoleForStrategy(strategy, role, devices);
-    if (status == NO_ERROR) {
-       maybeCheckSpatializer_l();
-    }
-    return binderStatusFromStatusT(status);
+    return binderStatusFromStatusT(
+            mAudioPolicyManager->removeDevicesRoleForStrategy(strategy, role, devices));
 }
 
 Status AudioPolicyService::clearDevicesRoleForStrategy(int32_t strategyAidl,
@@ -2690,11 +2674,8 @@ Status AudioPolicyService::clearDevicesRoleForStrategy(int32_t strategyAidl,
         return binderStatusFromStatusT(NO_INIT);
     }
     audio_utils::lock_guard _l(mMutex);
-    status_t status = mAudioPolicyManager->clearDevicesRoleForStrategy(strategy, role);
-    if (status == NO_ERROR) {
-       maybeCheckSpatializer_l();
-    }
-    return binderStatusFromStatusT(status);
+    return binderStatusFromStatusT(
+            mAudioPolicyManager->clearDevicesRoleForStrategy(strategy, role));
 }
 
 Status AudioPolicyService::getDevicesForRoleAndStrategy(

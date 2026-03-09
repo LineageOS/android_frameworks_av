@@ -64,9 +64,6 @@ bool SpatializerHelper::isStereoSpatializationFeatureEnabled(DeviceTypeSet devic
         return true;
     }
 
-    if (!com_android_media_audio_stereo_spatialization_binaural_transaural()) {
-        return false;
-    }
     return (isModeCompatibleWithDevices(SPATIALIZATION_MODE_BINAURAL, devices)
                 && property_get_bool("ro.audio.stereo_spatialization_binaural_enabled", false))
             || (isModeCompatibleWithDevices(SPATIALIZATION_MODE_TRANSAURAL, devices)

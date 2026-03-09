@@ -200,13 +200,6 @@ flag {
 }
 
 flag {
-    name: "stereo_spatialization_binaural_transaural"
-    namespace: "media_audio"
-    description: "Allows selective stereo spatialization enablement for binaural or transaural"
-    bug: "417494541"
-}
-
-flag {
     name: "stream_assistant_not_aliased_to_music"
     namespace: "media_audio"
     description: "By default STREAM_ASSISTANT is not aliased to STREAM_MUSIC"
