@@ -73,7 +73,9 @@ EglSurfaceTexture::EglSurfaceTexture(const uint32_t width, const uint32_t height
   mGlConsumer->setName(String8("VirtualCameraEglSurfaceTexture"));
   mGlConsumer->setDefaultBufferSize(mWidth, mHeight);
   mGlConsumer->setConsumerUsageBits(GRALLOC_USAGE_HW_TEXTURE);
-  mGlConsumer->setDefaultBufferFormat(AHARDWAREBUFFER_FORMAT_Y8Cb8Cr8_420);
+  mGlConsumer->setDefaultBufferFormat(
+      isYuvTargetExtensionSupported() ? AHARDWAREBUFFER_FORMAT_Y8Cb8Cr8_420
+                                      : AHARDWAREBUFFER_FORMAT_R8G8B8A8_UNORM);
 
   mSurface->setMaxDequeuedBufferCount(kBufferProducerMaxDequeueBufferCount);
 

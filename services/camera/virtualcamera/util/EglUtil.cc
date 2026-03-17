@@ -49,6 +49,17 @@ bool isGlExtensionSupported(const char* extension) {
   return strstr(extensions, extension) != nullptr;
 }
 
+bool isYuvTargetExtensionSupported() {
+  static const bool kIsYuvTargetSupported = [] {
+    EglDisplayContext displayContext;
+    displayContext.makeCurrent();
+    return isGlExtensionSupported("GL_EXT_YUV_target") &&
+           isGlExtensionSupported("GL_OES_EGL_image_external") &&
+           isGlExtensionSupported("GL_OES_EGL_image_external_essl3");
+  }();
+  return kIsYuvTargetSupported;
+}
+
 int getMaximumTextureSize() {
   static const int kMaxTextureSize = [] {
     EglDisplayContext displayContext;

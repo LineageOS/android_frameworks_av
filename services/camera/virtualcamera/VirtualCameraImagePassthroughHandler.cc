@@ -60,8 +60,6 @@ using ScopedAImageReader =
                     CustomDeleter<AImageReader, AImageReader_delete>>;
 using ScopedAImage =
     std::unique_ptr<AImage, CustomDeleter<AImage, AImage_delete>>;
-constexpr int kHardwareBufferUsageFlags = AHARDWAREBUFFER_USAGE_CPU_READ_OFTEN |
-                                          AHARDWAREBUFFER_USAGE_CPU_WRITE_OFTEN;
 constexpr int kImageFrameCount = 10;
 
 const int kSurfaceSizeWidth = kMaxJpegSize + sizeof(CameraBlob);
@@ -101,7 +99,7 @@ VirtualCameraImagePassthroughHandler::create(
   AImageReader* reader = nullptr;
   media_status_t ret = AImageReader_newWithUsage(
       kSurfaceSizeWidth, kSurfaceSizeHeight,
-      static_cast<AIMAGE_FORMATS>(imageFormat), kHardwareBufferUsageFlags,
+      static_cast<AIMAGE_FORMATS>(imageFormat), kCpuOnlyBufferUsage,
       kImageFrameCount, &reader);
 
   if (ret != AMEDIA_OK || !reader) {

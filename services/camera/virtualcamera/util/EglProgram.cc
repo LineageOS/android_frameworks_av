@@ -15,12 +15,14 @@
  */
 
 // #define LOG_NDEBUG 0
-#include <format>
 #define LOG_TAG "EglProgram"
 #include "EglProgram.h"
 
+#include <android_companion_virtualdevice_flags.h>
+
 #include <array>
 #include <complex>
+#include <format>
 
 #include "EglUtil.h"
 #include "GLES/gl.h"
@@ -34,7 +36,7 @@ namespace virtualcamera {
 
 namespace {
 
-constexpr char kGlExtYuvTarget[] = "GL_EXT_YUV_target";
+namespace flags = ::android::companion::virtualdevice::flags;
 
 constexpr char kJuliaFractalVertexShader[] = R"(#version 300 es
     in vec4 aPosition;
@@ -108,6 +110,17 @@ constexpr char kExternalRgbaTextureFragmentShader[] = R"(#version 300 es
     void main() {
       vec4 rgbaColor = texture(uTexture, vTextureCoord);
       fragColor = vec4(rgb_2_yuv(rgbaColor.xyz, itu_601_full_range), 0.0);
+    })";
+
+// Shader to render a RGBA texture into a standard RGBA buffer.
+constexpr char kExternalRgbaOnlyTextureFragmentShader[] = R"(#version 300 es
+    #extension GL_OES_EGL_image_external_essl3 : require
+    precision mediump float;
+    in vec2 vTextureCoord;
+    out vec4 fragColor;
+    uniform samplerExternalOES uTexture;
+    void main() {
+      fragColor = texture(uTexture, vTextureCoord);
     })";
 
 constexpr int kCoordsPerVertex = 3;
@@ -262,16 +275,20 @@ bool EglTestPatternProgram::draw(const std::chrono::nanoseconds timestamp) {
 }
 
 EglTextureProgram::EglTextureProgram(const TextureFormat textureFormat) {
-  if (!isGlExtensionSupported(kGlExtYuvTarget)) {
+  const char* fragmentShaderSrc;
+  if (isYuvTargetExtensionSupported()) {
+    fragmentShaderSrc = (textureFormat == TextureFormat::YUV)
+                            ? kExternalYuvTextureFragmentShader
+                            : kExternalRgbaTextureFragmentShader;
+  } else if (flags::virtual_camera_yuv_target_extension_fallback()) {
+    fragmentShaderSrc = kExternalRgbaOnlyTextureFragmentShader;
+  } else {
     ALOGE(
         "Cannot initialize external texture program due to missing "
         "GL_EXT_YUV_target extension");
     return;
   }
 
-  const char* fragmentShaderSrc = textureFormat == TextureFormat::YUV
-                                      ? kExternalYuvTextureFragmentShader
-                                      : kExternalRgbaTextureFragmentShader;
   if (initialize(kExternalTextureVertexShader, fragmentShaderSrc)) {
     ALOGV("Successfully initialized EGL shaders for external texture program.");
   } else {
@@ -320,7 +337,7 @@ bool EglTextureProgram::draw(GLuint textureId,
   // Configure texture for the shader.
   glActiveTexture(GL_TEXTURE0);
   glBindTexture(GL_TEXTURE_EXTERNAL_OES, textureId);
-  if (checkEglError(std::format("glBindTexture %d", textureId).c_str())) {
+  if (checkEglError(std::format("glBindTexture {}", textureId).c_str())) {
     return false;
   }
   glUniform1i(mTextureHandle, 0);
