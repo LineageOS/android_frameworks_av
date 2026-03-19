@@ -67,8 +67,14 @@ class VirtualCameraService
   ndk::ScopedAStatus closeSession(const ::ndk::SpAIBinder& token) override
       EXCLUDES(mLock);
 
+  // Notifies the camera framework of a capture request error for the given
+  // frame.
+  ndk::ScopedAStatus notifyRequestError(const ::ndk::SpAIBinder& token,
+                                        int32_t frameId) override
+      EXCLUDES(mLock);
+
   // Returns VirtualCameraDevice corresponding to binder token or nullptr if
-  // there's no camera asociated with the token.
+  // there's no camera associated with the token.
   std::shared_ptr<VirtualCameraDevice> getCamera(const ::ndk::SpAIBinder& token)
       EXCLUDES(mLock);
 

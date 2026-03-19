@@ -426,6 +426,22 @@ ndk::ScopedAStatus VirtualCameraService::closeSession(
   return ndk::ScopedAStatus::ok();
 }
 
+ndk::ScopedAStatus VirtualCameraService::notifyRequestError(
+    const ::ndk::SpAIBinder& token, int32_t frameId) {
+  // TODO: b/489071771 - replace permission with ownership check
+  if (!mPermissionProxy.checkCallingPermission(kCreateVirtualDevicePermission)) {
+    ALOGE("%s: caller (pid %d, uid %d) doesn't hold %s permission", __func__,
+          getpid(), getuid(), kCreateVirtualDevicePermission);
+    return ndk::ScopedAStatus::fromExceptionCode(EX_SECURITY);
+  }
+
+  auto camera = getCamera(token);
+  if (camera != nullptr) {
+    camera->notifyRequestError(frameId);
+  }
+  return ndk::ScopedAStatus::ok();
+}
+
 std::shared_ptr<VirtualCameraDevice> VirtualCameraService::getCamera(
     const ::ndk::SpAIBinder& token) {
   if (token == nullptr) {

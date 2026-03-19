@@ -110,6 +110,7 @@ class VirtualCameraSessionContext {
   // The caller takes ownership of the returned pointer.
   const camera_metadata_t* getCaptureResultMetadataForTimestamp(int64_t timestamp)
       EXCLUDES(mLock);
+
   std::atomic<uint64_t> mLastNotifiedFrameNumber;
 
   int getInputStreamIdForOutputStreamId(int streamId) const EXCLUDES(mLock);
