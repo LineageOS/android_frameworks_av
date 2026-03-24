@@ -1089,7 +1089,8 @@ public:
     virtual void onReleaseCompleted() override;
     virtual void onFlushCompleted() override;
     virtual void onError(status_t err, enum ActionCode actionCode) override;
-    virtual void onComponentAllocated(const char *componentName) override;
+    virtual void onComponentAllocated(const char *componentName,
+                                      const sp<IBinder> &componentBinder) override;
     virtual void onComponentConfigured(
             const sp<AMessage> &inputFormat, const sp<AMessage> &outputFormat) override;
 #if COM_ANDROID_GRAPHICS_LIBGUI_FLAGS(WB_MEDIA_MIGRATION)
@@ -1159,10 +1160,16 @@ void CodecCallback::onError(status_t err, enum ActionCode actionCode) {
     notify->post();
 }
 
-void CodecCallback::onComponentAllocated(const char *componentName) {
+void CodecCallback::onComponentAllocated(const char *componentName,
+                                        const sp<IBinder> &componentBinder) {
     sp<AMessage> notify(mNotify->dup());
     notify->setInt32("what", kWhatComponentAllocated);
     notify->setString("componentName", componentName);
+    if (componentBinder != nullptr) {
+        sp<MediaCodec::WrapperObject<sp<IBinder>>> wrappedBinder =
+            new MediaCodec::WrapperObject<sp<IBinder>>(componentBinder);
+        notify->setObject("componentBinder", wrappedBinder);
+    }
     notify->post();
 }
 
@@ -4842,6 +4849,14 @@ void MediaCodec::onMessageReceived(const sp<AMessage> &msg) {
                     mFlags |= kFlagIsComponentAllocated;
 
                     CHECK(msg->findString("componentName", &mComponentName));
+
+                    sp<RefBase> obj;
+                    sp<IBinder> codecBinder;
+                    if (msg->findObject("componentBinder", &obj)) {
+                        sp<MediaCodec::WrapperObject<sp<IBinder>>> wrappedBinder =
+                            static_cast<MediaCodec::WrapperObject<sp<IBinder>> *>(obj.get());
+                        codecBinder = wrappedBinder->value;
+                    }
 
                     if (mTracer) {
                         mTracer->setCodecInfo(mComponentName.c_str(), mCodecId);
