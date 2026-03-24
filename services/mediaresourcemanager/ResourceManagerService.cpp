@@ -915,6 +915,15 @@ Status ResourceManagerService::reclaimResourcesFromClientsPendingRemoval(int32_t
     return Status::ok();
 }
 
+Status ResourceManagerService::setClientHandle(const ClientInfoParcel& clientInfo,
+                                               const ::ndk::SpAIBinder& clientHandle) {
+    (void)clientInfo;
+    (void)clientHandle;
+
+    // Not implemented
+    return Status::ok();
+}
+
 bool ResourceManagerService::getPriority_l(int pid, int* priority) const {
     int newPid = pid;
 
