@@ -12,32 +12,6 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-rust_bindgen {
-    name: "libstagefright_mediaerrors_bindgen",
-    wrapper_src: "bindgen/wrapper.h",
-    crate_name: "stagefright_mediaerrors_bindgen",
-    source_stem: "bindings",
-    host_supported: true,
-    vendor_available: true,
-    min_sdk_version: "29",
-    apex_available: [
-        "//apex_available:platform",
-        "com.android.media",
-        "com.android.media.swcodec",
-    ],
-    cpp_std: "c++17",
-    header_libs: [
-        "libc++",
-        "libstagefright_headers",
-        "libutils_headers",
-    ],
-    bindgen_flags: [
-        // Match the fully qualified names that include the namespace
-        "--allowlist-var=android::ERROR_.*",
-        "--allowlist-var=android::OK",
-    ],
-}
-
 rust_library {
     name: "libstagefright_flacdec_symphonia",
     crate_name: "stagefright_flacdec_symphonia",
