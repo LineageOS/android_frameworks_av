@@ -202,6 +202,13 @@ flag {
 }
 
 flag {
+  name: "reclaim_resources_on_process_frozen"
+  namespace: "codec_fwk"
+  description: "Feature flag for reclaiming codec resources when process is frozen"
+  bug: "443067978"
+}
+
+flag {
   name: "region_of_interest"
   is_exported: true
   namespace: "codec_fwk"
