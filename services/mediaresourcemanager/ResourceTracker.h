@@ -31,7 +31,6 @@
 
 namespace android {
 
-class DeathNotifier;
 class ResourceManagerServiceNew;
 class ResourceObserverService;
 struct ProcessInfoInterface;

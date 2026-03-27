@@ -130,7 +130,7 @@ bool ResourceTracker::addResource(const ClientInfoParcel& clientInfo,
         resourceAdded.add(res);
     }
     if (info.deathNotifier == nullptr && client != nullptr) {
-        info.deathNotifier = DeathNotifier::Create(client, mService, updatedClientInfo);
+        info.deathNotifier = DeathNotifier::Create(client->asBinder(), mService, updatedClientInfo);
     }
     if (mObserverService != nullptr && !resourceAdded.empty()) {
         mObserverService->onResourceAdded(uid, pid, resourceAdded);
@@ -453,8 +453,8 @@ bool ResourceTracker::overrideProcessInfo(const std::shared_ptr<IResourceManager
                                 .uid = 0,
                                 .id = 0,
                                 .name = "<unknown client>"};
-    std::shared_ptr<DeathNotifier> deathNotifier =
-        DeathNotifier::Create(client, mService, clientInfo, true);
+    auto deathNotifier = DeathNotifier::Create(
+        client->asBinder(), mService, clientInfo, true);
 
     mProcessInfoOverrideMap.emplace(pid, ProcessInfoOverride{deathNotifier, client});
 
@@ -889,12 +889,14 @@ bool ResourceTracker::setClientHandle(const ClientInfoParcel& clientInfo,
                                       const ::ndk::SpAIBinder& clientHandle) {
     int32_t pid = clientInfo.pid;
     int64_t clientId = clientInfo.id;
+    ClientInfoParcel updatedClientInfo = clientInfo;
 
     if (!mProcessInfo->isPidTrusted(pid)) {
         pid_t callingPid = IPCThreadState::self()->getCallingPid();
         ALOGW("%s called with untrusted pid %d, using calling pid %d", __func__,
                 pid, callingPid);
         pid = callingPid;
+        updatedClientInfo.pid = callingPid;
     }
     std::map<int, ResourceInfos>::iterator found = mMap.find(pid);
     if (found == mMap.end()) {
@@ -908,7 +910,24 @@ bool ResourceTracker::setClientHandle(const ClientInfoParcel& clientInfo,
     }
 
     ResourceInfo& info = foundClient->second;
-    info.clientHandle = clientHandle;
+
+    // Check if the handle actually changed
+    if (info.clientHandle != clientHandle) {
+        // 1. Unlink and destroy the old death notifier if it exists
+        if (info.handleDeathNotifier != nullptr) {
+            // Triggers destructor -> unlink()
+            info.handleDeathNotifier = nullptr;
+        }
+
+        // 2. Update the handle
+        info.clientHandle = clientHandle;
+
+        // 3. Create a new death notifier for the new handle (if it's not null)
+        if (clientHandle != nullptr) {
+            info.handleDeathNotifier = DeathNotifier::Create(
+                clientHandle, mService, updatedClientInfo);
+        }
+    }
     return true;
 }
 

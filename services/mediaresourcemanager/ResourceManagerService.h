@@ -125,6 +125,12 @@ public:
     Status checkResourceAvailability(const std::vector<MediaResourceParcel>& resourcesNeeded,
                                      bool* _aidl_return) override;
 
+    // To remove a client and all the resources associated with that completely.
+    virtual Status removeResource(const ClientInfoParcel& clientInfo, bool checkValid);
+
+    // Removes the pid from the override map.
+    virtual void removeProcessInfoOverride(int pid);
+
 protected:
     // To get notifications when a resource is added for the first time.
     void onFirstAdded(const MediaResourceParcel& res, uid_t uid);
@@ -139,13 +145,9 @@ protected:
     // Returns false otherwise.
     bool isCallingPriorityHigher_l(int callingPid, int pid);
 
-    virtual Status removeResource(const ClientInfoParcel& clientInfo, bool checkValid);
-
 private:
     friend class ResourceManagerServiceTest;
     friend class ResourceManagerServiceTestBase;
-    friend class DeathNotifier;
-    friend class OverrideProcessInfoDeathNotifier;
 
     // Gets the client who owns biggest piece of specified resource type from pid.
     // Returns false with no change to client if there are no clients holding resources of this
@@ -215,9 +217,6 @@ private:
     // Returns false if failed. The output parameters will remain unchanged if failed.
     virtual bool getLowestPriorityPid_l(MediaResource::Type type, MediaResource::SubType subType,
                                         int* lowestPriorityPid, int* lowestPriority);
-
-    // Removes the pid from the override map.
-    virtual void removeProcessInfoOverride(int pid);
 
     // Get the client for given pid and the clientId from the map
     virtual std::shared_ptr<IResourceManagerClient> getClient_l(

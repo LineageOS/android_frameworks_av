@@ -345,8 +345,9 @@ Status ResourceManagerService::addResource(const ClientInfoParcel& clientInfo,
     }
     if (info.deathNotifier == nullptr && client != nullptr) {
         info.deathNotifier = DeathNotifier::Create(
-            client, ref<ResourceManagerService>(), updatedClientInfo);
+            client->asBinder(), ref<ResourceManagerService>(), updatedClientInfo);
     }
+
     if (mObserverService != nullptr && !resourceAdded.empty()) {
         mObserverService->onResourceAdded(uid, pid, resourceAdded);
     }
@@ -778,9 +779,10 @@ bool ResourceManagerService::overrideProcessInfo_l(
                                 .id = 0,
                                 .name = "<unknown client>"};
     auto deathNotifier = DeathNotifier::Create(
-        client, ref<ResourceManagerService>(), clientInfo, true);
+        client->asBinder(), ref<ResourceManagerService>(), clientInfo, true);
 
     mProcessInfoOverrideMap.emplace(pid, ProcessInfoOverride{deathNotifier, client});
+
     return true;
 }
 

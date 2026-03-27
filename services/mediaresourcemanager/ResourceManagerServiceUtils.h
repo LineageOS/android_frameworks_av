@@ -32,7 +32,7 @@ namespace android {
 class ResourceManagerService;
 
 /*
- * Death Notifier to track IResourceManagerClient's death.
+ * Death Notifier to track binder death and perform an action upon notification.
  */
 class DeathNotifier : public std::enable_shared_from_this<DeathNotifier> {
 
@@ -44,12 +44,12 @@ class DeathNotifier : public std::enable_shared_from_this<DeathNotifier> {
     };
 public:
     static std::shared_ptr<DeathNotifier> Create(
-        const std::shared_ptr<::aidl::android::media::IResourceManagerClient>& client,
+        const ::ndk::SpAIBinder& binder,
         const std::weak_ptr<ResourceManagerService>& service,
         const ::aidl::android::media::ClientInfoParcel& clientInfo,
         bool overrideProcessInfo = false);
 
-    DeathNotifier(const std::shared_ptr<::aidl::android::media::IResourceManagerClient>& client,
+    DeathNotifier(const ::ndk::SpAIBinder& binder,
                   const std::weak_ptr<ResourceManagerService>& service,
                   const ::aidl::android::media::ClientInfoParcel& clientInfo);
 
@@ -57,9 +57,7 @@ public:
         unlink();
     }
 
-    // Implement death recipient
-    static void BinderDiedCallback(void* cookie);
-    static void BinderUnlinkedCallback(void* cookie);
+    // To perform an action based on binder type.
     virtual void binderDied();
 
 private:
@@ -68,19 +66,23 @@ private:
         // The context gets deleted at BinderUnlinkedCallback.
         mCookie = new BinderDiedContext{.mDeathNotifier = weak_from_this()};
         // Register for the callbacks by linking to death notification.
-        AIBinder_linkToDeath(mClient->asBinder().get(), mDeathRecipient.get(), mCookie);
+        AIBinder_linkToDeath(mBinder.get(), mDeathRecipient.get(), mCookie);
     }
 
     void unlink() {
-        if (mClient != nullptr) {
+        if (mBinder != nullptr) {
             // Unlink from the death notification.
-            AIBinder_unlinkToDeath(mClient->asBinder().get(), mDeathRecipient.get(), mCookie);
-            mClient = nullptr;
+            AIBinder_unlinkToDeath(mBinder.get(), mDeathRecipient.get(), mCookie);
+            mBinder = nullptr;
         }
     }
 
+    // Implement death recipient callbacks
+    static void BinderDiedCallback(void* cookie);
+    static void BinderUnlinkedCallback(void* cookie);
+
 protected:
-    std::shared_ptr<::aidl::android::media::IResourceManagerClient> mClient;
+    ::ndk::SpAIBinder mBinder;
     std::weak_ptr<ResourceManagerService> mService;
     const ::aidl::android::media::ClientInfoParcel mClientInfo;
     BinderDiedContext* mCookie;
@@ -90,14 +92,14 @@ protected:
 class OverrideProcessInfoDeathNotifier : public DeathNotifier {
 public:
     OverrideProcessInfoDeathNotifier(
-        const std::shared_ptr<::aidl::android::media::IResourceManagerClient>& client,
+        const ::ndk::SpAIBinder& binder,
         const std::weak_ptr<ResourceManagerService>& service,
         const ::aidl::android::media::ClientInfoParcel& clientInfo)
-            : DeathNotifier(client, service, clientInfo) {}
+            : DeathNotifier(binder, service, clientInfo) {}
 
     virtual ~OverrideProcessInfoDeathNotifier() {}
 
-    virtual void binderDied();
+    void binderDied() override;
 };
 
 // Encapsulate Resource List as vector of resources instead of map.
@@ -166,8 +168,10 @@ private:
 // - the client associted with it
 // - death notifier for the (above) client
 // - binder handle of the client (e.g. IComponent for Codecs).
+// - death notifier for the (above) binder handle
 // - list of resources associated with it
 // - A flag that marks whether this resource is pending to be removed.
+// - priority (importance) of the client.
 struct ResourceInfo {
     pid_t pid;
     uid_t uid;
@@ -176,6 +180,7 @@ struct ResourceInfo {
     std::shared_ptr<::aidl::android::media::IResourceManagerClient> client;
     std::shared_ptr<DeathNotifier> deathNotifier = nullptr;
     ::ndk::SpAIBinder clientHandle = nullptr;
+    std::shared_ptr<DeathNotifier> handleDeathNotifier = nullptr;
     ResourceList resources;
     bool pendingRemoval{false};
     uint32_t importance = 0;

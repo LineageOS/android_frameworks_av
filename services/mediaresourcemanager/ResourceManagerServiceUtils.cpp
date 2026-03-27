@@ -208,6 +208,7 @@ ResourceInfo& getResourceInfoForEdit(const ClientInfoParcel& clientInfo,
                           .name = clientInfo.name.empty()? "<unknown client>" : clientInfo.name,
                           .client = client,
                           .deathNotifier = nullptr,
+                          .handleDeathNotifier = nullptr,
                           .pendingRemoval = false,
                           .importance = static_cast<uint32_t>(std::max(0, clientInfo.importance))};
         auto [it, inserted] = infos.emplace(clientInfo.id, info);
@@ -267,10 +268,10 @@ std::vector<MediaResourceParcel> calculateResourceDifference(
 ////////////// Death Notifier implementation   ////////////////////////
 ///////////////////////////////////////////////////////////////////////
 
-DeathNotifier::DeathNotifier(const std::shared_ptr<IResourceManagerClient>& client,
+DeathNotifier::DeathNotifier(const ::ndk::SpAIBinder& binder,
                              const std::weak_ptr<ResourceManagerService>& service,
                              const ClientInfoParcel& clientInfo)
-    : mClient(client), mService(service), mClientInfo(clientInfo),
+    : mBinder(binder), mService(service), mClientInfo(clientInfo),
       mCookie(nullptr),
       mDeathRecipient(::ndk::ScopedAIBinder_DeathRecipient(
                       AIBinder_DeathRecipient_new(BinderDiedCallback))) {
@@ -325,16 +326,16 @@ void OverrideProcessInfoDeathNotifier::binderDied() {
 }
 
 std::shared_ptr<DeathNotifier> DeathNotifier::Create(
-    const std::shared_ptr<IResourceManagerClient>& client,
+    const ::ndk::SpAIBinder& binder,
     const std::weak_ptr<ResourceManagerService>& service,
     const ClientInfoParcel& clientInfo,
     bool overrideProcessInfo) {
     std::shared_ptr<DeathNotifier> deathNotifier = nullptr;
     if (overrideProcessInfo) {
         deathNotifier = std::make_shared<OverrideProcessInfoDeathNotifier>(
-            client, service, clientInfo);
+            binder, service, clientInfo);
     } else {
-        deathNotifier = std::make_shared<DeathNotifier>(client, service, clientInfo);
+        deathNotifier = std::make_shared<DeathNotifier>(binder, service, clientInfo);
     }
 
     if (deathNotifier) {
