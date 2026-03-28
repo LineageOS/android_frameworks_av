@@ -165,6 +165,7 @@ private:
 // - name of the client (specifically for the codec)
 // - the client associted with it
 // - death notifier for the (above) client
+// - binder handle of the client (e.g. IComponent for Codecs).
 // - list of resources associated with it
 // - A flag that marks whether this resource is pending to be removed.
 struct ResourceInfo {
@@ -174,6 +175,7 @@ struct ResourceInfo {
     std::string name;
     std::shared_ptr<::aidl::android::media::IResourceManagerClient> client;
     std::shared_ptr<DeathNotifier> deathNotifier = nullptr;
+    ::ndk::SpAIBinder clientHandle = nullptr;
     ResourceList resources;
     bool pendingRemoval{false};
     uint32_t importance = 0;

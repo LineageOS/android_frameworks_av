@@ -88,6 +88,9 @@ public:
     Status checkResourceAvailability(const std::vector<MediaResourceParcel>& resourcesNeeded,
                                      bool* _aidl_return) override;
 
+    Status setClientHandle(const ClientInfoParcel& clientInfo,
+                           const ::ndk::SpAIBinder& clientHandle) override;
+
     binder_status_t dump(int fd, const char** args, uint32_t numArgs) override;
 
     friend class ResourceTracker;

@@ -22,7 +22,7 @@
 #include <mediautils/ProcessInfo.h>
 
 #include <android_media_codec.h>
-
+#include <aidl/android/hardware/media/c2/IComponent.h>
 #include "DefaultResourceModel.h"
 #include "ClientImportanceReclaimPolicy.h"
 #include "ProcessPriorityReclaimPolicy.h"
@@ -514,6 +514,23 @@ void ResourceManagerServiceNew::setReclaimPolicy(bool processPriority, bool clie
         mReclaimPolicies.push_back(std::make_unique<ClientImportanceReclaimPolicy>(
             mResourceTracker));
     }
+}
+
+Status ResourceManagerServiceNew::setClientHandle(const ClientInfoParcel& clientInfo,
+                                                  const ::ndk::SpAIBinder& clientHandle) {
+    int32_t pid = clientInfo.pid;
+    int64_t clientId = clientInfo.id;
+    String8 log = String8::format(
+            "setClientHandle(pid %d, clientId %lld)",
+            pid, (long long) clientId);
+    mServiceLog->add(log);
+
+    if (android::media::codec::reclaim_resources_on_process_frozen()) {
+        std::scoped_lock lock{mLock};
+        mResourceTracker->setClientHandle(clientInfo, clientHandle);
+    }
+
+    return Status::ok();
 }
 
 } // namespace android
