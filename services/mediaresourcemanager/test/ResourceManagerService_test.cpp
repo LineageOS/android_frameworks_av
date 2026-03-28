@@ -2896,6 +2896,185 @@ public:
             mService->removeClient(cleanupInfo);
         }
     }
+
+    void testOnProcessFrozen() {
+        // kTestPid1 mTestClient1
+        std::vector<MediaResourceParcel> resources1;
+        resources1.push_back(createSecureVideoCodecResource(1));
+        ClientInfoParcel client1Info{.pid = static_cast<int32_t>(kTestPid1),
+                                     .uid = static_cast<int32_t>(kTestUid1),
+                                     .id = getId(mTestClient1),
+                                     .name = "none"};
+        mService->addResource(client1Info, mTestClient1, resources1);
+
+        // Set a mock client handle.
+        std::shared_ptr<MockComponent> mockComponent = ::ndk::SharedRefBase::make<MockComponent>();
+        ::ndk::SpAIBinder ndkHandle = mockComponent->asBinder();
+        mService->setClientHandle(client1Info, ndkHandle);
+
+        // Notify that the process is frozen.
+        mService->onProcessFrozen(kTestPid1, kTestUid1);
+
+        // Wait for HAL release.
+        if (mNewRM) {
+            bool released = false;
+            for (int i = 0; i < 500; ++i) {
+                if (mockComponent->isReleased()) {
+                    released = true;
+                    break;
+                }
+                usleep(10000); // 10ms
+            }
+            EXPECT_TRUE(released);
+            // It should NOT be removed from the map yet.
+            const PidResourceInfosMap &map = mService->getResourceMap();
+            EXPECT_NE(map.find(kTestPid1), map.end());
+        } else {
+            usleep(50000); // 50ms
+            EXPECT_FALSE(mockComponent->isReleased());
+            const PidResourceInfosMap &map = mService->getResourceMap();
+            EXPECT_NE(map.find(kTestPid1), map.end());
+        }
+
+        // Clean up
+        mService->removeClient(client1Info);
+    }
+
+    void testOnProcessUnfrozen() {
+        // kTestPid1 mTestClient1
+        std::vector<MediaResourceParcel> resources1;
+        resources1.push_back(createSecureVideoCodecResource(1));
+        ClientInfoParcel client1Info{.pid = static_cast<int32_t>(kTestPid1),
+                                     .uid = static_cast<int32_t>(kTestUid1),
+                                     .id = getId(mTestClient1),
+                                     .name = "none"};
+        mService->addResource(client1Info, mTestClient1, resources1);
+
+        // Set a mock client handle.
+        std::shared_ptr<MockComponent> mockComponent = ::ndk::SharedRefBase::make<MockComponent>();
+        ::ndk::SpAIBinder ndkHandle = mockComponent->asBinder();
+        mService->setClientHandle(client1Info, ndkHandle);
+
+        // Notify that the process is frozen.
+        mService->onProcessFrozen(kTestPid1, kTestUid1);
+
+        // Wait for HAL release and marking for pending removal.
+        if (mNewRM) {
+            bool released = false;
+            for (int i = 0; i < 500; ++i) {
+                if (mockComponent->isReleased()) {
+                    released = true;
+                    break;
+                }
+                usleep(10000); // 10ms
+            }
+            EXPECT_TRUE(released);
+            // It should NOT be removed from the map yet.
+            const PidResourceInfosMap &map = mService->getResourceMap();
+            EXPECT_NE(map.find(kTestPid1), map.end());
+        }
+
+        // Notify that the process is unfrozen.
+        mService->onProcessUnfrozen(kTestPid1, kTestUid1);
+
+        // Wait for reclamation.
+        if (mNewRM) {
+            bool removed = false;
+            for (int i = 0; i < 100; ++i) {
+                const PidResourceInfosMap &map = mService->getResourceMap();
+                if (map.find(kTestPid1) == map.end()) {
+                    removed = true;
+                    break;
+                }
+                usleep(10000); // 10ms
+            }
+            EXPECT_TRUE(removed);
+            EXPECT_TRUE(toTestClient(mTestClient1)->checkIfReclaimedAndReset());
+        } else {
+            usleep(50000); // 50ms
+            const PidResourceInfosMap &map = mService->getResourceMap();
+            EXPECT_NE(map.find(kTestPid1), map.end());
+            EXPECT_FALSE(toTestClient(mTestClient1)->checkIfReclaimedAndReset());
+        }
+    }
+
+    void testOnProcessFrozen_debounce() {
+        if (!mNewRM) {
+            GTEST_SKIP() << "Skipping the test as this is applicable only for the New RM";
+            return;
+        }
+
+        // kTestPid1 mTestClient1
+        std::vector<MediaResourceParcel> resources1;
+        resources1.push_back(createSecureVideoCodecResource(1));
+        ClientInfoParcel client1Info{.pid = static_cast<int32_t>(kTestPid1),
+                                     .uid = static_cast<int32_t>(kTestUid1),
+                                     .id = getId(mTestClient1),
+                                     .name = "none"};
+        mService->addResource(client1Info, mTestClient1, resources1);
+
+        // Set a mock client handle.
+        std::shared_ptr<MockComponent> mockComponent = ::ndk::SharedRefBase::make<MockComponent>();
+        ::ndk::SpAIBinder ndkHandle = mockComponent->asBinder();
+        mService->setClientHandle(client1Info, ndkHandle);
+
+        // Notify that the process is frozen.
+        mService->onProcessFrozen(kTestPid1, kTestUid1);
+
+        // Verify that the component is NOT released immediately (e.g., at 500ms)
+        usleep(500000); // 500ms
+        EXPECT_FALSE(mockComponent->isReleased());
+
+        // Verify that the component IS released after 1.2 seconds
+        bool released = false;
+        for (int i = 0; i < 450; ++i) {
+            if (mockComponent->isReleased()) {
+                released = true;
+                break;
+            }
+            usleep(10000); // 10ms (total remaining wait ~4.5s, enough for 1s threshold)
+        }
+        EXPECT_TRUE(released);
+    }
+
+    void testOnProcessFrozen_cancel() {
+        if (!mNewRM) {
+            GTEST_SKIP() << "Skipping the test as this is applicable only for the New RM";
+            return;
+        }
+
+        // kTestPid1 mTestClient1
+        std::vector<MediaResourceParcel> resources1;
+        resources1.push_back(createSecureVideoCodecResource(1));
+        ClientInfoParcel client1Info{.pid = static_cast<int32_t>(kTestPid1),
+                                     .uid = static_cast<int32_t>(kTestUid1),
+                                     .id = getId(mTestClient1),
+                                     .name = "none"};
+        mService->addResource(client1Info, mTestClient1, resources1);
+
+        // Set a mock client handle.
+        std::shared_ptr<MockComponent> mockComponent = ::ndk::SharedRefBase::make<MockComponent>();
+        ::ndk::SpAIBinder ndkHandle = mockComponent->asBinder();
+        mService->setClientHandle(client1Info, ndkHandle);
+
+        // Notify that the process is frozen.
+        mService->onProcessFrozen(kTestPid1, kTestUid1);
+
+        // Wait a bit (e.g., 200ms) and then notify that the process is unfrozen (cancels freeze).
+        usleep(200000); // 200ms
+        mService->onProcessUnfrozen(kTestPid1, kTestUid1);
+
+        // Wait another 1.2 seconds.
+        usleep(1200000); // 1.2 seconds
+
+        // Verify that the component was NEVER released.
+        EXPECT_FALSE(mockComponent->isReleased());
+
+        // Verify that it is still in the map (not reclaimed).
+        const PidResourceInfosMap &map = mService->getResourceMap();
+        EXPECT_NE(map.find(kTestPid1), map.end());
+        EXPECT_FALSE(toTestClient(mTestClient1)->checkIfReclaimedAndReset());
+    }
 };
 
 class ResourceManagerServiceNewTest : public ResourceManagerServiceTest {
@@ -2999,6 +3178,14 @@ TEST_F(ResourceManagerServiceTest, setClientHandle) {
 
 TEST_F(ResourceManagerServiceTest, getClientInfoAndHandles) {
     testGetClientInfoAndHandles();
+}
+
+TEST_F(ResourceManagerServiceTest, onProcessFrozen) {
+    testOnProcessFrozen();
+}
+
+TEST_F(ResourceManagerServiceTest, onProcessUnfrozen) {
+    testOnProcessUnfrozen();
 }
 TEST_F(ResourceManagerServiceTest, pidAndUidTrustValidation) {
     testPidAndUidTrustValidation();
@@ -3129,6 +3316,38 @@ TEST_F(ResourceManagerServiceNewTest, reclaimResourcesFromClientsPendingRemovalM
                      << " as reclaim_resources_pending_removal_coalesce_fix is disabled";
     }
     testReclaimResourcesFromClientsPendingRemoval_MixedTimeoutAndSuccess();
+}
+
+TEST_F(ResourceManagerServiceNewTest, onProcessFrozen) {
+    if (!android::media::codec::reclaim_resources_on_process_frozen()) {
+        GTEST_SKIP() << "Skipping the test " << __func__
+                     << " as reclaim_resources_on_process_frozen isn't defined";
+    }
+    testOnProcessFrozen();
+}
+
+TEST_F(ResourceManagerServiceNewTest, onProcessUnfrozen) {
+    if (!android::media::codec::reclaim_resources_on_process_frozen()) {
+        GTEST_SKIP() << "Skipping the test " << __func__
+                     << " as reclaim_resources_on_process_frozen isn't defined";
+    }
+    testOnProcessUnfrozen();
+}
+
+TEST_F(ResourceManagerServiceNewTest, onProcessFrozen_debounce) {
+    if (!android::media::codec::reclaim_resources_on_process_frozen()) {
+        GTEST_SKIP() << "Skipping the test " << __func__
+                     << " as reclaim_resources_on_process_frozen isn't defined";
+    }
+    testOnProcessFrozen_debounce();
+}
+
+TEST_F(ResourceManagerServiceNewTest, onProcessFrozen_cancel) {
+    if (!android::media::codec::reclaim_resources_on_process_frozen()) {
+        GTEST_SKIP() << "Skipping the test " << __func__
+                     << " as reclaim_resources_on_process_frozen isn't defined";
+    }
+    testOnProcessFrozen_cancel();
 }
 
 TEST_F(ResourceManagerServiceNewTest, setClientHandle) {

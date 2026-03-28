@@ -826,6 +826,16 @@ Status ResourceManagerService::overrideProcessInfo(
 
 }
 
+void ResourceManagerService::onProcessFrozen(int32_t pid, uid_t uid) {
+    (void)pid;
+    (void)uid;
+}
+
+void ResourceManagerService::onProcessUnfrozen(int32_t pid, uid_t uid) {
+    (void)pid;
+    (void)uid;
+}
+
 void ResourceManagerService::removeProcessInfoOverride(int pid) {
     std::scoped_lock lock{mLock};
 

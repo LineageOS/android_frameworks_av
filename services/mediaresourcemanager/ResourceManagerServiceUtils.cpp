@@ -355,11 +355,17 @@ void ClientLifecycleNotifier::onBinderDied() {
 }
 
 void ClientLifecycleNotifier::onBinderFrozen() {
-    // To be implemented.
+    std::shared_ptr<ResourceManagerService> service = mService.lock();
+    if (service != nullptr) {
+        service->onProcessFrozen(mClientInfo.pid, mClientInfo.uid);
+    }
 }
 
 void ClientLifecycleNotifier::onBinderUnfrozen() {
-    // To be implemented.
+    std::shared_ptr<ResourceManagerService> service = mService.lock();
+    if (service != nullptr) {
+        service->onProcessUnfrozen(mClientInfo.pid, mClientInfo.uid);
+    }
 }
 
 void ClientLifecycleNotifier::link() {

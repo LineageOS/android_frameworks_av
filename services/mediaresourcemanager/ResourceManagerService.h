@@ -128,6 +128,12 @@ public:
     // To remove a client and all the resources associated with that completely.
     virtual Status removeResource(const ClientInfoParcel& clientInfo, bool checkValid);
 
+    // To get notification when a process is frozen.
+    virtual void onProcessFrozen(int32_t pid, uid_t uid);
+
+    // To get notification when a process is unfrozen.
+    virtual void onProcessUnfrozen(int32_t pid, uid_t uid);
+
     // Removes the pid from the override map.
     virtual void removeProcessInfoOverride(int pid);
 
