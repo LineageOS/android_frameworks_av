@@ -130,7 +130,9 @@ bool ResourceTracker::addResource(const ClientInfoParcel& clientInfo,
         resourceAdded.add(res);
     }
     if (info.deathNotifier == nullptr && client != nullptr) {
-        info.deathNotifier = DeathNotifier::Create(client->asBinder(), mService, updatedClientInfo);
+        info.deathNotifier = ClientLifecycleNotifier::Create(
+            client->asBinder(), mService, updatedClientInfo,
+            ClientLifecycleNotifier::NotifierType::CLIENT);
     }
     if (mObserverService != nullptr && !resourceAdded.empty()) {
         mObserverService->onResourceAdded(uid, pid, resourceAdded);
@@ -453,8 +455,9 @@ bool ResourceTracker::overrideProcessInfo(const std::shared_ptr<IResourceManager
                                 .uid = 0,
                                 .id = 0,
                                 .name = "<unknown client>"};
-    auto deathNotifier = DeathNotifier::Create(
-        client->asBinder(), mService, clientInfo, true);
+    auto deathNotifier = ClientLifecycleNotifier::Create(
+        client->asBinder(), mService, clientInfo,
+        ClientLifecycleNotifier::NotifierType::OVERRIDE_CLIENT);
 
     mProcessInfoOverrideMap.emplace(pid, ProcessInfoOverride{deathNotifier, client});
 
@@ -924,8 +927,9 @@ bool ResourceTracker::setClientHandle(const ClientInfoParcel& clientInfo,
 
         // 3. Create a new death notifier for the new handle (if it's not null)
         if (clientHandle != nullptr) {
-            info.handleDeathNotifier = DeathNotifier::Create(
-                clientHandle, mService, updatedClientInfo);
+            info.handleDeathNotifier = ClientLifecycleNotifier::Create(
+                clientHandle, mService, updatedClientInfo,
+                ClientLifecycleNotifier::NotifierType::COMPONENT);
         }
     }
     return true;

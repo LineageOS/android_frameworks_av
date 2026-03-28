@@ -286,7 +286,7 @@ protected:
 private:
     PidResourceInfosMap mMap;
     struct ProcessInfoOverride {
-        std::shared_ptr<DeathNotifier> deathNotifier = nullptr;
+        std::shared_ptr<ClientLifecycleNotifier> deathNotifier = nullptr;
         std::shared_ptr<IResourceManagerClient> client;
     };
     std::map<int, int> mOverridePidMap;

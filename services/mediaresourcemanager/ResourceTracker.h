@@ -249,7 +249,7 @@ private:
 private:
     // Structure that defines process info that needs to be overridden.
     struct ProcessInfoOverride {
-        std::shared_ptr<DeathNotifier> deathNotifier = nullptr;
+        std::shared_ptr<ClientLifecycleNotifier> deathNotifier = nullptr;
         std::shared_ptr<::aidl::android::media::IResourceManagerClient> client;
     };
 
