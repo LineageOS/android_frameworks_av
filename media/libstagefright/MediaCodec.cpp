@@ -47,6 +47,7 @@
 #include <android/binder_manager.h>
 #include <android/dlext.h>
 #include <android-base/stringprintf.h>
+#include <binder/IBinder.h>
 #include <binder/IMemory.h>
 #include <binder/IServiceManager.h>
 #include <binder/MemoryDealer.h>
@@ -441,6 +442,7 @@ struct MediaCodec::ResourceManagerServiceProxy :
     void removeClient();
     void markClientForPendingRemoval();
     bool reclaimResource(const std::vector<MediaResourceParcel> &resources);
+    void setClientHandle(const sp<IBinder> &clientHandle);
     void notifyClientCreated();
     void notifyClientStarted(ClientConfigParcel& clientConfig);
     void notifyClientStopped(ClientConfigParcel& clientConfig);
@@ -776,6 +778,17 @@ bool MediaCodec::ResourceManagerServiceProxy::reclaimResource(
     bool success;
     Status status = service->reclaimResource(getClientInfo(), resources, &success);
     return status.isOk() && success;
+}
+
+void MediaCodec::ResourceManagerServiceProxy::setClientHandle(const sp<IBinder> &clientHandle) {
+    std::scoped_lock lock{mLock};
+    std::shared_ptr<IResourceManagerService> service = getService_l();
+    if (service == nullptr) {
+        ALOGW("Service isn't available");
+        return;
+    }
+    ::ndk::SpAIBinder ndkHandle(AIBinder_fromPlatformBinder(clientHandle));
+    service->setClientHandle(getClientInfo(), ndkHandle);
 }
 
 void MediaCodec::ResourceManagerServiceProxy::notifyClientCreated() {
@@ -4892,6 +4905,12 @@ void MediaCodec::onMessageReceived(const sp<AMessage> &msg) {
 
                     mResourceManagerProxy->addResource(MediaResource::CodecResource(
                             mFlags & kFlagIsSecure, toMediaResourceSubType(mIsHardware, mDomain)));
+
+                    if (android::media::codec::reclaim_resources_on_process_frozen()) {
+                        if (codecBinder != nullptr) {
+                            mResourceManagerProxy->setClientHandle(codecBinder);
+                        }
+                    }
 
                     if (mTracer) {
                         StateEvent allocateEvent(kCodecTraceStateAllocated);
