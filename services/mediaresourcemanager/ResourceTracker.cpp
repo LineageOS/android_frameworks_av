@@ -935,4 +935,19 @@ bool ResourceTracker::setClientHandle(const ClientInfoParcel& clientInfo,
     return true;
 }
 
+bool ResourceTracker::getClientInfoAndHandles(
+        int32_t pid, std::vector<std::pair<ClientInfo, ::ndk::SpAIBinder>>& clients) const {
+    auto found = mMap.find(pid);
+    if (found == mMap.end()) {
+        return false;
+    }
+
+    const ResourceInfos& infos = found->second;
+    for (const auto& [clientId, info] : infos) {
+        clients.emplace_back(ClientInfo(info.pid, info.uid, info.clientId), info.clientHandle);
+    }
+
+    return true;
+}
+
 } // namespace android

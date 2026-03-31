@@ -232,6 +232,16 @@ std::shared_ptr<ResourceManagerService> ResourceManagerService::Create(
 }
 
 // TEST only function.
+std::shared_ptr<ResourceManagerService> ResourceManagerService::CreateOld(
+        const sp<ProcessInfoInterface>& processInfo,
+        const sp<SystemCallbackInterface>& systemResource) {
+    std::shared_ptr<ResourceManagerService> service =
+        ::ndk::SharedRefBase::make<ResourceManagerService>(processInfo, systemResource);
+    service->init();
+    return service;
+}
+
+// TEST only function.
 std::shared_ptr<ResourceManagerService> ResourceManagerService::CreateNew(
         const sp<ProcessInfoInterface>& processInfo,
         const sp<SystemCallbackInterface>& systemResource) {

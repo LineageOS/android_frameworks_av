@@ -19,6 +19,9 @@ cc_test {
         "libresourcemanagerservice",
     ],
     shared_libs: [
+        "android.hardware.common-V2-ndk",
+        "android.hardware.media.bufferpool2-V2-ndk",
+        "android.hardware.media.c2-V2-ndk",
         "libaconfig_storage_read_api_cc",
         "libactivitymanager_aidl",
         "libbinder",
@@ -46,6 +49,9 @@ cc_test {
     test_suites: ["device-tests"],
     static_libs: ["libresourcemanagerservice"],
     shared_libs: [
+        "android.hardware.common-V2-ndk",
+        "android.hardware.media.bufferpool2-V2-ndk",
+        "android.hardware.media.c2-V2-ndk",
         "liblog",
         "libmedia",
         "libutils",
@@ -67,6 +73,9 @@ cc_test {
         "resourceobserver_aidl_interface-V1-ndk",
     ],
     shared_libs: [
+        "android.hardware.common-V2-ndk",
+        "android.hardware.media.bufferpool2-V2-ndk",
+        "android.hardware.media.c2-V2-ndk",
         "libaconfig_storage_read_api_cc",
         "libactivitymanager_aidl",
         "libbinder",

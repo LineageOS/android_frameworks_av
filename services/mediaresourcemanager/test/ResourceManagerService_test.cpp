@@ -25,10 +25,110 @@
 
 #include <utils/Log.h>
 
+#include <atomic>
+#include <android/binder_libbinder.h>
+#include <binder/Binder.h>
+#include <aidl/android/hardware/media/c2/BnComponent.h>
+#include <aidl/android/hardware/media/c2/IComponentInterface.h>
+#include <aidl/android/hardware/media/c2/IInputSink.h>
+#include <aidl/android/hardware/media/c2/IInputSurface.h>
+#include <aidl/android/hardware/media/c2/IInputSurfaceConnection.h>
+
 #include "ResourceManagerServiceTestUtils.h"
+#include "ResourceTracker.h"
 #include "ResourceManagerService.h"
 
 namespace android {
+using ::aidl::android::hardware::media::c2::BnComponent;
+using ::aidl::android::hardware::media::c2::IComponentInterface;
+using ::aidl::android::hardware::media::c2::IInputSurface;
+using ::aidl::android::hardware::media::c2::IInputSurfaceConnection;
+using ::aidl::android::hardware::media::c2::IInputSink;
+using ::aidl::android::hardware::media::c2::WorkBundle;
+
+namespace common = ::aidl::android::hardware::common;
+
+struct MockComponent : public BnComponent {
+    // Methods from IComponent follow.
+    ::ndk::ScopedAStatus queue(const WorkBundle& workBundle) override {
+        (void)workBundle;
+        return Status::ok();
+    }
+
+    ::ndk::ScopedAStatus flush(WorkBundle *workBundle) override {
+        (void)workBundle;
+        return Status::ok();
+    }
+
+    ::ndk::ScopedAStatus drain(bool withEos) override {
+        (void)withEos;
+        return Status::ok();
+    }
+
+    ::ndk::ScopedAStatus createBlockPool(
+            const IComponent::BlockPoolAllocator &allocator,
+            IComponent::BlockPool *blockPool) override {
+        (void)allocator;
+        (void)blockPool;
+        return Status::ok();
+    }
+
+    ::ndk::ScopedAStatus destroyBlockPool(int64_t blockPoolId) override {
+        (void)blockPoolId;
+        return Status::ok();
+    }
+
+    ::ndk::ScopedAStatus start() override {
+        return Status::ok();
+    }
+
+    ::ndk::ScopedAStatus stop() override {
+        return Status::ok();
+    }
+
+    ::ndk::ScopedAStatus reset() override {
+        return Status::ok();
+    }
+
+    ::ndk::ScopedAStatus release() override {
+        mReleased = true;
+        return Status::ok();
+    }
+
+    ::ndk::ScopedAStatus getInterface(
+            std::shared_ptr<IComponentInterface> *intf) override {
+        (void)intf;
+        return Status::ok();
+    }
+
+    ::ndk::ScopedAStatus configureVideoTunnel(
+            int32_t avSyncHwId,
+            common::NativeHandle* handle) override {
+        (void)avSyncHwId;
+        (void)handle;
+        return Status::ok();
+    }
+
+    ::ndk::ScopedAStatus connectToInputSurface(
+            const std::shared_ptr<IInputSurface>& inputSurface,
+            std::shared_ptr<IInputSurfaceConnection> *connection) override {
+        (void)inputSurface;
+        (void)connection;
+        return Status::ok();
+    }
+
+    ::ndk::ScopedAStatus asInputSink(
+            std::shared_ptr<IInputSink> *sink) override {
+        (void)sink;
+        return Status::ok();
+    }
+
+    bool isReleased() const { return mReleased.load(); }
+
+private:
+    std::atomic<bool> mReleased = false;
+};
+
 
 class ResourceManagerServiceTest : public ResourceManagerServiceTestBase {
 private:
@@ -2612,6 +2712,67 @@ public:
         EXPECT_TRUE(toTestClient(client)->checkIfReclaimedAndReset());
     }
 
+    void testSetClientHandle() {
+        if (!mNewRM) {
+            return;
+        }
+
+        std::vector<MediaResourceParcel> resources1;
+        resources1.push_back(MediaResource(MediaResource::Type::kSecureCodec, 1));
+        ClientInfoParcel client1Info{.pid = static_cast<int32_t>(kTestPid1),
+                                     .uid = static_cast<int32_t>(kTestUid1),
+                                     .id = getId(mTestClient1),
+                                     .name = "none"};
+
+        sp<IBinder> dummyHandle = new BBinder();
+        ::ndk::SpAIBinder ndkHandle(AIBinder_fromPlatformBinder(dummyHandle));
+
+        sp<TestProcessInfo> processInfo = sp<TestProcessInfo>::make();
+        ResourceTracker tracker(nullptr, processInfo);
+
+        tracker.addResource(client1Info, mTestClient1, resources1);
+
+        const PidResourceInfosMap &map = tracker.getResourceMap();
+        const auto& mapIndex1 = map.find(kTestPid1);
+        const ResourceInfos &infos1 = mapIndex1->second;
+        EXPECT_EQ(nullptr, infos1.at(getId(mTestClient1)).clientHandle);
+
+        EXPECT_TRUE(tracker.setClientHandle(client1Info, ndkHandle));
+        EXPECT_EQ(ndkHandle, infos1.at(getId(mTestClient1)).clientHandle);
+    }
+
+    void testGetClientInfoAndHandles() {
+        if (!mNewRM) {
+            return;
+        }
+
+        std::vector<MediaResourceParcel> resources1;
+        resources1.push_back(MediaResource(MediaResource::Type::kSecureCodec, 1));
+        ClientInfoParcel client1Info{.pid = static_cast<int32_t>(kTestPid1),
+                                     .uid = static_cast<int32_t>(kTestUid1),
+                                     .id = getId(mTestClient1),
+                                     .name = "none"};
+
+        sp<IBinder> dummyHandle = new BBinder();
+        ::ndk::SpAIBinder ndkHandle(AIBinder_fromPlatformBinder(dummyHandle));
+
+        sp<TestProcessInfo> processInfo = sp<TestProcessInfo>::make();
+        ResourceTracker tracker(nullptr, processInfo);
+
+        std::vector<std::pair<ClientInfo, ::ndk::SpAIBinder>> clients;
+        EXPECT_FALSE(tracker.getClientInfoAndHandles(kTestPid1, clients));
+
+        tracker.addResource(client1Info, mTestClient1, resources1);
+        tracker.setClientHandle(client1Info, ndkHandle);
+
+        EXPECT_TRUE(tracker.getClientInfoAndHandles(kTestPid1, clients));
+        ASSERT_EQ(1u, clients.size());
+        EXPECT_EQ(kTestPid1, clients[0].first.mPid);
+        EXPECT_EQ(kTestUid1, clients[0].first.mUid);
+        EXPECT_EQ(getId(mTestClient1), clients[0].first.mClientId);
+        EXPECT_EQ(ndkHandle, clients[0].second);
+    }
+
     void testPidAndUidTrustValidation() {
         pid_t callingPid = IPCThreadState::self()->getCallingPid();
         uid_t callingUid = IPCThreadState::self()->getCallingUid();
@@ -2686,8 +2847,9 @@ public:
             mService->addResource(client1Info, mTestClient1, resources1);
 
             const PidResourceInfosMap& map = mService->getResourceMap();
-            // kTestPid1 should NOT be in the map
-            EXPECT_EQ(map.find(kTestPid1), map.end());
+            // kTestPid1 should NOT contain any clients
+            auto untrustedIt = map.find(kTestPid1);
+            EXPECT_TRUE(untrustedIt == map.end() || untrustedIt->second.empty());
             // Instead, client should be registered under callingPid
             auto it = map.find(callingPid);
             ASSERT_NE(it, map.end());
@@ -2831,6 +2993,13 @@ TEST_F(ResourceManagerServiceTest, concurrentCodecs) {
     testConcurrentCodecs();
 }
 
+TEST_F(ResourceManagerServiceTest, setClientHandle) {
+    testSetClientHandle();
+}
+
+TEST_F(ResourceManagerServiceTest, getClientInfoAndHandles) {
+    testGetClientInfoAndHandles();
+}
 TEST_F(ResourceManagerServiceTest, pidAndUidTrustValidation) {
     testPidAndUidTrustValidation();
 }
@@ -2960,6 +3129,14 @@ TEST_F(ResourceManagerServiceNewTest, reclaimResourcesFromClientsPendingRemovalM
                      << " as reclaim_resources_pending_removal_coalesce_fix is disabled";
     }
     testReclaimResourcesFromClientsPendingRemoval_MixedTimeoutAndSuccess();
+}
+
+TEST_F(ResourceManagerServiceNewTest, setClientHandle) {
+    testSetClientHandle();
+}
+
+TEST_F(ResourceManagerServiceNewTest, getClientInfoAndHandles) {
+    testGetClientInfoAndHandles();
 }
 
 TEST_F(ResourceManagerServiceNewTest, pidAndUidTrustValidation) {

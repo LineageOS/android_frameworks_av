@@ -228,6 +228,18 @@ public:
     bool setClientHandle(const aidl::android::media::ClientInfoParcel& clientInfo,
                          const ::ndk::SpAIBinder& clientHandle);
 
+    /**
+     * Get all client info and handles associated with the given process.
+     *
+     * @param pid process id.
+     * @param clients output vector to store the pairs of client info and handles.
+     *
+     * @return true if the pid was found, false otherwise.
+     */
+    bool getClientInfoAndHandles(
+            int32_t pid,
+            std::vector<std::pair<ClientInfo, ::ndk::SpAIBinder>>& clients) const;
+
 private:
     // Get ResourceInfos associated with the given process.
     // If none exists, this method will create and associate an empty object and return it.

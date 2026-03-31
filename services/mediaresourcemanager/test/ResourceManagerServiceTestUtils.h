@@ -287,7 +287,7 @@ public:
         if (mNewRM) {
             mService = ResourceManagerService::CreateNew(mProcessInfo, mSystemCB);
         } else {
-            mService = ResourceManagerService::Create(mProcessInfo, mSystemCB);
+            mService = ResourceManagerService::CreateOld(mProcessInfo, mSystemCB);
         }
         mTestClient1 = ::ndk::SharedRefBase::make<TestClient>(kTestPid1, kTestUid1, 0, mService);
         mTestClient2 = ::ndk::SharedRefBase::make<TestClient>(kTestPid2, kTestUid2, 0, mService);
