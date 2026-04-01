@@ -2203,6 +2203,7 @@ status_t Camera3Device::updateStream(int streamId, const std::vector<SurfaceHold
         // buffer callback. For context, within regular output streams the internal
         // 'mLock' is temporarily released when de-queuing buffers.
         mRequestBufferInterfaceLock.lock();
+        mUpdateStreamLock.lock();
     } else {
         for (const auto &it : removedSurfaceIds) {
             if (mRequestThread->isOutputSurfacePending(streamId, it)) {
@@ -2224,6 +2225,7 @@ status_t Camera3Device::updateStream(int streamId, const std::vector<SurfaceHold
     }
     // Resume buffer requests
     if (modifyRequests) {
+        mUpdateStreamLock.unlock();
         mRequestBufferInterfaceLock.unlock();
     }
 
@@ -4416,7 +4418,7 @@ status_t Camera3Device::RequestThread::prepareHalRequests() {
                 // buffers are requested.
                 outputStream->markUnpreparable();
             } else {
-                std::lock_guard<std::mutex> l(parent->mRequestBufferInterfaceLock);
+                std::lock_guard<std::mutex> l(parent->mUpdateStreamLock);
                 res = outputStream->getBuffer(&outputBuffers->editItemAt(j),
                         waitDuration,
                         captureRequest->mOutputSurfaces[streamId]);
