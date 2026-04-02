@@ -10246,11 +10246,6 @@ status_t AudioPolicyManager::getFlushFromFrameSupport(
                         AUDIO_OUTPUT_FLAG_MMAP_NOIRQ | AUDIO_OUTPUT_FLAG_DIRECT);
         flags = kMmapOffloadFlags;
     }
-    if (!useMmapBackend && (flags & AUDIO_OUTPUT_FLAG_MMAP_NOIRQ) == AUDIO_OUTPUT_FLAG_NONE) {
-        // Temporarily disable flushFromFrame support on classical PCM offload path.
-        *support = media::audio::common::FlushFromFrameSupport::UNSUPPORTED;
-        return NO_ERROR;
-    }
 
     auto outputDevices = mEngine->getOutputDevicesForAttributes(
             attr, uid, nullptr /*preferredDevice*/, false);
@@ -10268,13 +10263,24 @@ status_t AudioPolicyManager::getFlushFromFrameSupport(
         return NO_ERROR;
     }
 
+    if ((flags & AUDIO_OUTPUT_FLAG_FAST) != AUDIO_OUTPUT_FLAG_NONE) {
+        *support = media::audio::common::FlushFromFrameSupport::UNSUPPORTED;
+        return NO_ERROR;
+    }
+
     media::audio::common::AudioPortConfig portConfig;
     portConfig.format = VALUE_OR_RETURN_STATUS(
             legacy2aidl_audio_format_t_AudioFormatDescription(config.format));
     portConfig.flags = AudioIoFlags::make<AudioIoFlags::Tag::output>(
             VALUE_OR_RETURN_STATUS(legacy2aidl_audio_output_flags_t_int32_t_mask(flags)));
-    return mpClientInterface->getFlushFromFrameSupport(
+    status_t status = mpClientInterface->getFlushFromFrameSupport(
             profile->getModuleHandle(), portConfig, support);
+    if (status != OK || *support != media::audio::common::FlushFromFrameSupport::SUPPORTED) {
+        ALOGD("%s: classic flushFromFrame unsupported in HAL, emulating in framework.", __func__);
+        *support =  media::audio::common::FlushFromFrameSupport::SUPPORTED;
+        status = OK;
+    }
+    return status;
 }
 
 status_t AudioPolicyManager::useMmapForPcmOffload(bool* result) {

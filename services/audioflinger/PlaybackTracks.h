@@ -110,6 +110,11 @@ public:
     void stop() override;
     void pause() final;
     void flush() final;
+    status_t flushFromFrame(media::audio::common::FlushFromFrameAccuracy accuracy,
+            int64_t requestedPosition, int64_t* actualFlushedPosition) final;
+    status_t doFlushFromFrame(
+            media::audio::common::FlushFromFrameAccuracy accuracy,
+            int64_t requestedPosition, int64_t* actualFlushedPosition) final;
     void destroy() final;
     uint32_t sampleRate() const final;
     audio_stream_type_t streamType() const final {
