@@ -52,6 +52,14 @@ flag {
 }
 
 flag {
+  name: "hevc_400"
+  is_exported: false
+  namespace: "codec_fwk"
+  description: "Enable 400 support in hevc decoder"
+  bug: "382315082"
+}
+
+flag {
   name: "iamf_aac_flac"
   is_exported: false
   is_fixed_read_only: true
