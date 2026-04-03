@@ -1665,6 +1665,17 @@ status_t CCodecBufferChannel::renderOutputBuffer(
     }
 
     // TODO: revisit this after C2Fence implementation.
+#if COM_ANDROID_GRAPHICS_LIBGUI_FLAGS(WB_MEDIA_MIGRATION)
+    SurfaceQueueBufferInput qbi;
+    qbi.fence = fence;
+    qbi.dataSpace = dataSpace;
+    qbi.timestamp = timestampNs;
+    qbi.crop = Rect(blocks.front().crop().left, blocks.front().crop().top,
+                    blocks.front().crop().right(), blocks.front().crop().bottom());
+    qbi.scalingMode = videoScalingMode;
+    qbi.transform = transform;
+    qbi.stickyTransform = 0;
+#else
     IGraphicBufferProducer::QueueBufferInput qbi(
             timestampNs,
             false, // droppable
@@ -1676,6 +1687,7 @@ status_t CCodecBufferChannel::renderOutputBuffer(
             videoScalingMode,
             transform,
             fence, 0);
+#endif
     if (hdrStaticInfo || hdrDynamicInfo) {
         HdrMetadata hdr;
         if (hdrStaticInfo) {
@@ -1725,21 +1737,25 @@ status_t CCodecBufferChannel::renderOutputBuffer(
                     hdrDynamicInfo->m.data,
                     hdrDynamicInfo->m.data + hdrDynamicInfo->flexCount());
         }
-        qbi.setHdrMetadata(hdr);
+        qbi.hdrMetadata = hdr;
     }
     SetMetadataToGralloc4Handle(dataSpace, hdrStaticInfo, hdrDynamicInfo, block);
 
-    qbi.setSurfaceDamage(Region::INVALID_REGION); // we don't have dirty regions
+    qbi.surfaceDamage = Region::INVALID_REGION;  // we don't have dirty regions
     qbi.getFrameTimestamps = true; // we need to know when a frame is rendered
 
     int64_t pictureProfileHandle;
     if (android::media::tv::flags::apply_picture_profiles() &&
                 buffer->format()->findInt64(KEY_PICTURE_PROFILE_HANDLE, &pictureProfileHandle)) {
         PictureProfileHandle handle(static_cast<PictureProfileId>(pictureProfileHandle));
-        qbi.setPictureProfileHandle(handle);
+        qbi.pictureProfileHandle = handle;
     }
 
+#if COM_ANDROID_GRAPHICS_LIBGUI_FLAGS(WB_MEDIA_MIGRATION)
+    SurfaceQueueBufferOutput qbo;
+#else
     IGraphicBufferProducer::QueueBufferOutput qbo;
+#endif
     status_t result = std::atomic_load(&mComponent)->queueToOutputSurface(block, qbi, &qbo);
     if (result != OK) {
         ALOGI("[%s] queueBuffer failed: %d", mName, result);
@@ -1758,8 +1774,12 @@ status_t CCodecBufferChannel::renderOutputBuffer(
     int64_t mediaTimeUs = 0;
     (void)buffer->meta()->findInt64("timeUs", &mediaTimeUs);
     if (mAreRenderMetricsEnabled && mIsSurfaceToDisplay) {
-        trackReleasedFrame(qbo, mediaTimeUs, timestampNs);
+        trackReleasedFrame(qbo.nextFrameNumber, mediaTimeUs, timestampNs);
+#if COM_ANDROID_GRAPHICS_LIBGUI_FLAGS(WB_MEDIA_MIGRATION)
+        processRenderedFrames();
+#else
         processRenderedFrames(qbo.frameTimestamps);
+#endif
     } else {
         // When the surface is an intermediate surface, onFrameRendered is triggered immediately
         // when the frame is queued to the non-display surface
@@ -1787,10 +1807,15 @@ void CCodecBufferChannel::initializeFrameTrackingFor(ANativeWindow * window) {
     if (!mHasPresentFenceTimes) {
         ALOGI("Using latch times for frame rendered signals - present fences not supported");
     }
+
+#if COM_ANDROID_GRAPHICS_LIBGUI_FLAGS(WB_MEDIA_MIGRATION)
+    sp<Surface> surface = Surface::from(window);
+    surface->enableFrameTimestamps(true);
+#endif
 }
 
-void CCodecBufferChannel::trackReleasedFrame(const IGraphicBufferProducer::QueueBufferOutput& qbo,
-                                             int64_t mediaTimeUs, int64_t desiredRenderTimeNs) {
+void CCodecBufferChannel::trackReleasedFrame(uint64_t nextFrameNumber, int64_t mediaTimeUs,
+                                             int64_t desiredRenderTimeNs) {
     // If the render time is earlier than now, then we're suggesting it should be rendered ASAP,
     // so track the frame as if the desired render time is now.
     int64_t nowNs = systemTime(SYSTEM_TIME_MONOTONIC);
@@ -1809,14 +1834,51 @@ void CCodecBufferChannel::trackReleasedFrame(const IGraphicBufferProducer::Queue
     // We've just queued a frame to the surface, so keep track of it and later check to see if it is
     // actually rendered.
     TrackedFrame frame;
-    frame.number = qbo.nextFrameNumber - 1;
+    frame.number = nextFrameNumber - 1;
     frame.mediaTimeUs = mediaTimeUs;
     frame.desiredRenderTimeNs = desiredRenderTimeNs;
     frame.latchTime = -1;
+#if COM_ANDROID_GRAPHICS_LIBGUI_FLAGS(WB_MEDIA_MIGRATION)
+    frame.displayPresentTime = -1;
+#else
     frame.presentFence = nullptr;
+#endif
     mTrackedFrames.push_back(frame);
 }
 
+#if COM_ANDROID_GRAPHICS_LIBGUI_FLAGS(WB_MEDIA_MIGRATION)
+void CCodecBufferChannel::processRenderedFrames() {
+    std::shared_ptr<Codec2Client::Component> comp = std::atomic_load(&mComponent);
+    if (comp == nullptr) {
+        return;
+    }
+
+    for (auto& frame : mTrackedFrames) {
+        comp->getFrameTimestamps(frame.number, &frame.latchTime, &frame.displayPresentTime);
+        // getFrameTimestamps will refresh internal history, so we don't
+        // need a separate presentFence field update here as getRenderTimeNs
+        // uses the updated history.
+    }
+
+    // Scan all frames and check to see if the frames that SHOULD have been rendered by now, have,
+    // in fact, been rendered.
+    int64_t nowNs = systemTime(SYSTEM_TIME_MONOTONIC);
+    while (!mTrackedFrames.empty()) {
+        TrackedFrame& frame = mTrackedFrames.front();
+        // Frames that should have been rendered at least 100ms in the past are checked
+        if (frame.desiredRenderTimeNs > nowNs - 100 * 1000 * 1000LL) {
+            break;
+        }
+
+        // If we don't have a render time by now, then consider the frame as dropped
+        int64_t renderTimeNs = getRenderTimeNs(frame);
+        if (renderTimeNs != -1) {
+            mCCodecCallback->onOutputFramesRendered(frame.mediaTimeUs, renderTimeNs);
+        }
+        mTrackedFrames.pop_front();
+    }
+}
+#else
 void CCodecBufferChannel::processRenderedFrames(const FrameEventHistoryDelta& deltas) {
     // Grab the latch times and present fences from the frame event deltas
     for (const auto& delta : deltas) {
@@ -1846,6 +1908,7 @@ void CCodecBufferChannel::processRenderedFrames(const FrameEventHistoryDelta& de
         mTrackedFrames.pop_front();
     }
 }
+#endif
 
 int64_t CCodecBufferChannel::getRenderTimeNs(const TrackedFrame& frame) {
     // If the device doesn't have accurate present fence times, then use the latch time as a proxy
@@ -1857,6 +1920,14 @@ int64_t CCodecBufferChannel::getRenderTimeNs(const TrackedFrame& frame) {
         return frame.latchTime;
     }
 
+#if COM_ANDROID_GRAPHICS_LIBGUI_FLAGS(WB_MEDIA_MIGRATION)
+    if (frame.displayPresentTime < 0) {
+        ALOGV("display present time not yet available for frame %d (status: %" PRId64 ")",
+              (int)frame.number, (int64_t)frame.displayPresentTime);
+        return -1;
+    }
+    return frame.displayPresentTime;
+#else
     if (frame.presentFence == nullptr) {
         ALOGW("no present fence for frame %d", (int) frame.number);
         return -1;
@@ -1875,12 +1946,17 @@ int64_t CCodecBufferChannel::getRenderTimeNs(const TrackedFrame& frame) {
     }
 
     return actualRenderTimeNs;
+#endif
 }
 
 void CCodecBufferChannel::pollForRenderedBuffers() {
+#if COM_ANDROID_GRAPHICS_LIBGUI_FLAGS(WB_MEDIA_MIGRATION)
+    processRenderedFrames();
+#else
     FrameEventHistoryDelta delta;
     std::atomic_load(&mComponent)->pollForRenderedFrames(&delta);
     processRenderedFrames(delta);
+#endif
 }
 
 void CCodecBufferChannel::onBufferReleasedFromOutputSurface(uint32_t generation) {
@@ -2263,15 +2339,14 @@ status_t CCodecBufferChannel::start(
     }
 
     if (outputFormat != nullptr) {
-        sp<IGraphicBufferProducer> outputSurface;
+        sp<Surface> outputSurface;
         uint32_t outputGeneration;
         int maxDequeueCount = 0;
         {
             Mutexed<OutputSurface>::Locked output(mOutputSurface);
             maxDequeueCount = output->maxDequeueBuffers = numOutputSlots +
                     reorderDepth.value + mRenderingDepth;
-            outputSurface = output->surface ?
-                    output->surface->getIGraphicBufferProducer() : nullptr;
+            outputSurface = output->surface;
             if (outputSurface) {
                 (void)SurfaceCallbackHandler::GetInstance();
                 output->surface->setDequeueTimeout(kDequeueTimeoutNs);
@@ -3228,9 +3303,8 @@ void CCodecBufferChannel::sendOutputBuffers() {
     }
 }
 
-status_t CCodecBufferChannel::setSurface(const sp<Surface> &newSurface,
-                                         uint32_t generation, bool pushBlankBuffer) {
-    sp<IGraphicBufferProducer> producer;
+status_t CCodecBufferChannel::setSurface(const sp<Surface>& newSurface, uint32_t generation,
+                                         bool pushBlankBuffer) {
     int maxDequeueCount;
     sp<Surface> oldSurface;
     {
@@ -3243,7 +3317,6 @@ status_t CCodecBufferChannel::setSurface(const sp<Surface> &newSurface,
         newSurface->setScalingMode(NATIVE_WINDOW_SCALING_MODE_SCALE_TO_WINDOW);
         newSurface->setDequeueTimeout(kDequeueTimeoutNs);
         newSurface->setMaxDequeuedBufferCount(maxDequeueCount);
-        producer = newSurface->getIGraphicBufferProducer();
     } else {
         ALOGE("[%s] setting output surface to null", mName);
         return INVALID_OPERATION;
@@ -3258,11 +3331,9 @@ status_t CCodecBufferChannel::setSurface(const sp<Surface> &newSurface,
     }
 
     if (outputPoolIntf) {
-        if (std::atomic_load(&mComponent)->setOutputSurface(
-                outputPoolId,
-                producer,
-                generation,
-                maxDequeueCount) != C2_OK) {
+        if (std::atomic_load(&mComponent)
+                    ->setOutputSurface(outputPoolId, newSurface, generation, maxDequeueCount) !=
+            C2_OK) {
             ALOGI("[%s] setSurface: component setOutputSurface failed", mName);
             return INVALID_OPERATION;
         }

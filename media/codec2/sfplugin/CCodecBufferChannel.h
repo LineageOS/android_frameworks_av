@@ -317,7 +317,11 @@ private:
         int64_t mediaTimeUs;
         int64_t desiredRenderTimeNs;
         nsecs_t latchTime;
+#if COM_ANDROID_GRAPHICS_LIBGUI_FLAGS(WB_MEDIA_MIGRATION)
+        nsecs_t displayPresentTime;
+#else
         sp<Fence> presentFence;
+#endif
     };
 
     void feedInputBufferIfAvailable();
@@ -338,9 +342,13 @@ private:
             const sp<hardware::HidlMemory>& memory);
 
     void initializeFrameTrackingFor(ANativeWindow * window);
-    void trackReleasedFrame(const IGraphicBufferProducer::QueueBufferOutput& qbo,
-                            int64_t mediaTimeUs, int64_t desiredRenderTimeNs);
+    void trackReleasedFrame(uint64_t nextFrameNumber, int64_t mediaTimeUs,
+                            int64_t desiredRenderTimeNs);
+#if COM_ANDROID_GRAPHICS_LIBGUI_FLAGS(WB_MEDIA_MIGRATION)
+    void processRenderedFrames();
+#else
     void processRenderedFrames(const FrameEventHistoryDelta& delta);
+#endif
     int64_t getRenderTimeNs(const TrackedFrame& frame);
     bool fetchAndCopyEncryptedInfoBuffer(
             const std::span<const uint8_t> input,

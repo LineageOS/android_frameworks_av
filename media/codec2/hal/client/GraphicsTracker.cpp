@@ -1307,6 +1307,24 @@ c2_status_t GraphicsTracker::render(const C2ConstGraphicBlock& blk,
     return C2_OK;
 }
 
+#if COM_ANDROID_GRAPHICS_LIBGUI_FLAGS(WB_MEDIA_MIGRATION)
+::android::status_t GraphicsTracker::getFrameTimestamps(uint64_t frameNumber, nsecs_t* outLatchTime,
+                                                        nsecs_t* outDisplayPresentTime) {
+    sp<Surface> surface;
+    {
+        std::unique_lock<std::mutex> l(mLock);
+        if (mBufferCache) {
+            surface = mBufferCache->mSurface;
+        }
+    }
+    if (surface) {
+        return surface->getFrameTimestamps(frameNumber, nullptr, nullptr, outLatchTime, nullptr,
+                                           nullptr, nullptr, outDisplayPresentTime, nullptr,
+                                           nullptr);
+    }
+    return ::android::NO_INIT;
+}
+#else
 void GraphicsTracker::pollForRenderedFrames(FrameEventHistoryDelta* delta) {
     sp<Surface> surface;
     {
@@ -1320,6 +1338,7 @@ void GraphicsTracker::pollForRenderedFrames(FrameEventHistoryDelta* delta) {
         surface->getFrameEventHistoryDelta(delta);
     }
 }
+#endif
 
 void GraphicsTracker::onReleased(uint32_t generation) {
     bool updateDequeue = false;
