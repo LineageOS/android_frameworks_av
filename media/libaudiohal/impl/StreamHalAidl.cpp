@@ -837,6 +837,16 @@ status_t StreamHalAidl::createMmapBuffer(int32_t minSizeFrames __unused,
     if (!mContext.isMmapped()) {
         return BAD_VALUE;
     }
+    StreamDescriptor::Reply reply;
+    RETURN_STATUS_IF_ERROR(updateCountersIfNeeded(&reply));
+    if (reply.state == StreamDescriptor::State::STANDBY) {
+        RETURN_STATUS_IF_ERROR(sendCommand(makeHalCommand<HalCommand::Tag::start>(), &reply, true));
+        if (reply.state != StreamDescriptor::State::IDLE) {
+            AUGMENT_LOG(E, "unexpected stream state: %s (expected IDLE)",
+                    toString(reply.state).c_str());
+            return INVALID_OPERATION;
+        }
+    }
     if (mSupportsCreateMmapBuffer && (mAidlInterfaceVersion <= kAidlVersion3)) {
         std::vector<VendorParameter> parameters;
         RETURN_STATUS_IF_ERROR(statusTFromBinderStatus(
