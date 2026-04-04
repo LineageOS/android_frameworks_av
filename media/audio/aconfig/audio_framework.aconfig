@@ -62,6 +62,13 @@ flag {
 }
 
 flag {
+    name: "batch_playback_capture"
+    namespace: "media_audio"
+    description: "Support batch playback capture for PCM offload"
+    bug: "460817086"
+}
+
+flag {
     name: "ble_hearing_aid_device"
     namespace: "media_audio"
     description: "Add BLE hearing aid device category"
