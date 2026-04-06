@@ -530,7 +530,7 @@ binder::Status createConfiguredSurface(
     bool flexibleConsumer = (consumerUsage & disallowedFlags) == 0 &&
             (consumerUsage & allowedFlags) != 0;
 
-    out_surface = new Surface(flagtools::surfaceTypeToIGBP(surface), useAsync);
+    out_surface = Surface::create(flagtools::surfaceTypeToIGBP(surface), useAsync);
 
     ANativeWindow *anw = out_surface.get();
 
