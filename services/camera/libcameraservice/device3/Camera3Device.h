@@ -1554,7 +1554,7 @@ class Camera3Device :
     bool mUseHalBufManager = false;
     std::set<int32_t > mHalBufManagedStreamIds;
     bool mSessionHalBufManager = false;
-    // Lock to ensure requestStreamBuffers() callbacks and request thread buffer allocations
+    // Lock to ensure requestStreamBuffers() callbacks
     // are serialized along with output surface updates
     std::mutex mRequestBufferInterfaceLock;
 
@@ -1683,6 +1683,8 @@ class Camera3Device :
     // If the client is a native client, either opened through vndk, or caling
     // Pid is a platform service.
     bool mIsNativeClient;
+
+    std::mutex mUpdateStreamLock;
 
     // Injection camera related methods.
     class Camera3DeviceInjectionMethods : public virtual RefBase {
