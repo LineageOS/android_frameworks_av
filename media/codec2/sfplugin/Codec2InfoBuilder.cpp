@@ -699,13 +699,6 @@ status_t Codec2InfoBuilder::buildMediaCodecList(MediaCodecListWriter* writer) {
                     continue;
                 }
 
-                if (mediaType == MIMETYPE_VIDEO_VVC &&
-                        !::android::base::GetBoolProperty("ro.media.vvc_enabled", false)) {
-                    ALOGD("media type '%s' for codec entry '%s' is disabled by property "
-                          "'ro.media.vvc_enabled'", mediaType.c_str(), nameOrAlias.c_str());
-                    continue;
-                }
-
                 ALOGI("adding type '%s'", typeIt->first.c_str());
                 const MediaCodecsXmlParser::AttributeMap &attrMap = typeIt->second;
                 std::unique_ptr<MediaCodecInfo::CapabilitiesWriter> caps =
