@@ -564,9 +564,7 @@ void AudioPolicyService::doOnRoutingUpdated()
         }
     }
 
-    if (com_android_media_audio_stereo_spatialization_binaural_transaural()) {
-        doOnCheckSpatializer();
-    }
+    doOnCheckSpatializer();
 }
 
 void AudioPolicyService::onVolumeRangeInitRequest()
@@ -593,14 +591,6 @@ void AudioPolicyService::onCheckSpatializer_l()
     if (mSpatializer != nullptr) {
         mOutputCommandThread->checkSpatializerCommand();
     }
-}
-
-void AudioPolicyService::maybeCheckSpatializer_l() {
-    if (mSpatializer == nullptr ||
-            com_android_media_audio_stereo_spatialization_binaural_transaural()) {
-        return;
-    }
-    onCheckSpatializer_l();
 }
 
 void AudioPolicyService::doOnCheckSpatializer()
