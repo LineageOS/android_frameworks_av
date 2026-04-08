@@ -42,6 +42,10 @@ The Virtual Camera HAL implementations are declared in:
 - [VirtualCameraProvider](./VirtualCameraProvider.h)
 - [VirtualCameraSession](./VirtualCameraSession.h)
 
+## System Requirements
+
+Virtual camera support requires the device to declare the `android.hardware.camera.any` feature (`FEATURE_CAMERA_ANY`). This ensures that the camera framework is available to manage virtual cameras.
+
 ## Current supported features
 
 Virtual Cameras report `EXTERNAL`
