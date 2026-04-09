@@ -1330,6 +1330,13 @@ Status CameraService::getCameraInfo(int cameraId, const CameraCompatibilityInfo&
                 + std::to_string(cameraId), ERROR_INVALID_OPERATION);
     }
 
+    // If the camera is front facing, override the lens facing to back facing if the camera compat
+    // info indicates that the lens facing should be overridden.
+    if (compatInfo.shouldOverrideLensFacingFrontToBack() &&
+            cameraInfo->facing == CAMERA_FACING_FRONT) {
+        cameraInfo->facing = CAMERA_FACING_BACK;
+    }
+
     return ret;
 }
 
@@ -1419,6 +1426,19 @@ Status CameraService::getCameraCharacteristics(const std::string& unresolvedCame
             return STATUS_ERROR_FMT(ERROR_INVALID_OPERATION, "Unable to retrieve camera "
                     "characteristics for device %s: %s (%d)", cameraId.c_str(),
                     strerror(-res), res);
+        }
+    }
+
+    // If the camera is front facing, override the lens facing to back facing if the camera compat
+    // info indicates that the lens facing should be overridden.
+    if (compatInfo.shouldOverrideLensFacingFrontToBack()) {
+        const auto &lensFacingEntry = cameraInfo->find(ANDROID_LENS_FACING);
+        camera_metadata_enum_android_lens_facing_t androidLensFacing =
+                static_cast<camera_metadata_enum_android_lens_facing_t>(
+                        lensFacingEntry.data.u8[0]);
+        if (androidLensFacing == ANDROID_LENS_FACING_FRONT) {
+            uint8_t lensFacingBack = ANDROID_LENS_FACING_BACK;
+            cameraInfo->update(ANDROID_LENS_FACING, &lensFacingBack, 1);
         }
     }
 
