@@ -2553,6 +2553,12 @@ void PlaybackThread::dumpInternals_l(int fd, const Vector<String16>& args)
     if (mPipeSink.get() != nullptr) {
         dprintf(fd, "  PipeSink frames written: %lld\n", (long long)mPipeSink->framesWritten());
     }
+    if (const auto outputSink = mOutputSink) {
+        if (const auto processor = outputSink->getMelProcessor()) {
+            dprintf(fd, "  MelProcessor: Patch PortId: %d  RS2: %0.2f\n",
+                    processor->getDeviceId(), processor->getOutputRs2UpperBound());
+        }
+    }
     if (output != nullptr) {
         dprintf(fd, "  Hal stream dump:\n");
         (void)output->stream->dump(fd, args);
@@ -11868,6 +11874,10 @@ void MmapPlaybackThread::dumpInternals_l(int fd, const Vector<String16>& args)
     dprintf(fd, "  Master volume: %f Master mute %d\n", mMasterVolume, mMasterMute);
     dprintf(fd, "  TimerQueueCallbacks: %d\n", mTimerQueueCallbacks.load());
     dprintf(fd, "  TimerQueueCallback Ms: %lf\n", mTimerQueueCallbackNs.load() * 1e-6);
+    if (const auto processor = mMelProcessor.load()) {
+        dprintf(fd, "  MelProcessor: Patch PortId: %d  RS2: %0.2f\n",
+                processor->getDeviceId(), processor->getOutputRs2UpperBound());
+    }
 }
 
 /* static */

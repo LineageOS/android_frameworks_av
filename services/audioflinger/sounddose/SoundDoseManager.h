@@ -141,7 +141,7 @@ public:
     /** Returns true for all device types which could support CSD computation. */
     bool shouldComputeCsdForDeviceType(audio_devices_t device);
 
-    std::string dump() const;
+    std::string dump(int spaces = 0) const;
 
     // used for testing only
     size_t getCachedMelRecordsSize() const;

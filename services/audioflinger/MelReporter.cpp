@@ -343,7 +343,7 @@ bool MelReporter::useHalSoundDoseInterface_l() {
 std::string MelReporter::dump() {
     audio_utils::lock_guard _l(mutex());
     std::string output("\nSound Dose:\n");
-    output.append(mSoundDoseManager->dump());
+    output.append(mSoundDoseManager->dump(2 /* spaces */));
     return output;
 }
 
