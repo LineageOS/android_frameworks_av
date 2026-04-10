@@ -98,8 +98,6 @@ cc_fuzz {
     name: "C2FuzzerHevcDec",
     defaults: [
         "C2Fuzzer-defaults-shipped",
-        //TODO: b/485868924
-        "no_bti",
     ],
 
     cflags: [
