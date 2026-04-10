@@ -32,6 +32,7 @@
 #include <datapath/ThreadMetrics.h>
 #include <fastpath/FastCapture.h>
 #include <fastpath/FastMixer.h>
+#include <media/nbaio/AudioStreamOutSink.h>
 #include <mediautils/Synchronization.h>
 #include <mediautils/ThreadSnapshot.h>
 #include <psh_utils/Token.h>
@@ -1612,7 +1613,7 @@ protected:
     std::map<sp<IAfTrack>, sp<media::IAudioTrackCallback>> mAudioTrackCallbacks;
 
     // The HAL output sink is treated as non-blocking, but current implementation is blocking
-    sp<NBAIO_Sink>          mOutputSink;
+    sp<AudioStreamOutSink> mOutputSink;
     // If a fast mixer is present, the blocking pipe sink, otherwise clear
     sp<NBAIO_Sink>          mPipeSink;
     // The current sink for the normal mixer to write it's (sub)mix, mOutputSink or mPipeSink

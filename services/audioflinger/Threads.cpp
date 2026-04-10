@@ -3730,16 +3730,14 @@ ssize_t PlaybackThread::threadLoop_write()
 void PlaybackThread::startMelComputation(
         const sp<audio_utils::MelProcessor>& processor)
 {
-    auto outputSink = static_cast<AudioStreamOutSink*>(mOutputSink.get());
-    if (outputSink != nullptr) {
+    if (const auto outputSink = mOutputSink) {
         outputSink->startMelComputation(processor);
     }
 }
 
 void PlaybackThread::stopMelComputation()
 {
-    auto outputSink = static_cast<AudioStreamOutSink*>(mOutputSink.get());
-    if (outputSink != nullptr) {
+    if (const auto outputSink = mOutputSink) {
         outputSink->stopMelComputation();
     }
 }
@@ -5344,7 +5342,7 @@ MixerThread::MixerThread(const sp<IAfThreadCallback>& afThreadCallback, AudioStr
         mNormalSink = mPipeSink;
         break;
     case FastMixer_Static:
-        mNormalSink = initFastMixer ? mPipeSink : mOutputSink;
+        mNormalSink = initFastMixer ? mPipeSink : sp<NBAIO_Sink>::cast(mOutputSink);
         break;
     }
     // setMasterBalance needs to be called after the FastMixer
