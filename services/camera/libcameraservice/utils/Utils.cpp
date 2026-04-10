@@ -57,6 +57,12 @@ int32_t getDeviceId(const CameraMetadata& cameraInfo) {
     return deviceIdEntry.data.i32[0];
 }
 
+bool isComposerOrTextureView(uint64_t usage) {
+    return (usage & (GRALLOC_USAGE_HW_COMPOSER | GRALLOC_USAGE_HW_TEXTURE)) &&
+            !(com::android::internal::camera::flags::controlled_by_app_for_cpu_readable() &&
+            (usage & GRALLOC_USAGE_SW_READ_MASK));
+}
+
 RunThreadWithRealtimePriority::RunThreadWithRealtimePriority(int tid)
     : mTid(tid), mPreviousPolicy(sched_getscheduler(tid)) {
     auto res = sched_getparam(mTid, &mPreviousParams);

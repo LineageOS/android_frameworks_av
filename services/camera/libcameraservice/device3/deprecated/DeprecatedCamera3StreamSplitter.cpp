@@ -36,6 +36,7 @@
 #include <cutils/atomic.h>
 
 #include "../Camera3Stream.h"
+#include "utils/Utils.h"
 
 #include "DeprecatedCamera3StreamSplitter.h"
 
@@ -273,7 +274,7 @@ status_t DeprecatedCamera3StreamSplitter::addOutputLocked(size_t surfaceId,
     // We need skip these cases as timeout will disable the non-blocking (async) mode.
     uint64_t usage = 0;
     res = native_window_get_consumer_usage(static_cast<ANativeWindow*>(outputQueue.get()), &usage);
-    if (!(usage & (GRALLOC_USAGE_HW_COMPOSER | GRALLOC_USAGE_HW_TEXTURE))) {
+    if (!isComposerOrTextureView(usage)) {
         nsecs_t timeout =
                 mUseHalBufManager ? kHalBufMgrDequeueBufferTimeout : kNormalDequeueBufferTimeout;
         outputQueue->setDequeueTimeout(timeout);

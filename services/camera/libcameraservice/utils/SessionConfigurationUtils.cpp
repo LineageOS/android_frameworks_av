@@ -516,7 +516,7 @@ binder::Status createConfiguredSurface(
         ALOGE("%s: %s", __FUNCTION__, msg.c_str());
         return STATUS_ERROR(CameraService::ERROR_INVALID_OPERATION, msg.c_str());
     }
-    if (consumerUsage & GraphicBuffer::USAGE_HW_TEXTURE) {
+    if (isComposerOrTextureView(consumerUsage)) {
         ALOGV("%s: Camera %s with consumer usage flag: %" PRIu64 ": Forcing asynchronous mode for"
                 "stream", __FUNCTION__, logicalCameraId.c_str(), consumerUsage);
         useAsync = true;

@@ -39,6 +39,7 @@
 #include "api1/client2/JpegProcessor.h"
 #include "Camera3OutputStream.h"
 #include "utils/TraceHFR.h"
+#include "utils/Utils.h"
 
 #ifndef container_of
 #define container_of(ptr, type, member) \
@@ -666,9 +667,15 @@ status_t Camera3OutputStream::configureQueueLocked() {
         return res;
     }
 
-    // Set dequeueBuffer/attachBuffer timeout if the consumer is not hw composer or hw texture.
+    // Set dequeueBuffer/attachBuffer timeout if the consumer is not hw composer or texture view.
     // We need skip these cases as timeout will disable the non-blocking (async) mode.
-    if (!(isConsumedByHWComposer() || isConsumedByHWTexture())) {
+    uint64_t consumerUsage = 0;
+    res = getEndpointUsage(&consumerUsage);
+    if (res != OK) {
+        ALOGE("%s: getting end point usage failed: %s (%d).", __FUNCTION__, strerror(-res), res);
+        return res;
+    }
+    if (!isComposerOrTextureView(consumerUsage)) {
         mConsumer->setDequeueTimeout(kDequeueBufferTimeout);
     }
 
