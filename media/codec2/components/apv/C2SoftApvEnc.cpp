@@ -761,8 +761,11 @@ class C2SoftApvEnc::IntfImpl : public SimpleInterface<void>::BaseParams {
 C2SoftApvEnc::C2SoftApvEnc(const char* name, c2_node_id_t id,
                            const std::shared_ptr<IntfImpl>& intfImpl)
     : SimpleC2Component(std::make_shared<SimpleInterface<IntfImpl>>(name, id, intfImpl)),
+      mBitstreamBuf(nullptr),
+      mEncoderId(nullptr),
       mIntf(intfImpl),
       mColorFormat(OAPV_CF_PLANAR2),
+      mMetaId(nullptr),
       mStarted(false),
       mSignalledEos(false),
       mSignalledError(false),
@@ -837,9 +840,20 @@ c2_status_t C2SoftApvEnc::releaseEncoder() {
     }
 
     if (mBitstreamBuf) {
-        std::free(mBitstreamBuf);
+        delete[] mBitstreamBuf;
         mBitstreamBuf = nullptr;
     }
+
+    if (mEncoderId) {
+        oapve_delete(mEncoderId);
+        mEncoderId = nullptr;
+    }
+
+    if (mMetaId) {
+        oapvm_delete(mMetaId);
+        mMetaId = nullptr;
+    }
+
     return C2_OK;
 }
 
@@ -888,7 +902,7 @@ c2_status_t C2SoftApvEnc::initEncoder() {
     mCodedColorAspects = mIntf->getCodedColorAspects_l();
     mProfileLevel = mIntf->getProfileLevel_l();
     mPixelFormat = mIntf->getPixelFormat_l();
-    mCodecDesc = std::make_unique<oapve_cdesc_t>();
+    mCodecDesc = std::unique_ptr<oapve_cdesc_t>(new (std::nothrow) oapve_cdesc_t());
     if (mCodecDesc == nullptr) {
         ALOGE("Allocate ctx failed");
         return C2_NO_INIT;
@@ -916,6 +930,7 @@ c2_status_t C2SoftApvEnc::initEncoder() {
     mEncoderId = oapve_create(mCodecDesc.get(), NULL);
     if (mEncoderId == NULL) {
         ALOGE("cannot create APV encoder");
+        releaseEncoder();
         return C2_CORRUPTED;
     }
 
@@ -923,6 +938,7 @@ c2_status_t C2SoftApvEnc::initEncoder() {
     mMetaId = oapvm_create(&ret);
     if (mMetaId == NULL) {
         ALOGE("cannot create APV metadata");
+        releaseEncoder();
         return C2_NO_MEMORY;
     }
 
@@ -937,12 +953,18 @@ c2_status_t C2SoftApvEnc::initEncoder() {
                                                   OAPV_CS_SET(mColorFormat, 10, 0));
             mReconFrames.frm[i].imgb = nullptr;
         }
+        if (mInputFrames.frm[i].imgb == nullptr) {
+            ALOGE("Allocate frame buffer failed");
+            releaseEncoder();
+            return C2_NO_MEMORY;
+        }
     }
 
     /* allocate bitstream buffer */
-    mBitstreamBuf = new unsigned char[kMaxBitstreamBufSize];
+    mBitstreamBuf = new (std::nothrow) unsigned char[kMaxBitstreamBufSize];
     if (mBitstreamBuf == nullptr) {
         ALOGE("cannot allocate bitstream buffer, size= %d", kMaxBitstreamBufSize);
+        releaseEncoder();
         return C2_NO_MEMORY;
     }
 
