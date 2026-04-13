@@ -124,6 +124,9 @@ class VirtualCameraRenderThread {
   void enqueueTask(std::unique_ptr<ProcessCaptureRequestTask> task)
       EXCLUDES(mLock);
 
+  // Enqueue error for a given frame.
+  void enqueueError(int frameNumber) EXCLUDES(mLock);
+
   // Flush all in-flight requests up to frameNumber (inclusive).
   void flush(int frameNumber = -1) EXCLUDES(mLock);
 
@@ -145,10 +148,19 @@ class VirtualCameraRenderThread {
   // Process single capture request task (always called on render thread).
   void processCaptureRequest(const ProcessCaptureRequestTask& captureRequestTask);
 
-  // Complete the capture request with a recoverable error result.
-  // This is used for timeouts, early exits, and during session flushing.
+  // Complete the capture request with a per frame recoverable error
+  // (ERROR_REQUEST). This is used for timeouts, early exits, and during session
+  // flushing or when notified from the virtual camera owner.
   void completeCaptureRequestWithError(
       const ProcessCaptureRequestTask& captureRequestTask);
+
+  // Interrupt the waiting for the current task to be processed
+  void interruptCurrentTaskLocked();
+
+  // Returns true and sets the out errorCode value if an error exists, false
+  // otherwise Removes and drops stale values from the queue for frames <
+  // frameNumber
+  bool dequeueError(const int frameNumber);
 
   // Throttle the current thread to ensure that we are not rendering faster than
   // the virtual camera maxFps.
@@ -211,6 +223,9 @@ class VirtualCameraRenderThread {
 
   std::deque<std::unique_ptr<ProcessCaptureRequestTask>> mCaptureRequestQueue
       GUARDED_BY(mLock);
+
+  std::deque<int> mPendingErrorFrames GUARDED_BY(mLock);
+
   std::condition_variable mTaskReadyCondVar;
   std::condition_variable mThrottlingCondVar;
   volatile bool GUARDED_BY(mLock) mTextureUpdateRequested = false;

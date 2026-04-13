@@ -1016,10 +1016,15 @@ void VirtualCameraSession::onSessionError() {
     }
   }
 
-  notifyDeviceError();
+  sendDeviceErrorMsg();
 }
 
-void VirtualCameraSession::notifyDeviceError() {
+void VirtualCameraSession::sendDeviceErrorMsg() {
+  sendErrorMsg(-1, -1, ErrorCode::ERROR_DEVICE);
+}
+
+void VirtualCameraSession::sendErrorMsg(int32_t streamId, int32_t frameId,
+                                        ErrorCode errorCode) {
   std::shared_ptr<ICameraDeviceCallback> cameraDeviceCallback;
   {
     std::lock_guard<std::mutex> lock(mLock);
@@ -1028,11 +1033,33 @@ void VirtualCameraSession::notifyDeviceError() {
 
   if (cameraDeviceCallback != nullptr) {
     NotifyMsg msg;
-    msg.set<NotifyMsg::Tag::error>(
-        ErrorMsg{.frameNumber = -1,
-                 .errorStreamId = -1,
-                 .errorCode = ErrorCode::ERROR_DEVICE});
+    msg.set<NotifyMsg::Tag::error>(ErrorMsg{.frameNumber = frameId,
+                                            .errorStreamId = streamId,
+                                            .errorCode = errorCode});
     cameraDeviceCallback->notify({msg});
+  }
+}
+
+void VirtualCameraSession::onNotifyRequestError(int32_t frameId) {
+  if (frameId < 0) {
+    ALOGW("%s: ignoring error notification for invalid frameId %d", __func__,
+          frameId);
+    return;
+  }
+
+  // Per frame errors are sent through the VirtualCameraRenderThread processing
+  std::lock_guard<std::mutex> lock(mLock);
+
+  if (!mSessionContext.isMultiInputStreamEnabled()) {
+    if (mRenderThread != nullptr) {
+      mRenderThread->enqueueError(frameId);
+    }
+  } else {
+    for (auto& [id, renderThread] : mRenderThreads) {
+      if (renderThread != nullptr) {
+        renderThread->enqueueError(frameId);
+      }
+    }
   }
 }
 

@@ -48,4 +48,9 @@ interface IVirtualCameraService {
      * the camera framework of device error
      */
     void closeSession(in IBinder token);
+
+    /**
+     * Notifies the camera framework of a capture request error for the given frame.
+     */
+    void notifyRequestError(in IBinder token, int frameId);
 }

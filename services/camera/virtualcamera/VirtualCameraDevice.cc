@@ -1042,9 +1042,20 @@ void VirtualCameraDevice::closeSession(bool notifyError) {
   }
   if (session != nullptr) {
     if (notifyError) {
-      session->notifyDeviceError();
+      session->sendDeviceErrorMsg();
     }
     session->close();
+  }
+}
+
+void VirtualCameraDevice::notifyRequestError(int32_t frameId) {
+  std::shared_ptr<VirtualCameraSession> session;
+  {
+    std::lock_guard<std::mutex> lock(mSessionLock);
+    session = mSession.lock();
+  }
+  if (session != nullptr) {
+    session->onNotifyRequestError(frameId);
   }
 }
 
