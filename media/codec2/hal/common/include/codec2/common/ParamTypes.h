@@ -48,9 +48,9 @@ void copyVector(DstVector* d, const SrcVector& s) {
             "SrcVector's component size does not match Common");
     d->resize(s.size());
     std::copy(
-            reinterpret_cast<const Common*>(&s[0]),
-            reinterpret_cast<const Common*>(&s[0] + s.size()),
-            reinterpret_cast<Common*>(&(*d)[0]));
+            reinterpret_cast<const Common*>(s.data()),
+            reinterpret_cast<const Common*>(s.data() + s.size()),
+            reinterpret_cast<Common*>(d->data()));
 }
 
 // {offset, size} -> FieldId
