@@ -119,6 +119,14 @@ flag {
 }
 
 flag {
+    name: "concurrent_audio_record_bypass_permission_enforcement"
+    namespace: "media_audio"
+    description:
+       "Enforce new bypass concurrent audio capture permission."
+    bug: "374751406"
+}
+
+flag {
     name: "dap_injection_starve_management"
     namespace: "media_audio"
     description: "Dynamic AudioPolicy management of injection starvation"
