@@ -39,6 +39,7 @@
 
 #include "Camera3Stream.h"
 #include "Flags.h"
+#include "utils/Utils.h"
 
 #include "Camera3StreamSplitter.h"
 
@@ -266,7 +267,7 @@ status_t Camera3StreamSplitter::addOutputLocked(size_t surfaceId, const sp<Surfa
     // We need skip these cases as timeout will disable the non-blocking (async) mode.
     uint64_t usage = 0;
     res = native_window_get_consumer_usage(static_cast<ANativeWindow*>(outputQueue.get()), &usage);
-    if (!(usage & (GRALLOC_USAGE_HW_COMPOSER | GRALLOC_USAGE_HW_TEXTURE))) {
+    if (!isComposerOrTextureView(usage)) {
         nsecs_t timeout = mUseHalBufManager ?
                 kHalBufMgrDequeueBufferTimeout : kNormalDequeueBufferTimeout;
         outputQueue->setDequeueTimeout(timeout);
