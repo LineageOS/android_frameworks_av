@@ -108,6 +108,5 @@ cc_fuzz {
         cc: [
             "android-media-playback+bugs@google.com",
         ],
-        triage_assignee: "waghpawan@google.com",
     },
 }

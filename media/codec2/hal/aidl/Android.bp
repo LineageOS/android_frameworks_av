@@ -223,7 +223,6 @@ cc_library {
         "inputsurface/InputSurfaceSource.cpp",
     ],
 
-
     shared_libs: [
         "libmediandk",
         "android.hardware.media.c2-V2-ndk",
@@ -349,7 +348,6 @@ cc_defaults {
     ],
 }
 
-
 // public dependency for Codec 2.0 HAL client
 cc_defaults {
     name: "libcodec2-aidl-client-defaults",
@@ -381,6 +379,5 @@ cc_fuzz {
         cc: [
             "wonsik@google.com",
         ],
-        triage_assignee: "waghpawan@google.com",
     },
 }

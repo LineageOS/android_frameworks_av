@@ -208,7 +208,6 @@ cc_fuzz {
             "kyslov@google.com",
             "ibaker@google.com",
         ],
-        triage_assignee: "waghpawan@google.com",
     },
     cflags: [
         "-DFUZZ_MODE_MEDIA_PLAYER_SERVICE",
