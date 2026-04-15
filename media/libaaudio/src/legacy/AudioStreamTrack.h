@@ -120,7 +120,7 @@ public:
         mPresentationEndCallbackUserData = userData;
     }
 
-    void maybeCallPresentationEndCallback();
+    void maybeCallPresentationEndCallback() EXCLUDES(mStreamMutex);
 
     bool shouldStopStream() final EXCLUDES(mStreamMutex);
     // Offload end ----------------------------------------

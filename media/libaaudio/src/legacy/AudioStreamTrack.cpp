@@ -719,6 +719,7 @@ void AudioStreamTrack::onStreamEnd() {
 }
 
 void AudioStreamTrack::maybeCallPresentationEndCallback() {
+    std::lock_guard<std::mutex> lock(mStreamMutex);
     if (mPresentationEndCallbackProc != nullptr) {
         pid_t expected = CALLBACK_THREAD_NONE;
         if (mPresentationEndCallbackThread.compare_exchange_strong(expected, gettid())) {
