@@ -43,15 +43,6 @@ namespace {
 // AUDIO_PORT_HANDLE_NONE which is associated with a sound dose callback failure
 constexpr audio_port_handle_t CSD_ON_ALL_DEVICES_PORT_HANDLE = -1;
 
-int64_t getMonotonicSecond() {
-    struct timespec now_ts;
-    if (clock_gettime(CLOCK_MONOTONIC, &now_ts) != 0) {
-        ALOGE("%s: cannot get timestamp", __func__);
-        return -1;
-    }
-    return now_ts.tv_sec;
-}
-
 constexpr float kDefaultRs2LowerBound = 80.f;  // dBA
 
 }  // namespace
@@ -667,7 +658,7 @@ void SoundDoseManager::onNewMelValues(const std::vector<float>& mels, size_t off
             return;
         }
 
-        const int64_t timestampSec = getMonotonicSecond();
+        const int64_t timestampSec = systemTime(SYSTEM_TIME_BOOTTIME) / NANOS_PER_SECOND;
 
         if (attenuated) {
             records = mMelAggregator->aggregateAndAddNewMelRecord(audio_utils::MelRecord(
