@@ -47,8 +47,8 @@ inline base::unexpected<binder::Status> unexpectedServiceException(int32_t servi
 // for the commonly used BinderResult type.
 // The conversion will continue to exist upstream, and the STL version of expected made the design
 // choice to have a bool operator in all cases.
-template <>
-constexpr base::expected<bool, binder::Status>::operator bool() const noexcept = delete;
+// template <>
+// constexpr base::expected<bool, binder::Status>::operator bool() const noexcept = delete;
 }  // namespace android
 
 inline std::string errorToString(const ::android::binder::Status& status) {

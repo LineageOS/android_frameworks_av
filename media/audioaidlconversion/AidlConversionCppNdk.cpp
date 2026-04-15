@@ -957,7 +957,7 @@ ConversionResult<audio_channel_mask_t> aidl2legacy_AudioChannelLayout_audio_chan
             // The fast path is to find a direct match for some known layout mask.
             if (const auto layoutMatch = convert(aidl, isInput ? mIn : mOut, __func__,
                     isInput ? "input" : "output");
-                    layoutMatch.ok()) {
+                    layoutMatch.has_value()) {
                 return layoutMatch;
             }
             // If a match for a predefined layout wasn't found, make a custom one from bits.
@@ -1057,7 +1057,7 @@ ConversionResult<AudioChannelLayout> legacy2aidl_audio_channel_mask_t_AudioChann
         // The fast path is to find a direct match for some known layout mask.
         if (const auto layoutMatch = convert(legacy, isInput ? mInAndVoice : mOut, __func__,
                 isInput ? "input / voice" : "output");
-                layoutMatch.ok()) {
+                layoutMatch.has_value()) {
             return layoutMatch;
         }
         // If a match for a predefined layout wasn't found, make a custom one from bits,

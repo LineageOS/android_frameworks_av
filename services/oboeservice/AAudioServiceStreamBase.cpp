@@ -1182,7 +1182,7 @@ void AAudioServiceStreamBase::wakeUp_l(
         return;
     }
     auto aidl = android::legacy2aidl_timer_queue_handle_t_TimerQueueHandle(handle);
-    if (!aidl.ok()) {
+    if (!aidl.has_value()) {
         return;
     }
     mClientCallback->onWakeUp(aidl.value());

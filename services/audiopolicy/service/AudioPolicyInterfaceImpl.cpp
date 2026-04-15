@@ -387,7 +387,7 @@ Status AudioPolicyService::getOutputForAttr(const media::audio::common::AudioAtt
     ALOGV("%s()", __func__);
     const auto captureRes =
             getPermissionProvider().doesUidPermitPlaybackCapture(attributionSource.uid);
-    if (!captureRes.ok()) {
+    if (!captureRes.has_value()) {
         ALOGE("%s Failed to get playback capture flag for %d due to %s", __func__,
               attributionSource.uid, captureRes.error().toString8().c_str());
     }

@@ -132,7 +132,7 @@ status_t AudioPolicyManager::setDeviceConnectionStateInt(
     }
     const bool isInput = port.flags.getTag() == AudioIoFlags::input;
     auto legacyPort = aidl2legacy_AudioPort_audio_port_v7(port, isInput);
-    if (!legacyPort.ok() && port.name.length() >= AUDIO_PORT_MAX_NAME_LEN) {
+    if (!legacyPort.has_value() && port.name.length() >= AUDIO_PORT_MAX_NAME_LEN) {
         auto portNameCut = port;
         size_t cutPos = AUDIO_PORT_MAX_NAME_LEN - 1;
 
@@ -10072,7 +10072,7 @@ void AudioPolicyManager::updateClientsInternalMute(
         }
         if (client->setInternalMute(muted)) {
             auto result = legacy2aidl_audio_port_handle_t_int32_t(client->portId());
-            if (!result.ok()) {
+            if (!result.has_value()) {
                 ALOGE("%s, failed to convert port id(%d) to aidl", __func__, client->portId());
                 continue;
             }
@@ -10085,7 +10085,7 @@ void AudioPolicyManager::updateClientsInternalMute(
     if (bitPerfectClient != nullptr &&
         bitPerfectClient->setInternalMute(bitPerfectClientInternalMute)) {
         auto result = legacy2aidl_audio_port_handle_t_int32_t(bitPerfectClient->portId());
-        if (result.ok()) {
+        if (result.has_value()) {
             media::TrackInternalMuteInfo info;
             info.portId = result.value();
             info.muted = bitPerfectClient->getInternalMute();
@@ -10156,7 +10156,7 @@ status_t AudioPolicyManager::updateMmapPolicyInfos(AudioMMapPolicyType policyTyp
                 for (const auto &device: profile->getSupportedDevices()) {
                     auto deviceDesc =
                             legacy2aidl_audio_devices_t_AudioDeviceDescription(device->type());
-                    if (deviceDesc.ok()) {
+                    if (deviceDesc.has_value()) {
                         mmapPolicyByDeviceType.emplace(
                                 deviceDesc.value(), policyInfos[0].mmapPolicy);
                     }
@@ -10170,7 +10170,7 @@ status_t AudioPolicyManager::updateMmapPolicyInfos(AudioMMapPolicyType policyTyp
                 for (const auto &device: profile->getSupportedDevices()) {
                     auto deviceDesc =
                             legacy2aidl_audio_devices_t_AudioDeviceDescription(device->type());
-                    if (deviceDesc.ok()) {
+                    if (deviceDesc.has_value()) {
                         mmapPolicyByDeviceType.emplace(
                                 deviceDesc.value(), policyInfos[0].mmapPolicy);
                     }

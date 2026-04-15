@@ -398,11 +398,11 @@ status_t AudioTrack::set(
     pid_t myPid;
     auto uid = aidl2legacy_int32_t_uid_t(attributionSource.uid);
     auto pid = aidl2legacy_int32_t_pid_t(attributionSource.pid);
-    if (!uid.ok()) {
+    if (!uid.has_value()) {
         return logIfErrorAndReturnStatus(
                 BAD_VALUE, StringPrintf("%s: received invalid attribution source uid", __func__));
     }
-    if (!pid.ok()) {
+    if (!pid.has_value()) {
         return logIfErrorAndReturnStatus(
                 BAD_VALUE, StringPrintf("%s: received invalid attribution source pid", __func__));
     }
@@ -616,7 +616,7 @@ status_t AudioTrack::set(
     if (uid.value() == -1 || (callingPid != myPid)) {
         auto clientAttributionSourceUid =
                 legacy2aidl_uid_t_int32_t(IPCThreadState::self()->getCallingUid());
-        if (!clientAttributionSourceUid.ok()) {
+        if (!clientAttributionSourceUid.has_value()) {
             return logIfErrorAndReturnStatus(
                     BAD_VALUE,
                     StringPrintf("%s: received invalid client attribution source uid", __func__));
@@ -625,7 +625,7 @@ status_t AudioTrack::set(
     }
     if (pid.value() == (pid_t)-1 || (callingPid != myPid)) {
         auto clientAttributionSourcePid = legacy2aidl_uid_t_int32_t(callingPid);
-        if (!clientAttributionSourcePid.ok()) {
+        if (!clientAttributionSourcePid.has_value()) {
             return logIfErrorAndReturnStatus(
                     BAD_VALUE,
                     StringPrintf("%s: received invalid client attribution source pid", __func__));
@@ -1898,7 +1898,7 @@ status_t AudioTrack::createTrack_l()
 
     media::CreateTrackResponse response;
     auto aidlInput = input.toAidl();
-    if (!aidlInput.ok()) {
+    if (!aidlInput.has_value()) {
         return logIfErrorAndReturnStatus(
                 BAD_VALUE, StringPrintf("%s(%d): Could not create track due to invalid input",
                                         __func__, mPortId));
@@ -1908,7 +1908,7 @@ status_t AudioTrack::createTrack_l()
     IAudioFlinger::CreateTrackOutput output{};
     if (status == NO_ERROR) {
         auto trackOutput = IAudioFlinger::CreateTrackOutput::fromAidl(response);
-        if (!trackOutput.ok()) {
+        if (!trackOutput.has_value()) {
             return logIfErrorAndReturnStatus(
                     BAD_VALUE,
                     StringPrintf("%s(%d): Could not create track output due to invalid response",
@@ -1952,7 +1952,7 @@ status_t AudioTrack::createTrack_l()
     std::optional<media::SharedFileRegion> sfr;
     output.audioTrack->getCblk(&sfr);
     auto iMemory = aidl2legacy_NullableSharedFileRegion_IMemory(sfr);
-    if (!iMemory.ok() || iMemory.value() == 0) {
+    if (!iMemory.has_value() || iMemory.value() == 0) {
         return logIfErrorAndReturnStatus(
                 FAILED_TRANSACTION,
                 StringPrintf("%s(%d): Could not get control block", __func__, mPortId));
@@ -3221,7 +3221,7 @@ status_t AudioTrack::getTimestamp_l(AudioTimestamp& timestamp)
         mAudioTrack->getTimestamp(&ts, &status);
         if (status == OK) {
             auto legacyTs = aidl2legacy_AudioTimestampInternal_AudioTimestamp(ts);
-            if (!legacyTs.ok()) {
+            if (!legacyTs.has_value()) {
                 return logIfErrorAndReturnStatus(
                         BAD_VALUE, StringPrintf("%s: received invalid audio timestamp", __func__));
             }

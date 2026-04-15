@@ -646,7 +646,7 @@ ParsingResult convert(const ::android::media::audio::common::AudioHalEngineConfi
     for (auto& aidlCriteria: aidlConfig.capSpecificConfig.value().criteriaV2.value()) {
         if (aidlCriteria.has_value()) {
             if (auto conv = aidl2legacy_AudioHalCapCriterionV2_Criterion(aidlCriteria.value());
-                    conv.ok()) {
+                    conv.has_value()) {
                 config->capCriteria.push_back(std::move(conv.value()));
             } else {
                 return ParsingResult{};
@@ -657,7 +657,7 @@ ParsingResult convert(const ::android::media::audio::common::AudioHalEngineConfi
     for (auto& aidlDomain: aidlConfig.capSpecificConfig.value().domains.value()) {
         if (aidlDomain.has_value()) {
             if (auto conv = aidl2legacy_AudioHalCapDomain_CapConfigurableDomain(aidlDomain.value());
-                    conv.ok()) {
+                    conv.has_value()) {
                 config->capConfigurableDomains.push_back(std::move(conv.value()));
             } else {
                 return ParsingResult{};
