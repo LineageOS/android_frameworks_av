@@ -157,16 +157,6 @@ flag {
 }
 
 flag {
-  name: "input_surface_throttle"
-  namespace: "codec_fwk"
-  description: "Bugfix flag for input surface throttle"
-  bug: "342269852"
-  metadata {
-    purpose: PURPOSE_BUGFIX
-  }
-}
-
-flag {
   name: "internal_block_pool"
   namespace: "codec_fwk"
   description: "Feature flag for internal block pool support"

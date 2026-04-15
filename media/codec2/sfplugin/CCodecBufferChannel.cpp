@@ -1469,15 +1469,13 @@ void CCodecBufferChannel::feedInputBufferIfAvailableInternal() {
         }
         return false;
     }();
-    if (android::media::codec::provider_->input_surface_throttle()) {
-        Mutexed<InputSurface>::Locked inputSurface(mInputSurface);
-        if (inputSurface->surface) {
-            if (inputSurface->numProcessingBuffersBalance <= numOutputSlots) {
-                ++inputSurface->numProcessingBuffersBalance;
-                ALOGV("[%s] feedInputBufferIfAvailableInternal: numProcessingBuffersBalance = %lld",
-                      mName, static_cast<long long>(inputSurface->numProcessingBuffersBalance));
-                inputSurface->surface->onInputBufferEmptied();
-            }
+    Mutexed<InputSurface>::Locked inputSurface(mInputSurface);
+    if (inputSurface->surface) {
+        if (inputSurface->numProcessingBuffersBalance <= numOutputSlots) {
+            ++inputSurface->numProcessingBuffersBalance;
+            ALOGV("[%s] feedInputBufferIfAvailableInternal: numProcessingBuffersBalance = %lld",
+                  mName, static_cast<long long>(inputSurface->numProcessingBuffersBalance));
+            inputSurface->surface->onInputBufferEmptied();
         }
     }
     if (outputFull) {
@@ -3264,7 +3262,7 @@ void CCodecBufferChannel::sendOutputBuffers() {
             [[fallthrough]];
         }
         case OutputBuffers::DISCARD: {
-            if (mHasInputSurface && android::media::codec::provider_->input_surface_throttle()) {
+            if (mHasInputSurface) {
                 Mutexed<InputSurface>::Locked inputSurface(mInputSurface);
                 --inputSurface->numProcessingBuffersBalance;
                 ALOGV("[%s] onWorkDone: numProcessingBuffersBalance = %lld",
