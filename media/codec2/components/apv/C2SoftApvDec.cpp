@@ -959,6 +959,16 @@ void C2SoftApvDec::process(const std::unique_ptr<C2Work>& work,
             work->result = C2_CORRUPTED;
             return;
         }
+        for (int i = 0; i < aui.num_frms; i++) {
+            if (aui.frm_info[i].profile_idc != OAPV_PROFILE_422_10 &&
+                // While 12-bit is not technically supported, the lower 2 bits will be ignored later
+                // when handling P210 format.
+                aui.frm_info[i].profile_idc != OAPV_PROFILE_422_12) {
+                ALOGE("Unsupported profile %d", aui.frm_info[i].profile_idc);
+                work->result = C2_CORRUPTED;
+                return;
+            }
+        }
 
         /* create decoding frame buffers */
         mOutFrames.num_frms = aui.num_frms;
