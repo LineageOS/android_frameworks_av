@@ -19,6 +19,7 @@
 #include <android-base/logging.h>
 
 #include <mutex>
+#include <signal.h>
 #include <span>
 
 #include <android-base/hex.h>
@@ -112,6 +113,37 @@ private:
 
 }  // namespace
 
+class C2ApexOpusDec::SignalBlocker {
+public:
+    SignalBlocker() : mTid(gettid()) {
+        sigset_t set;
+        sigfillset(&set);
+        pthread_sigmask(SIG_BLOCK, &set, &mOriginalMask);
+        LOG(INFO) << "Blocking signals at thread " << mTid;
+    }
+
+    ~SignalBlocker() {
+        if (checkThread()) {
+            pthread_sigmask(SIG_SETMASK, &mOriginalMask, nullptr);
+            LOG(INFO) << "Restoring signals";
+        }
+    }
+
+    bool checkThread() {
+        pid_t currentTid = gettid();
+        if (currentTid != mTid) {
+            LOG(ERROR) << "Signal blocker thread mismatch! Expected " << mTid
+                       << " but actually " << currentTid;
+            return false;
+        }
+        return true;
+    }
+
+private:
+    sigset_t mOriginalMask;
+    pid_t mTid;
+};
+
 class C2ApexOpusDec::IntfImpl : public SimpleInterface<void>::BaseParams {
 public:
     explicit IntfImpl(const std::shared_ptr<C2ReflectorHelper> &helper)
@@ -177,6 +209,10 @@ C2ApexOpusDec::C2ApexOpusDec(const std::shared_ptr<IntfImpl> &intfImpl)
     initDecoderStates();
 }
 
+C2ApexOpusDec::~C2ApexOpusDec() {
+    reset();
+}
+
 // static
 std::unique_ptr<ApexComponentIntf> C2ApexOpusDec::Create(
         const std::shared_ptr<C2ReflectorHelper> &helper) {
@@ -238,6 +274,11 @@ ApexCodec_Status C2ApexOpusDec::flush() {
         return APEXCODEC_STATUS_NO_INIT;
     }
     if (mDecoder) {
+        if (mSignalBlocker) {
+            mSignalBlocker->checkThread();
+        } else {
+            mSignalBlocker = std::make_unique<SignalBlocker>();
+        }
         LFI_CALL(opus_multistream_decoder_ctl, mDecoder, OPUS_RESET_STATE);
         mSamplesToDiscard = mSeekPreRoll;
         mSignalledOutputEos = false;
@@ -250,10 +291,16 @@ ApexCodec_Status C2ApexOpusDec::reset() {
         return APEXCODEC_STATUS_NO_INIT;
     }
     if (mDecoder) {
+        if (mSignalBlocker) {
+            mSignalBlocker->checkThread();
+        } else {
+            mSignalBlocker = std::make_unique<SignalBlocker>();
+        }
         LFI_CALL(opus_multistream_decoder_destroy, mDecoder);
         mDecoder = nullptr;
     }
     initDecoderStates();
+    mSignalBlocker.reset();
     return APEXCODEC_STATUS_OK;
 }
 
@@ -270,6 +317,11 @@ ApexCodec_Status C2ApexOpusDec::process(
         return APEXCODEC_STATUS_NO_INIT;
     }
     if (__builtin_available(android 36, *)) {
+        if (mSignalBlocker) {
+            mSignalBlocker->checkThread();
+        } else {
+            mSignalBlocker = std::make_unique<SignalBlocker>();
+        }
         *consumed = 0;
         *produced = 0;
         ApexCodec_BufferFlags flags;
