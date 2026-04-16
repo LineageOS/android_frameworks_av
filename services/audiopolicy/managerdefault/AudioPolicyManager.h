@@ -1245,6 +1245,9 @@ private:
                 output_type_t *outputType,
                 bool *isSpatialized,
                 bool *isBitPerfect);
+        std::set<audio_io_handle_t> getOutputsForClient(const sp<TrackClientDescriptor>& client);
+        bool hasClientOnInvalidOutputForStrategy(const sp<SwAudioOutputDescriptor>& outputDesc,
+                                                 product_strategy_t ps);
         // internal method to return the output handle for the given device and format
         audio_io_handle_t getOutputForDevices(
                 const DeviceVector &devices,
