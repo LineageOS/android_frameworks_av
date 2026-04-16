@@ -761,15 +761,12 @@ class C2SoftApvEnc::IntfImpl : public SimpleInterface<void>::BaseParams {
 C2SoftApvEnc::C2SoftApvEnc(const char* name, c2_node_id_t id,
                            const std::shared_ptr<IntfImpl>& intfImpl)
     : SimpleC2Component(std::make_shared<SimpleInterface<IntfImpl>>(name, id, intfImpl)),
-      mBitstreamBuf(nullptr),
-      mEncoderId(nullptr),
       mIntf(intfImpl),
-      mColorFormat(OAPV_CF_PLANAR2),
-      mMetaId(nullptr),
-      mStarted(false),
-      mSignalledEos(false),
-      mSignalledError(false),
-      mOutBlock(nullptr) {
+      mEncoderId{nullptr},
+      mMetaId{nullptr},
+      mInputFrames{},
+      mReconFrames{},
+      mBitstreamBuf{nullptr} {
     resetEncoder();
 }
 
@@ -787,11 +784,11 @@ c2_status_t C2SoftApvEnc::onInit() {
 }
 
 c2_status_t C2SoftApvEnc::onStop() {
+    onReset();
     return C2_OK;
 }
 
 void C2SoftApvEnc::onReset() {
-    releaseEncoder();
     resetEncoder();
 }
 
@@ -816,6 +813,8 @@ static void fillEmptyWork(const std::unique_ptr<C2Work>& work) {
 }
 
 c2_status_t C2SoftApvEnc::resetEncoder() {
+    releaseEncoder();
+
     ALOGV("reset");
     mInitEncoder = false;
     mStarted = false;
@@ -839,6 +838,13 @@ c2_status_t C2SoftApvEnc::releaseEncoder() {
         }
     }
 
+    for (int32_t i = 0; i < MAX_NUM_FRMS; i++) {
+        if (mReconFrames.frm[i].imgb != nullptr) {
+            imgb_release(mReconFrames.frm[i].imgb);
+            mReconFrames.frm[i].imgb = nullptr;
+        }
+    }
+
     if (mBitstreamBuf) {
         delete[] mBitstreamBuf;
         mBitstreamBuf = nullptr;
@@ -853,6 +859,8 @@ c2_status_t C2SoftApvEnc::releaseEncoder() {
         oapvm_delete(mMetaId);
         mMetaId = nullptr;
     }
+
+    mCodecDesc.reset();
 
     return C2_OK;
 }
@@ -1366,7 +1374,6 @@ void C2SoftApvEnc::process(const std::unique_ptr<C2Work>& work,
     uint64_t workIndex = work->input.ordinal.frameIndex.peekull();
 
     mSignalledEos = false;
-    mOutBlock = nullptr;
 
     if (work->input.flags & C2FrameData::FLAG_END_OF_STREAM) {
         ALOGV("Got FLAG_END_OF_STREAM");
@@ -1422,25 +1429,6 @@ void C2SoftApvEnc::process(const std::unique_ptr<C2Work>& work,
     }
 
     oapve_stat_t stat;
-    auto outBufferSize =
-            mCodecDesc->param[mReceivedFrames].w * mCodecDesc->param[mReceivedFrames].h * 4;
-    if (!mOutBlock) {
-        C2MemoryUsage usage = {C2MemoryUsage::CPU_READ, C2MemoryUsage::CPU_WRITE};
-        c2_status_t err = pool->fetchLinearBlock(outBufferSize, usage, &mOutBlock);
-        if (err != C2_OK) {
-            work->result = err;
-            work->workletsProcessed = 1u;
-            ALOGE("fetchLinearBlock has failed. err = %d", err);
-            return;
-        }
-    }
-
-    C2WriteView wView = mOutBlock->map().get();
-    if (wView.error() != C2_OK) {
-        work->result = wView.error();
-        work->workletsProcessed = 1u;
-        return;
-    }
 
     view->setCrop_be(C2Rect(mSize->width, mSize->height));
 
