@@ -729,7 +729,7 @@ sp<OpPlayAudioMonitor> OpPlayAudioMonitor::createIfNeeded(
 
     if (isServiceUid(uid)) {
         const auto res = thread->afThreadCallback()->getPermissionProvider().getPackagesForUid(uid);
-        if (res.ok() && res->empty()) {
+        if (res.has_value() && res->empty()) {
             ALOGW("OpPlayAudio: not muting track:%d usage:%d for service UID %d", id, attr.usage,
               uid);
         }
@@ -3324,7 +3324,7 @@ status_t RecordTrack::shareAudioHistory(
     const sp<IAfThreadBase> thread = mThread.promote();
     const auto res = thread->afThreadCallback()->getPermissionProvider().checkPermission(
             CAPTURE_AUDIO_HOTWORD, attributionSource.uid);
-    if (!res.ok()) {
+    if (!res.has_value()) {
         return aidl_utils::statusTFromBinderStatus(res.error());
     }
     if (!res.value()) {

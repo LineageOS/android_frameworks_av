@@ -48,7 +48,7 @@ using namespace aaudio;
 
 #define VALUE_OR_RETURN_ILLEGAL_ARG_STATUS(x) \
     ({ auto _tmp = (x); \
-       if (!_tmp.ok()) AIDL_RETURN(AAUDIO_ERROR_ILLEGAL_ARGUMENT); \
+       if (!_tmp.has_value()) AIDL_RETURN(AAUDIO_ERROR_ILLEGAL_ARGUMENT); \
        std::move(_tmp.value()); })
 
 using android::AAudioService;

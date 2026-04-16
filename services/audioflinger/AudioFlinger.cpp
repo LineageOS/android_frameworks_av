@@ -160,7 +160,7 @@ validateAttributionFromContextOrTrustedCaller(AttributionSourceState attr,
 #define VALUE_OR_RETURN_CONVERTED(exp)                                                \
     ({                                                                                \
         auto _tmp = (exp);                                                            \
-        if (!_tmp.ok()) {                                                             \
+        if (!_tmp.has_value()) {                                                             \
             ALOGE("Function: %s Line: %d Failed result (%s)", __FUNCTION__, __LINE__, \
                   errorToString(_tmp.error()).c_str());                               \
             return statusTFromBinderStatus(_tmp.error());                             \
@@ -2607,7 +2607,7 @@ audio_module_handle_t AudioFlinger::loadHwModule(const char *name)
         return AUDIO_MODULE_HANDLE_NONE;
     }
     const auto res = enforceCallingPermission(MODIFY_AUDIO_SETTINGS);
-    if (!res.ok()) {
+    if (!res.has_value()) {
         ALOGE("Function: %s perm check result (%s)", __FUNCTION__,
               errorToString(res.error()).c_str());
         return AUDIO_MODULE_HANDLE_NONE;
@@ -2873,7 +2873,7 @@ audio_hw_sync_t AudioFlinger::getAudioHwSyncForSession(audio_session_t sessionId
     }
 
     error::Result<audio_hw_sync_t> result = dev->getHwAvSync();
-    if (!result.ok()) {
+    if (!result.has_value()) {
         ALOGW("getAudioHwSyncForSession error getting sync for session %d", sessionId);
         return AUDIO_HW_SYNC_INVALID;
     }
@@ -2972,7 +2972,7 @@ status_t AudioFlinger::getMicrophones(std::vector<media::MicrophoneInfoFw>* micr
             {
                 auto microphone =
                         legacy2aidl_audio_microphone_characteristic_t_MicrophoneInfoFw(mic);
-                return microphone.ok() ? microphone.value() : media::MicrophoneInfoFw{};
+                return microphone.has_value() ? microphone.value() : media::MicrophoneInfoFw{};
             });
             status = NO_ERROR;
         }
@@ -4259,7 +4259,7 @@ status_t AudioFlinger::createEffect(const media::CreateEffectRequest& request,
         const auto res = getPermissionProvider().checkPermission(
                 MODIFY_AUDIO_SETTINGS,
                 IPCThreadState::self()->getCallingUid());
-        if (!res.ok()) {
+        if (!res.has_value()) {
             lStatus = statusTFromBinderStatus(res.error());
             goto Exit;
         }

@@ -9190,7 +9190,7 @@ sp<IAfRecordTrack> RecordThread::createRecordTrack_l(
         const auto res = mAfThreadCallback->getPermissionProvider().checkPermission(
                 CAPTURE_AUDIO_HOTWORD,
                 attributionSource.uid);
-        if (!res.ok()) {
+        if (!res.has_value()) {
             lStatus = aidl_utils::statusTFromBinderStatus(res.error());
         }
         if (!res.value()) {
@@ -11736,7 +11736,7 @@ void MmapPlaybackThread::onWakeUp() {
         callback = mCallback.promote();
         auto aidl = legacy2aidl_timer_queue_handle_t_TimerQueueHandle(mWakeUpHandle);
         mWakeUpHandle = audio_utils::TimerQueue::INVALID_HANDLE;
-        if (!aidl.ok()) {
+        if (!aidl.has_value()) {
             return;
         }
         handle = aidl.value();

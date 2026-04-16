@@ -80,7 +80,7 @@ void AudioPort::importAudioPort(const audio_port_v7 &port) {
     for (size_t i = 0; i < port.num_extra_audio_descriptors; ++i) {
         auto convertedResult = legacy2aidl_audio_extra_audio_descriptor_ExtraAudioDescriptor(
                 port.extra_audio_descriptors[i]);
-        if (!convertedResult.ok()) {
+        if (!convertedResult.has_value()) {
             ALOGE("%s, failed to convert extra audio descriptor", __func__);
             continue;
         }
@@ -160,7 +160,7 @@ void AudioPort::toAudioPort(struct audio_port_v7 *port) const {
         }
 
         auto convertedResult = aidl2legacy_ExtraAudioDescriptor_audio_extra_audio_descriptor(desc);
-        if (!convertedResult.ok()) {
+        if (!convertedResult.has_value()) {
             ALOGE("%s: failed to convert extra audio descriptor", __func__);
             continue;
         }

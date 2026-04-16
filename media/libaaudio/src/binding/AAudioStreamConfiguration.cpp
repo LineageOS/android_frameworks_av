@@ -39,7 +39,7 @@ AAudioStreamConfiguration::AAudioStreamConfiguration(const StreamParameters& par
     setSampleRate(parcelable.sampleRate);
     auto deviceIds = android::convertContainer<android::DeviceIdVector>(
             parcelable.deviceIds, android::aidl2legacy_int32_t_audio_port_handle_t);
-    if (deviceIds.ok()) {
+    if (deviceIds.has_value()) {
         setDeviceIds(deviceIds.value());
     } else {
         ALOGE("deviceIds (%s) aidl2legacy conversion failed",
@@ -51,8 +51,8 @@ AAudioStreamConfiguration::AAudioStreamConfiguration(const StreamParameters& par
     setSharingMode(parcelable.sharingMode);
     auto convFormat = android::aidl2legacy_AudioFormatDescription_audio_format_t(
             parcelable.audioFormat);
-    setFormat(convFormat.ok() ? convFormat.value() : AUDIO_FORMAT_INVALID);
-    if (!convFormat.ok()) {
+    setFormat(convFormat.has_value() ? convFormat.value() : AUDIO_FORMAT_INVALID);
+    if (!convFormat.has_value()) {
         ALOGE("audioFormat (%s) aidl2legacy conversion failed",
               parcelable.hardwareAudioFormat.toString().c_str());
     }
@@ -81,8 +81,9 @@ AAudioStreamConfiguration::AAudioStreamConfiguration(const StreamParameters& par
     setHardwareSampleRate(parcelable.hardwareSampleRate);
     auto convHardwareFormat = android::aidl2legacy_AudioFormatDescription_audio_format_t(
             parcelable.hardwareAudioFormat);
-    setHardwareFormat(convHardwareFormat.ok() ? convHardwareFormat.value() : AUDIO_FORMAT_INVALID);
-    if (!convHardwareFormat.ok()) {
+    setHardwareFormat(convHardwareFormat.has_value() ? convHardwareFormat.value()
+                                                     : AUDIO_FORMAT_INVALID);
+    if (!convHardwareFormat.has_value()) {
         ALOGE("hardwareAudioFormat (%s) aidl2legacy conversion failed",
               parcelable.hardwareAudioFormat.toString().c_str());
     }
@@ -108,7 +109,7 @@ StreamParameters AAudioStreamConfiguration::parcelable() const {
     result.sampleRate = getSampleRate();
     auto deviceIds = android::convertContainer<std::vector<int32_t>>(
             getDeviceIds(), android::legacy2aidl_audio_port_handle_t_int32_t);
-    if (deviceIds.ok()) {
+    if (deviceIds.has_value()) {
         result.deviceIds = deviceIds.value();
     } else {
         ALOGE("deviceIds (%s) legacy2aidl conversion failed",
@@ -118,7 +119,7 @@ StreamParameters AAudioStreamConfiguration::parcelable() const {
     static_assert(sizeof(aaudio_sharing_mode_t) == sizeof(result.sharingMode));
     result.sharingMode = getSharingMode();
     auto convAudioFormat = android::legacy2aidl_audio_format_t_AudioFormatDescription(getFormat());
-    if (convAudioFormat.ok()) {
+    if (convAudioFormat.has_value()) {
         result.audioFormat = convAudioFormat.value();
     } else {
         ALOGE("audioFormat (%s) legacy2aidl conversion failed",
@@ -151,7 +152,7 @@ StreamParameters AAudioStreamConfiguration::parcelable() const {
     result.hardwareSampleRate = getHardwareSampleRate();
     auto convHardwareAudioFormat = android::legacy2aidl_audio_format_t_AudioFormatDescription(
             getHardwareFormat());
-    if (convHardwareAudioFormat.ok()) {
+    if (convHardwareAudioFormat.has_value()) {
         result.hardwareAudioFormat = convHardwareAudioFormat.value();
     } else {
         ALOGE("hardwareAudioFormat (%s) legacy2aidl conversion failed",

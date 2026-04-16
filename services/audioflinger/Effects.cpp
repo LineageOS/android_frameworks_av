@@ -1891,7 +1891,7 @@ status_t EffectHandle::initCheck() const
 #define VALUE_OR_RETURN_STATUS_AS_OUT(exp)              \
     ({                                                  \
         auto _tmp = (exp);                              \
-        if (!_tmp.ok()) { RETURN(_tmp.error()); }       \
+        if (!_tmp.has_value()) { RETURN(_tmp.error()); }       \
         std::move(_tmp.value());                        \
     })
 

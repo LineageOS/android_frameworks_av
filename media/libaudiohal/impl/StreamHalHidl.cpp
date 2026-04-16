@@ -1238,7 +1238,7 @@ status_t StreamInHalHidl::getActiveMicrophones(
             audio_microphone_characteristic_t dst;
             (void)CoreUtils::microphoneInfoToHal(micArrayHal[k], &dst);
             auto conv = legacy2aidl_audio_microphone_characteristic_t_MicrophoneInfoFw(dst);
-            if (conv.ok()) {
+            if (conv.has_value()) {
                 microphonesInfo->push_back(conv.value());
             } else {
                 ALOGW("getActiveMicrophones: could not convert %s to AIDL: %d",
