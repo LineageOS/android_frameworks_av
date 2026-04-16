@@ -83,6 +83,8 @@ Camera2Client::Camera2Client(
     mRotateAndCropMode = ANDROID_SCALER_ROTATE_AND_CROP_NONE;
     mRotateAndCropIsSupported = false;
     mRotateAndCropPreviewTransform = 0;
+    mPreviewViewSurfaceID = 0;
+    mVideoSurfaceID = 0;
 
     SharedParameters::Lock l(mParameters);
     l.mParameters.state = Parameters::DISCONNECTED;
