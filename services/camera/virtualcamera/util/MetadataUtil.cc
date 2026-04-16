@@ -88,6 +88,11 @@ MetadataBuilder& MetadataBuilder::setDeviceId(int32_t deviceId) {
   return *this;
 }
 
+MetadataBuilder& MetadataBuilder::setDeviceType(uint8_t deviceType) {
+  mEntryMap[ANDROID_INFO_DEVICE_TYPE] = asVectorOf<uint8_t>(deviceType);
+  return *this;
+}
+
 MetadataBuilder& MetadataBuilder::setFlashAvailable(bool flashAvailable) {
   const uint8_t metadataVal = flashAvailable
                                   ? ANDROID_FLASH_INFO_AVAILABLE_TRUE

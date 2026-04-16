@@ -420,6 +420,7 @@ std::unique_ptr<AidlCameraMetadata> createDefaultCameraCharacteristics(
   builder
       .setSupportedHardwareLevel(ANDROID_INFO_SUPPORTED_HARDWARE_LEVEL_EXTERNAL)
       .setDeviceId(deviceId)
+      .setDeviceType(ANDROID_INFO_DEVICE_TYPE_EXTERNAL)
       .setFlashAvailable(false)
       .setLensFacing(
           static_cast<camera_metadata_enum_android_lens_facing>(lensFacing))
