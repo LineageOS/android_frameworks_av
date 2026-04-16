@@ -45,7 +45,7 @@ class TimeCheck {
     /**
      * Returns the default timeout to use for TimeCheck.
      *
-     * The default timeout of 3000ms (kDefaultTimeoutDurationMs) is chosen to be less than
+     * The default timeout of 2000ms (typical kDefaultTimeoutDurationMs) is chosen to be less than
      * the system server watchdog timeout, and can be changed by the sysprop
      * audio.timecheck.timeout_duration_ms.
      * A second chance wait may be set to extend the check.
@@ -57,7 +57,7 @@ class TimeCheck {
      *
      * Due to suspend abort not incrementing the monotonic clock,
      * we allow another second chance timeout after the first timeout expires.
-     * The second chance timeout default of 2000ms (kDefaultSecondChanceDurationMs)
+     * The second chance timeout default of 2000ms (typical kDefaultSecondChanceDurationMs)
      * may be changed by the sysprop audio.timecheck.second_chance_duration_ms.
      *
      * The total timeout is therefore
