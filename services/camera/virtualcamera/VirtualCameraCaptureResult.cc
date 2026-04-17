@@ -47,6 +47,7 @@ std::unique_ptr<CameraMetadata> createCaptureResultMetadata(
   MetadataBuilder builder;
   builder
       .setAberrationCorrectionMode(ANDROID_COLOR_CORRECTION_ABERRATION_MODE_OFF)
+      .setDeviceType(ANDROID_INFO_DEVICE_TYPE_EXTERNAL)
       .setControlAeAvailableAntibandingModes(
           {ANDROID_CONTROL_AE_ANTIBANDING_MODE_OFF})
       .setControlAeAntibandingMode(ANDROID_CONTROL_AE_ANTIBANDING_MODE_OFF)
