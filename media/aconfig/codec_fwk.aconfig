@@ -217,13 +217,6 @@ flag {
 }
 
 flag {
-  name: "remove_arraymode_for_linear_output_buffers"
-  namespace: "codec_fwk"
-  description: "Feature flag for removing Array mode for linear output buffers"
-  bug: "418813731"
-}
-
-flag {
   name: "retry_decrypt_for_hdcp_failure"
   namespace: "codec_fwk"
   description: "Feature flag retrying decryption upon HDCP failure"
