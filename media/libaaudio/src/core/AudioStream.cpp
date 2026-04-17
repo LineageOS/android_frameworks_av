@@ -410,6 +410,13 @@ void AudioStream::close_l() {
     // State is checked by destructor.
     setState(AAUDIO_STREAM_STATE_CLOSED);
 
+    // There may still be wake up event coming from the service side triggering the presentation
+    // end callback after calling closeStream. But this is not needed as after the stream is closed,
+    // the client may release the resources. In that case, clearing the presentation end callback
+    // to avoid any potential problem.
+    setPresentationEndCallbackProc(nullptr);
+    setPresentationEndCallbackUserData(nullptr);
+
     if (!mMetricsId.empty()) {
         android::mediametrics::LogItem(mMetricsId)
                 .set(AMEDIAMETRICS_PROP_FRAMESTRANSFERRED,
