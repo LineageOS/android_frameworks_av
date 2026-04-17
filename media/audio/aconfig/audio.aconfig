@@ -137,6 +137,13 @@ flag {
 }
 
 flag {
+    name: "mute_not_aliased_pc"
+    namespace: "media_audio"
+    description: "Ensure mute state is not aliased for platform PC"
+    bug: "503709940"
+}
+
+flag {
     name: "optimize_bt_device_switch"
     namespace: "media_audio"
     description: "Optimize the Bluetooth active device switch sequence"
