@@ -14,11 +14,6 @@ cc_library {
 
     srcs: ["src/EffectsConfig.cpp"],
 
-    cflags: [
-        "-Wall",
-        "-Werror",
-    ],
-
     shared_libs: [
         "libcutils",
         "liblog",

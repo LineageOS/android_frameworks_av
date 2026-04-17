@@ -22,6 +22,7 @@ package {
     //   SPDX-license-identifier-Apache-2.0
     default_applicable_licenses: ["frameworks_av_media_mtp_license"],
 }
+
 cc_defaults {
     name: "mtp_fuzzer_defaults",
     shared_libs: [
@@ -30,9 +31,6 @@ cc_defaults {
         "libutils",
     ],
     cflags: [
-        "-Wall",
-        "-Wextra",
-        "-Werror",
         "-Wno-unused-parameter",
     ],
     fuzz_config: {
@@ -52,14 +50,15 @@ cc_defaults {
         fuzzed_code_usage: "shipped",
     },
 }
+
 cc_fuzz {
     name: "mtp_fuzzer",
     srcs: [
         "mtp_fuzzer.cpp",
         "MtpMockDatabase.cpp",
     ],
-    cflags: ["-DMTP_DEVICE",],
-    shared_libs: ["libmtp",],
+    cflags: ["-DMTP_DEVICE"],
+    shared_libs: ["libmtp"],
     defaults: ["mtp_fuzzer_defaults"],
     dictionary: "mtp_fuzzer.dict",
     corpus: ["corpus/*"],
@@ -77,19 +76,19 @@ cc_defaults {
 }
 
 cc_fuzz {
-     name: "mtp_device_property_fuzzer",
-     defaults: ["mtp_property_fuzzer_defaults"],
-     cflags: [
-         "-DMTP_DEVICE",
-     ],
+    name: "mtp_device_property_fuzzer",
+    defaults: ["mtp_property_fuzzer_defaults"],
+    cflags: [
+        "-DMTP_DEVICE",
+    ],
 }
 
 cc_fuzz {
-     name: "mtp_host_property_fuzzer",
-     defaults: ["mtp_property_fuzzer_defaults"],
-     cflags: [
-         "-DMTP_HOST",
-     ],
+    name: "mtp_host_property_fuzzer",
+    defaults: ["mtp_property_fuzzer_defaults"],
+    cflags: [
+        "-DMTP_HOST",
+    ],
 }
 
 cc_fuzz {
@@ -100,59 +99,59 @@ cc_fuzz {
     cflags: ["-DMTP_FUZZER"],
 }
 
-cc_defaults  {
-     name: "mtp_packet_defaults",
-     shared_libs: [
+cc_defaults {
+    name: "mtp_packet_defaults",
+    shared_libs: [
         "libmtp",
         "libasyncio",
         "libusbhost",
-     ],
-     defaults: ["mtp_fuzzer_defaults"],
-     cflags: [
-         "-DMTP_HOST",
-         "-DMTP_DEVICE",
-     ],
+    ],
+    defaults: ["mtp_fuzzer_defaults"],
+    cflags: [
+        "-DMTP_HOST",
+        "-DMTP_DEVICE",
+    ],
 }
 
 cc_fuzz {
-     name: "mtp_packet_fuzzer",
-     srcs: ["mtp_packet_fuzzer.cpp"],
-     defaults: ["mtp_packet_defaults"],
+    name: "mtp_packet_fuzzer",
+    srcs: ["mtp_packet_fuzzer.cpp"],
+    defaults: ["mtp_packet_defaults"],
 }
 
 cc_fuzz {
-     name: "mtp_device_fuzzer",
-     srcs: ["mtp_device_fuzzer.cpp"],
-     shared_libs: [
+    name: "mtp_device_fuzzer",
+    srcs: ["mtp_device_fuzzer.cpp"],
+    shared_libs: [
         "libmtp",
         "libusbhost",
-     ],
-     defaults: ["mtp_fuzzer_defaults"],
-     cflags: [
-         "-DMTP_DEVICE",
-     ],
+    ],
+    defaults: ["mtp_fuzzer_defaults"],
+    cflags: [
+        "-DMTP_DEVICE",
+    ],
 }
 
 cc_fuzz {
-     name: "mtp_request_packet_fuzzer",
-     srcs: ["mtp_request_packet_fuzzer.cpp"],
-     defaults: ["mtp_packet_defaults"],
+    name: "mtp_request_packet_fuzzer",
+    srcs: ["mtp_request_packet_fuzzer.cpp"],
+    defaults: ["mtp_packet_defaults"],
 }
 
 cc_fuzz {
-     name: "mtp_event_packet_fuzzer",
-     srcs: ["mtp_event_packet_fuzzer.cpp"],
-     defaults: ["mtp_packet_defaults"],
+    name: "mtp_event_packet_fuzzer",
+    srcs: ["mtp_event_packet_fuzzer.cpp"],
+    defaults: ["mtp_packet_defaults"],
 }
 
 cc_fuzz {
-     name: "mtp_response_packet_fuzzer",
-     srcs: ["mtp_response_packet_fuzzer.cpp"],
-     defaults: ["mtp_packet_defaults"],
+    name: "mtp_response_packet_fuzzer",
+    srcs: ["mtp_response_packet_fuzzer.cpp"],
+    defaults: ["mtp_packet_defaults"],
 }
 
 cc_fuzz {
-     name: "mtp_data_packet_fuzzer",
-     srcs: ["mtp_data_packet_fuzzer.cpp"],
-     defaults: ["mtp_packet_defaults"],
+    name: "mtp_data_packet_fuzzer",
+    srcs: ["mtp_data_packet_fuzzer.cpp"],
+    defaults: ["mtp_packet_defaults"],
 }

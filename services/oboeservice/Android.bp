@@ -142,8 +142,6 @@ cc_library_static {
     ],
 
     cflags: [
-        "-Wall",
-        "-Werror",
         "-Wno-unused-parameter",
         "-Wthread-safety",
     ],

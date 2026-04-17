@@ -101,12 +101,6 @@ cc_defaults {
         "libstagefright_timedtext",
     ],
 
-    cflags: [
-        "-Wall",
-        "-Werror",
-        "-Wno-error=deprecated-declarations",
-    ],
-
     sanitize: {
         cfi: true,
     },

@@ -67,8 +67,6 @@ cc_library {
 
     cflags: [
         "-DBACKEND_NDK",
-        "-Wall",
-        "-Werror",
     ],
 }
 

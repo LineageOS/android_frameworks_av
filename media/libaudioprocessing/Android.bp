@@ -22,11 +22,7 @@ cc_defaults {
     ],
 
     cflags: [
-        "-Wall",
-
         // uncomment to disable NEON on architectures that actually do support NEON, for benchmarking
-
-        "-Werror",
         // "-DUSE_NEON=false",
     ],
 

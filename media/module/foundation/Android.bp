@@ -57,8 +57,6 @@ cc_defaults {
 
     cflags: [
         "-Wno-multichar",
-        "-Werror",
-        "-Wall",
     ],
 
     shared_libs: [
@@ -148,11 +146,8 @@ cc_library_static {
     min_sdk_version: "29",
     apex_available: ["com.android.media"],
 
-
     cflags: [
         "-Wno-multichar",
-        "-Werror",
-        "-Wall",
         "-DNO_IMEMORY",
     ],
 }
@@ -188,11 +183,6 @@ cc_library_static {
 
     local_include_dirs: [
         "include/media/stagefright/foundation",
-    ],
-
-    cflags: [
-        "-Werror",
-        "-Wall",
     ],
 
     srcs: [

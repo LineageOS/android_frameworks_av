@@ -67,8 +67,6 @@ cc_fuzz {
         "libaudiohal_headers",
     ],
     cflags: [
-        "-Wall",
-        "-Werror",
         "-Wno-unused-parameter",
     ],
     fuzz_config: {

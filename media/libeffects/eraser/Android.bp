@@ -62,9 +62,6 @@ cc_library_shared {
     ],
     local_include_dirs: ["."],
     cflags: [
-        "-Wall",
-        "-Werror",
-        "-Wextra",
         "-Wthread-safety",
     ],
     header_libs: [

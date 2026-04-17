@@ -18,11 +18,6 @@ cc_binary {
 
     compile_multilib: "32",
 
-    cflags: [
-        "-Werror",
-        "-Wall",
-    ],
-
     sanitize: {
         misc_undefined: [
             "unsigned-integer-overflow",

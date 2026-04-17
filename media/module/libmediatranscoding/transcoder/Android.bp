@@ -44,7 +44,7 @@ cc_defaults {
     ],
 
     //header_libs: [ "libarect_headers", "libarect_headers_for_ndk" ],
-    static_libs: [ "libarect" ],
+    static_libs: ["libarect"],
     shared_libs: [
         "libbase",
         "libcutils",
@@ -59,10 +59,7 @@ cc_defaults {
     ],
 
     cflags: [
-        "-Wall",
-        "-Werror",
         "-Wformat",
-        "-Wno-error=deprecated-declarations",
         "-Wthread-safety",
         "-Wunused",
         "-Wunreachable-code",

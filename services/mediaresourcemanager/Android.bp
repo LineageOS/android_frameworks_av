@@ -117,11 +117,6 @@ cc_library {
         "libstatspull_headers",
     ],
 
-    cflags: [
-        "-Wall",
-        "-Werror",
-    ],
-
     export_include_dirs: ["."],
 
     export_shared_lib_headers: [

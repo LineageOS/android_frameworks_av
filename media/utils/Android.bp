@@ -23,11 +23,6 @@ package {
 
 cc_defaults {
     name: "libmediautils_defaults",
-    cflags: [
-        "-Wall",
-        "-Werror",
-        "-Wextra",
-    ],
     sanitize: {
         cfi: true,
         integer_overflow: true,
@@ -72,7 +67,6 @@ cc_library_headers {
     export_include_dirs: ["include"],
 }
 
-
 cc_library {
     name: "libmediautils",
     host_supported: true,
@@ -108,9 +102,6 @@ cc_library {
     logtags: ["EventLogTags.logtags"],
 
     cflags: [
-        "-Wall",
-        "-Wextra",
-        "-Werror",
         "-Wthread-safety",
     ],
 
@@ -189,5 +180,8 @@ cc_library {
 
 cc_library_headers {
     name: "mediautils_headers",
-    export_include_dirs: ["include", "."],
+    export_include_dirs: [
+        "include",
+        ".",
+    ],
 }

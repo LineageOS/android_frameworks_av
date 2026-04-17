@@ -36,10 +36,6 @@ cc_test {
     shared_libs: [
         "liblog",
     ],
-    cflags: [
-        "-Wall",
-        "-Werror",
-    ],
     data: [
         ":media_codecs",
     ],

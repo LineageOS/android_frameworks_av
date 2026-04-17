@@ -44,7 +44,7 @@ cc_library {
     ],
 
     static_libs: [
-        "libc_malloc_debug_backtrace",  // for memory heap analysis
+        "libc_malloc_debug_backtrace", // for memory heap analysis
         "libmedia_midiiowrapper",
     ],
 
@@ -54,12 +54,6 @@ cc_library {
 
     export_include_dirs: [
         "include",
-    ],
-
-    cflags: [
-        "-Werror",
-        "-Wno-error=deprecated-declarations",
-        "-Wall",
     ],
 
     sanitize: {

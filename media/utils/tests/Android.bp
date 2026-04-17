@@ -12,12 +12,6 @@ package {
 cc_defaults {
     name: "libmediautils_tests_config",
 
-    cflags: [
-        "-Wall",
-        "-Werror",
-        "-Wextra",
-    ],
-
     sanitize: {
         undefined: true,
         misc_undefined: [

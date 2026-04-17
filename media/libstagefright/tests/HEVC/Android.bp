@@ -44,11 +44,6 @@ cc_test {
         "libstagefright_foundation",
     ],
 
-    cflags: [
-        "-Werror",
-        "-Wall",
-    ],
-
     sanitize: {
         cfi: true,
         misc_undefined: [

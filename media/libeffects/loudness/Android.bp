@@ -30,9 +30,6 @@ cc_library {
     cflags: [
         "-O2",
         "-fvisibility=hidden",
-
-        "-Wall",
-        "-Werror",
     ],
 
     shared_libs: [

@@ -239,9 +239,6 @@ cc_library {
     export_include_dirs: ["."],
 
     cflags: [
-        "-Wall",
-        "-Wextra",
-        "-Werror",
         "-Wno-ignored-qualifiers",
     ],
 }
@@ -302,9 +299,6 @@ cc_library_static {
     export_include_dirs: ["."],
 
     cflags: [
-        "-Wall",
-        "-Wextra",
-        "-Werror",
         "-Wno-ignored-qualifiers",
     ],
 }
@@ -314,10 +308,6 @@ cc_library_static {
     generated_sources: ["statslog_framework.cpp"],
     generated_headers: ["statslog_framework.h"],
     min_sdk_version: "29",
-    cflags: [
-        "-Wall",
-        "-Werror",
-    ],
     export_generated_headers: ["statslog_framework.h"],
     shared_libs: [
         "libstatssocket",

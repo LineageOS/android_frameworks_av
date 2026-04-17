@@ -23,11 +23,6 @@ cc_library_static {
         "include",
     ],
 
-    cflags: [
-        "-Wall",
-        "-Werror",
-    ],
-
     host_supported: true,
 
     target: {

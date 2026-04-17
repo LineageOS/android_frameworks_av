@@ -147,12 +147,6 @@ cc_library {
         "libnativewindow",
         "libcameracompatbilityinfo",
     ],
-
-    cflags: [
-        "-Wall",
-        "-Werror",
-        "-Wextra",
-    ],
 }
 
 cc_library_host_static {

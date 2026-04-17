@@ -15,7 +15,7 @@ cc_library_headers {
     name: "libmediadrm_headers",
 
     export_include_dirs: [
-        "interface"
+        "interface",
     ],
 
 }
@@ -41,11 +41,11 @@ cc_library {
 
     local_include_dirs: [
         "include",
-        "interface"
+        "interface",
     ],
 
     export_include_dirs: [
-        "include"
+        "include",
     ],
 
     header_libs: [
@@ -85,11 +85,6 @@ cc_library {
         "android.hardware.drm@1.2",
         "android.hardware.drm@1.4",
     ],
-
-    cflags: [
-        "-Werror",
-        "-Wall",
-    ],
 }
 
 // This is the version of the drm metrics configured for protobuf lite.
@@ -102,7 +97,7 @@ cc_library_shared {
     ],
 
     local_include_dirs: [
-        "include"
+        "include",
     ],
 
     proto: {
@@ -138,7 +133,7 @@ cc_library_shared {
     ],
 
     local_include_dirs: [
-        "include"
+        "include",
     ],
 
     proto: {

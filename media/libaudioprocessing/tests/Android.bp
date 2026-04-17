@@ -27,11 +27,6 @@ cc_defaults {
         "libutils",
         "libvibrator",
     ],
-
-    cflags: [
-        "-Wall",
-        "-Werror",
-    ],
 }
 
 //

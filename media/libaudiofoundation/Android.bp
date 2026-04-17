@@ -85,9 +85,4 @@ cc_library {
     export_header_lib_headers: [
         "libaudiofoundation_headers",
     ],
-
-    cflags: [
-        "-Wall",
-        "-Werror",
-    ],
 }

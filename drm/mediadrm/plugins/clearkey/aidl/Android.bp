@@ -64,8 +64,6 @@ cc_defaults {
     relative_install_path: "hw",
 
     cflags: [
-        "-Wall",
-        "-Werror",
         "-Wthread-safety",
     ],
 
@@ -151,8 +149,6 @@ cc_defaults {
     relative_install_path: "hw",
 
     cflags: [
-        "-Wall",
-        "-Werror",
         "-Wthread-safety",
     ],
 

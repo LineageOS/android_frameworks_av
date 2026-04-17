@@ -27,10 +27,5 @@ cc_test {
 
     data: [":audiopolicy_engineconfig_files"],
 
-    cflags: [
-        "-Wall",
-        "-Werror",
-    ],
-
     test_suites: ["device-tests"],
 }

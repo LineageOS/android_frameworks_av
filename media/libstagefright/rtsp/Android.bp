@@ -58,11 +58,6 @@ cc_defaults {
         },
     },
 
-    cflags: [
-        "-Werror",
-        "-Wall",
-    ],
-
     sanitize: {
         misc_undefined: [
             "signed-integer-overflow",
@@ -130,8 +125,6 @@ cc_test {
 
     cflags: [
         "-Wno-multichar",
-        "-Werror",
-        "-Wall",
     ],
 
     sanitize: {

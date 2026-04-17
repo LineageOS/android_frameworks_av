@@ -111,8 +111,6 @@ cc_library_shared {
 
     cflags: [
         "-DEXPORT=__attribute__((visibility(\"default\")))",
-        "-Werror",
-        "-Wall",
     ],
 
     static_libs: [
@@ -184,12 +182,6 @@ cc_library {
         "include",
     ],
 
-    cflags: [
-        "-Werror",
-        "-Wno-error=deprecated-declarations",
-        "-Wall",
-    ],
-
     header_libs: [
         "libstagefright_headers",
         "libmedia_headers",
@@ -249,8 +241,6 @@ cc_library_static {
 
     cflags: [
         "-DEXPORT=__attribute__((visibility(\"default\")))",
-        "-Werror",
-        "-Wall",
     ],
 
     export_include_dirs: ["include"],

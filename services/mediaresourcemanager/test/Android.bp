@@ -37,10 +37,6 @@ cc_test {
         "frameworks/av/include",
         "frameworks/av/services/mediaresourcemanager",
     ],
-    cflags: [
-        "-Wall",
-        "-Werror",
-    ],
 }
 
 cc_test {
@@ -56,10 +52,6 @@ cc_test {
     include_dirs: [
         "frameworks/av/include",
         "frameworks/av/services/mediaresourcemanager",
-    ],
-    cflags: [
-        "-Wall",
-        "-Werror",
     ],
 }
 
@@ -95,9 +87,5 @@ cc_test {
     include_dirs: [
         "frameworks/av/include",
         "frameworks/av/services/mediaresourcemanager",
-    ],
-    cflags: [
-        "-Wall",
-        "-Werror",
     ],
 }

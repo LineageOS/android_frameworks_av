@@ -87,11 +87,6 @@ cc_defaults {
     export_shared_lib_headers: [
         "libbase",
     ],
-    cflags: [
-        "-Wall",
-        "-Werror",
-        "-Wno-error=deprecated-declarations",
-    ],
     sanitize: {
         misc_undefined: [
             "signed-integer-overflow",

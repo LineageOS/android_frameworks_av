@@ -27,11 +27,6 @@ cc_defaults {
         "ESQueue.cpp",
     ],
 
-    cflags: [
-        "-Werror",
-        "-Wall",
-    ],
-
     sanitize: {
         misc_undefined: [
             "unsigned-integer-overflow",

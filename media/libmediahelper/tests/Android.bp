@@ -22,10 +22,5 @@ cc_test {
 
     srcs: ["typeconverter_tests.cpp"],
 
-    cflags: [
-        "-Werror",
-        "-Wall",
-    ],
-
     test_suites: ["device-tests"],
 }

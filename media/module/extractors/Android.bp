@@ -42,8 +42,6 @@ cc_defaults {
     relative_install_path: "extractors",
 
     cflags: [
-        "-Werror",
-        "-Wall",
         "-fvisibility=hidden",
     ],
 

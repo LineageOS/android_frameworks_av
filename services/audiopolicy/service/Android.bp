@@ -101,8 +101,6 @@ cc_library {
     export_include_dirs: ["."],
 
     cflags: [
-        "-Wall",
-        "-Werror",
         "-Wthread-safety",
         "-fvisibility=hidden",
     ],

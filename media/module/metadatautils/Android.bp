@@ -17,10 +17,6 @@ cc_library_static {
 
     srcs: ["MetaDataUtils.cpp"],
 
-    cflags: [
-        "-Werror",
-        "-Wall",
-    ],
     sanitize: {
         misc_undefined: [
             "signed-integer-overflow",

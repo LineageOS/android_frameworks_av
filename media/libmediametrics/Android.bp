@@ -46,9 +46,6 @@ cc_library {
     export_include_dirs: ["include"],
 
     cflags: [
-        "-Wall",
-        "-Werror",
-        "-Wextra",
         "-Wthread-safety",
         "-Wunreachable-code",
     ],
@@ -108,9 +105,6 @@ cc_library {
     export_include_dirs: ["include"],
 
     cflags: [
-        "-Wall",
-        "-Werror",
-        "-Wextra",
         "-Wthread-safety",
         "-Wunreachable-code",
         "-DMETRICS_IN_MODULE",

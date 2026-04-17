@@ -49,8 +49,7 @@ aidl_interface {
     unstable: true,
     local_include_dir: "aidl",
     srcs: [":libmediatranscoding_aidl"],
-    backend:
-    {
+    backend: {
         java: {
             enabled: true,
             apex_available: [
@@ -112,10 +111,7 @@ cc_library {
     ],
 
     cflags: [
-        "-Wall",
-        "-Werror",
         "-Wformat",
-        "-Wno-error=deprecated-declarations",
         "-Wthread-safety",
         "-Wunused",
         "-Wunreachable-code",
@@ -135,10 +131,6 @@ cc_library_static {
     generated_sources: ["statslog_media.cpp"],
     generated_headers: ["statslog_media.h"],
     min_sdk_version: "29",
-    cflags: [
-        "-Wall",
-        "-Werror",
-    ],
     export_generated_headers: ["statslog_media.h"],
     apex_available: [
         "com.android.media",

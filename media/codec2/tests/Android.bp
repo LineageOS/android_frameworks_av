@@ -28,10 +28,6 @@ cc_test {
     ],
 
     cpp_std: "gnu++17",
-    cflags: [
-        "-Werror",
-        "-Wall",
-    ],
 }
 
 cc_test {
@@ -60,11 +56,6 @@ cc_test {
         "libui",
         "libutils",
     ],
-
-    cflags: [
-        "-Werror",
-        "-Wall",
-    ],
 }
 
 cc_test {
@@ -84,10 +75,5 @@ cc_test {
         "libcodec2",
         "libcodec2_vndk",
         "libutils",
-    ],
-
-    cflags: [
-        "-Werror",
-        "-Wall",
     ],
 }
