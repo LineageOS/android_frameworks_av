@@ -25,7 +25,6 @@
 #include <C2Debug.h>
 #include <C2PlatformSupport.h>
 
-#include <android_media_codec.h>
 #include <media/stagefright/foundation/ColorUtils.h>
 #include <ui/Fence.h>
 #include <ui/GraphicBuffer.h>
@@ -376,41 +375,18 @@ void C2NodeImpl::setFrameSize(uint32_t width, uint32_t height) {
 }
 
 void C2NodeImpl::onInputBufferDone(c2_cntr64_t index) {
-    if (android::media::codec::provider_->input_surface_throttle()) {
-        Mutexed<BuffersTracker>::Locked buffers(mBuffersTracker);
-        auto it = buffers->mIdsInUse.find(index.peeku());
-        if (it == buffers->mIdsInUse.end()) {
-            ALOGV("Untracked input index %llu (maybe already removed)", index.peekull());
-            return;
-        }
-        int32_t bufferId = it->second;
-        (void)buffers->mIdsInUse.erase(it);
-        buffers->mAvailableIds.push_back(bufferId);
-    } else {
-        if (!hasBufferSource()) {
-            return;
-        }
-        int32_t bufferId = 0;
-        {
-            Mutexed<BuffersTracker>::Locked buffers(mBuffersTracker);
-            auto it = buffers->mIdsInUse.find(index.peeku());
-            if (it == buffers->mIdsInUse.end()) {
-                ALOGV("Untracked input index %llu (maybe already removed)", index.peekull());
-                return;
-            }
-            bufferId = it->second;
-            (void)buffers->mIdsInUse.erase(it);
-        }
-        notifyInputBufferEmptied(bufferId);
+    Mutexed<BuffersTracker>::Locked buffers(mBuffersTracker);
+    auto it = buffers->mIdsInUse.find(index.peeku());
+    if (it == buffers->mIdsInUse.end()) {
+        ALOGV("Untracked input index %llu (maybe already removed)", index.peekull());
+        return;
     }
+    int32_t bufferId = it->second;
+    (void)buffers->mIdsInUse.erase(it);
+    buffers->mAvailableIds.push_back(bufferId);
 }
 
 void C2NodeImpl::onInputBufferEmptied() {
-    if (!android::media::codec::provider_->input_surface_throttle()) {
-        ALOGE("onInputBufferEmptied should not be called "
-              "when input_surface_throttle is false");
-        return;
-    }
     if (!hasBufferSource()) {
         return;
     }

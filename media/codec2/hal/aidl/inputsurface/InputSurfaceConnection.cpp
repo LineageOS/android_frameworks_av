@@ -17,7 +17,6 @@
 //#define LOG_NDEBUG 0
 #define LOG_TAG "Codec2-InputSurfaceConnection"
 
-#include <android_media_codec.h>
 #include <android-base/logging.h>
 #include <android-base/unique_fd.h>
 
@@ -102,44 +101,18 @@ void InputSurfaceConnection::setAdjustTimestampGapUs(int32_t gapUs) {
 
 
 void InputSurfaceConnection::onInputBufferDone(c2_cntr64_t index) {
-    if (::android::media::codec::provider_->input_surface_throttle()) {
-        std::unique_lock<std::mutex> l(mBuffersTracker.mMutex);
-        auto it = mBuffersTracker.mIdsInUse.find(index.peeku());
-        if (it == mBuffersTracker.mIdsInUse.end()) {
-            ALOGV("Untracked input index %llu (maybe already removed)", index.peekull());
-            return;
-        }
-        int32_t bufferId = it->second;
-        (void)mBuffersTracker.mIdsInUse.erase(it);
-        mBuffersTracker.mAvailableIds.push_back(bufferId);
-    } else {
-        {
-            auto source = mSource.promote();
-            if (!source) {
-                return;
-            }
-        }
-        int32_t bufferId = 0;
-        {
-            std::unique_lock<std::mutex> l(mBuffersTracker.mMutex);
-            auto it = mBuffersTracker.mIdsInUse.find(index.peeku());
-            if (it == mBuffersTracker.mIdsInUse.end()) {
-                ALOGV("Untracked input index %llu (maybe already removed)", index.peekull());
-                return;
-            }
-            bufferId = it->second;
-            (void)mBuffersTracker.mIdsInUse.erase(it);
-        }
-        notifyInputBufferEmptied(bufferId);
+    std::unique_lock<std::mutex> l(mBuffersTracker.mMutex);
+    auto it = mBuffersTracker.mIdsInUse.find(index.peeku());
+    if (it == mBuffersTracker.mIdsInUse.end()) {
+        ALOGV("Untracked input index %llu (maybe already removed)", index.peekull());
+        return;
     }
+    int32_t bufferId = it->second;
+    (void)mBuffersTracker.mIdsInUse.erase(it);
+    mBuffersTracker.mAvailableIds.push_back(bufferId);
 }
 
 void InputSurfaceConnection::onInputBufferEmptied() {
-    if (!::android::media::codec::provider_->input_surface_throttle()) {
-        ALOGE("onInputBufferEmptied should not be called "
-              "when input_surface_throttle is false");
-        return;
-    }
     {
         auto source = mSource.promote();
         if (!source) {
