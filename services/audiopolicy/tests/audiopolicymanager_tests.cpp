@@ -5783,57 +5783,9 @@ class AudioPolicyManagerPortRoutingTest : public AudioPolicyManagerTestWithConfi
 
 TEST_F_WITH_FLAGS(
         AudioPolicyManagerPortRoutingTest,
-        RoutableReducesToSupportedWhenFlagDisabled,
-        REQUIRES_FLAGS_DISABLED(
-                ACONFIG_FLAG(com::android::media::audio, check_route_in_get_audio_mix_port),
-                ACONFIG_FLAG(com::android::media::audioserver, enable_strict_port_routing_checks))
-) {
-    mManager->setPhoneState(AUDIO_MODE_IN_COMMUNICATION);
-
-
-    const audio_devices_t kBtOutScoType = AUDIO_DEVICE_OUT_BLUETOOTH_SCO;
-    const char btAddress[] = "11:22:33:44:55:66";
-
-    sp<DeviceDescriptor> devDesc =
-          new DeviceDescriptor(AudioDeviceTypeAddr(kBtOutScoType, btAddress));
-
-    EXPECT_EQ(NO_ERROR, mManager->setDeviceConnectionState(
-            kBtOutScoType, AUDIO_POLICY_DEVICE_STATE_AVAILABLE,
-            btAddress, "", AUDIO_FORMAT_DEFAULT));
-
-    bool atLeastOneProfileContainsDevice = false;
-
-    for (const auto& hwModule : mManager->getHwModules()) {
-        for (size_t i = 0; i < hwModule->getOutputProfiles().size(); ++i) {
-            sp<IOProfile> outProfile = hwModule->getOutputProfiles()[i];
-
-            const auto& supportedDevices = outProfile->getSupportedDevices();
-            const auto& routableDevices = outProfile->getRoutableDevices();
-            EXPECT_EQ(supportedDevices, routableDevices);
-
-            if (supportedDevices.contains(devDesc)) {
-                atLeastOneProfileContainsDevice = true;
-                EXPECT_TRUE(outProfile->supportsDevice(devDesc));
-                EXPECT_TRUE(outProfile->routesToDevice(devDesc));
-            }
-        }
-    }
-
-    EXPECT_TRUE(atLeastOneProfileContainsDevice);
-
-    EXPECT_EQ(NO_ERROR, mManager->setDeviceConnectionState(
-            AUDIO_DEVICE_OUT_BLUETOOTH_SCO, AUDIO_POLICY_DEVICE_STATE_UNAVAILABLE,
-            btAddress, "", AUDIO_FORMAT_DEFAULT));
-
-    mManager->setPhoneState(AUDIO_MODE_NORMAL);
-}
-
-TEST_F_WITH_FLAGS(
-        AudioPolicyManagerPortRoutingTest,
         PortRoutingOverUsbIsRespected,
         REQUIRES_FLAGS_ENABLED(
-                ACONFIG_FLAG(com::android::media::audio, check_route_in_get_audio_mix_port),
-                ACONFIG_FLAG(com::android::media::audioserver, enable_strict_port_routing_checks))
+                ACONFIG_FLAG(com::android::media::audio, check_route_in_get_audio_mix_port))
 ) {
     // These values must match the number of input and output mix ports defined
     // for the "usb" module in the test_audio_policy_configuration.xml file:

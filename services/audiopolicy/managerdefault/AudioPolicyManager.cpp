@@ -200,7 +200,6 @@ void AudioPolicyManager::addRoutableDeviceToProfiles(const sp<DeviceDescriptor> 
             // routable should be equivalent to supported.
             bool isRoutable =
                 !profile->hasDynamicAudioProfile() ||
-                !com::android::media::audioserver::enable_strict_port_routing_checks() ||
                 !com::android::media::audio::check_route_in_get_audio_mix_port() ||
                 mpClientInterface->getAudioMixPort(&devicePort, &mixPort,
                                                    profile->getHalId()) == OK;
@@ -5446,8 +5445,7 @@ status_t AudioPolicyManager::setPreferredMixerAttributes(
     DeviceVector devices(deviceDescriptor);
     for (const auto& hwModule : mHwModules) {
         for (const auto& curProfile : hwModule->getOutputProfiles()) {
-            if ((!com::android::media::audioserver::enable_strict_port_routing_checks()
-                      || curProfile->routesToDevice(deviceDescriptor))
+            if (curProfile->routesToDevice(deviceDescriptor)
                     && curProfile->hasDynamicAudioProfile()
                     && curProfile->getCompatibilityScore(
                             devices,
@@ -8457,7 +8455,7 @@ sp<DeviceDescriptor> AudioPolicyManager::getNewInputDevice(
                 attributes, ignorePreferredDevice, uid, session);
     }
 
-    if (device && com::android::media::audioserver::enable_strict_port_routing_checks()
+    if (device
             && com::android::media::audio::check_route_in_get_audio_mix_port()
             && !inputDesc->mProfile->routesToDevice(device)) {
         ALOGW("%s: profile %s is not routable to device %s", __func__,
@@ -8952,8 +8950,7 @@ sp<IOProfile> AudioPolicyManager::getInputProfile(const sp<DeviceDescriptor> &de
         auto bestCompatibleScore = IOProfile::NO_MATCH;
         for (const auto& hwModule : mHwModules) {
             for (const auto& profile : hwModule->getInputProfiles()) {
-                if (com::android::media::audioserver::enable_strict_port_routing_checks()
-                        && com::android::media::audio::check_route_in_get_audio_mix_port()
+                if (com::android::media::audio::check_route_in_get_audio_mix_port()
                         && !profile->routesToDevice(device)) {
                     continue;
                 }
