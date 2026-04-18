@@ -795,11 +795,7 @@ ndk::ScopedAStatus VirtualCameraDevice::getResourceCost(
     return cameraStatus(Status::ILLEGAL_ARGUMENT);
   }
   // a virtual camera uses global device resources, has no specific camera hardware limitations
-  if (flags::virtual_camera_lower_resource_cost()) {
-    _aidl_return->resourceCost = 10;
-  } else {
-    _aidl_return->resourceCost = 100;
-  }
+  _aidl_return->resourceCost = 10;
   return ndk::ScopedAStatus::ok();
 }
 
