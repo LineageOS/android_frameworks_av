@@ -551,10 +551,7 @@ ndk::ScopedAStatus VirtualCameraSession::configureStreams(
     }
 
     inputSurface = mRenderThread->getInputSurface();
-    inputStreamId = mCurrentInputStreamId =
-        flags::virtual_camera_stable_stream_id() || true  // b/475805468
-            ? inputConfig->index
-            : virtualCamera->allocateInputStreamId();
+    inputStreamId = mCurrentInputStreamId = inputConfig->index;
   }  // end single stream config
 
   // The onConfigureSession is oneway async, just informs the VD owner of
