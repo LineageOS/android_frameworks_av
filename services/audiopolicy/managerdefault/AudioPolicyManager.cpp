@@ -905,8 +905,7 @@ void AudioPolicyManager::connectTelephonyRxAudioSource(uint32_t delayMs)
             ALOGV("%s same sink device %s", __func__, rxDevice->toString().c_str());
             return;
         }
-        if (com::android::media::audioserver::optimize_call_routing()
-                && mCallRxSourceClient->isConnected()) {
+        if (mCallRxSourceClient->isConnected()) {
             rerouteTelephonyAudioSource(mCallRxSourceClient, mCallRxSourceClient->srcDevice(),
                                         rxDevice, delayMs);
             ALOGV("%s rerouted portd ID %d between source %s and sink %s", __func__,
@@ -960,8 +959,7 @@ void AudioPolicyManager::connectTelephonyTxAudioSource(
             ALOGV("%s same source device %s", __func__, srcDevice->toString().c_str());
             return;
         }
-        if (com::android::media::audioserver::optimize_call_routing()
-                && mCallTxSourceClient->isConnected()) {
+        if (mCallTxSourceClient->isConnected()) {
             rerouteTelephonyAudioSource(mCallTxSourceClient, srcDevice, sinkDevice, delayMs);
             ALOGV("%s rerouted portd ID %d between source %s and sink %s", __func__,
                   mCallTxSourceClient->portId(),
