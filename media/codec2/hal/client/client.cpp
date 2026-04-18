@@ -2821,8 +2821,7 @@ std::vector<std::string> Codec2Client::CacheServiceNames() {
         });
 
     if (__builtin_available(android 36, *)) {
-        if (android::media::codec::provider_->in_process_sw_audio_codec_support()
-                && nullptr != ApexCodec_GetComponentStore()) {
+        if (nullptr != ApexCodec_GetComponentStore()) {
             names.push_back("__ApexCodecs__");
         }
     }

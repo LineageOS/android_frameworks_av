@@ -143,13 +143,6 @@ flag {
 }
 
 flag {
-  name: "in_process_sw_audio_codec_support"
-  namespace: "codec_fwk"
-  description: "Feature flag for in-process software audio codec support"
-  bug: "325520135"
-}
-
-flag {
   name: "in_process_sw_codec_lfi"
   namespace: "codec_fwk"
   description: "Feature flag for supporting in-process software codec using LFI"
