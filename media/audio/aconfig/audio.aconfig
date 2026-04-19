@@ -94,16 +94,6 @@ flag {
 }
 
 flag {
-    name: "hardening_bfgs"
-    namespace: "media_audio"
-    description: "Flag for bfgs capability constraint"
-    bug: "475914478"
-    metadata {
-        purpose: PURPOSE_BUGFIX
-    }
-}
-
-flag {
     name: "hardening_partial"
     is_exported: true
     namespace: "media_audio"
