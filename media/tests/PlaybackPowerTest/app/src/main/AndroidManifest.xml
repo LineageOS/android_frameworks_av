@@ -43,13 +43,14 @@
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
             <intent-filter>
-               <action android:name="com.android.test.playbackpower.VIEW"/>
+                <action android:name="com.android.test.playbackpower.VIEW"/>
                 <category android:name="android.intent.category.DEFAULT"/>
+                <data android:scheme="android.resource"/>
+                <data android:scheme="asset"/>
+                <data android:scheme="content"/>
+                <data android:scheme="file"/>
                 <data android:scheme="http"/>
                 <data android:scheme="https"/>
-                <data android:scheme="content"/>
-                <data android:scheme="asset"/>
-                <data android:scheme="file"/>
                 <data android:scheme="ssai"/>
             </intent-filter>
         </activity>
