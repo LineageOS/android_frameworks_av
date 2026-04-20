@@ -231,6 +231,13 @@ flag {
 }
 
 flag {
+  name: "rendering_depth_removal"
+  namespace: "codec_fwk"
+  description: "Feature flag for removing rendering depth"
+  bug: "275527219"
+}
+
+flag {
   name: "retry_decrypt_for_hdcp_failure"
   namespace: "codec_fwk"
   description: "Feature flag retrying decryption upon HDCP failure"
