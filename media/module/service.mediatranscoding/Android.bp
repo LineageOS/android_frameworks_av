@@ -53,11 +53,6 @@ cc_library {
     static_libs: [
         "mediatranscoding_aidl_interface-ndk",
     ],
-
-    cflags: [
-        "-Werror",
-        "-Wall",
-    ],
 }
 
 cc_binary {
@@ -85,10 +80,5 @@ cc_binary {
 
     static_libs: [
         "mediatranscoding_aidl_interface-ndk",
-    ],
-
-    cflags: [
-        "-Werror",
-        "-Wall",
     ],
 }

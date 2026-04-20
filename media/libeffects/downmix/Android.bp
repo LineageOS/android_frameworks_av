@@ -38,8 +38,6 @@ cc_library {
     relative_install_path: "soundfx",
 
     cflags: [
-        "-Wall",
-        "-Werror",
         "-fvisibility=hidden",
     ],
 

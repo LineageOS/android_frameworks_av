@@ -60,11 +60,6 @@ cc_defaults {
         "libmediandk",
         "liblog",
     ],
-
-    cflags: [
-        "-Wall",
-        "-Werror",
-    ],
 }
 
 cc_library_static {
@@ -97,11 +92,6 @@ cc_defaults {
         "libcodec2_client",
         "libmediandk",
         "liblog",
-    ],
-
-    cflags: [
-        "-Wall",
-        "-Werror",
     ],
 }
 

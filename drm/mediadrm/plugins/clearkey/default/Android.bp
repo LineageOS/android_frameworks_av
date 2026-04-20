@@ -42,8 +42,6 @@ cc_library_shared {
 
     relative_install_path: "mediadrm",
 
-    cflags: ["-Wall", "-Werror"],
-
     shared_libs: [
         "libcrypto",
         "liblog",
@@ -53,7 +51,7 @@ cc_library_shared {
 
     static_libs: [
         "libclearkeycommon",
-        "libjsmn"
+        "libjsmn",
     ],
 
     local_include_dirs: ["include"],

@@ -121,8 +121,6 @@ cc_library_static {
         "libhardware_headers",
     ],
     cppflags: [
-        "-Wall",
-        "-Werror",
         "-fvisibility=hidden",
     ],
 
@@ -182,8 +180,6 @@ cc_library_static {
         "libaudioutils",
     ],
     cppflags: [
-        "-Wall",
-        "-Werror",
         "-fvisibility=hidden",
     ],
 }

@@ -63,17 +63,12 @@ cc_library_static {
         "libstagefright_rtsp_headers",
     ],
 
-    cflags: [
-        "-Werror",
-        "-Wall",
-    ],
-
     product_variables: {
         debuggable: {
             cflags: [
                 "-DENABLE_STAGEFRIGHT_EXPERIMENTS",
             ],
-        }
+        },
     },
 
     defaults: ["android.hardware.drm-media_drm-ndk-shared"],

@@ -36,11 +36,6 @@ cc_test {
         "audiofoundation_parcelable_test.cpp",
     ],
 
-    cflags: [
-        "-Wall",
-        "-Werror",
-    ],
-
     test_suites: ["device-tests"],
 }
 
@@ -61,11 +56,6 @@ cc_test {
 
     srcs: [
         "audiofoundation_containers_test.cpp",
-    ],
-
-    cflags: [
-        "-Wall",
-        "-Werror",
     ],
 
     test_suites: ["device-tests"],

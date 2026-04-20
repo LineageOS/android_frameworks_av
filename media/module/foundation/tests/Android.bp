@@ -13,11 +13,6 @@ cc_test {
     name: "sf_foundation_test",
     test_suites: ["device-tests"],
 
-    cflags: [
-        "-Werror",
-        "-Wall",
-    ],
-
     shared_libs: [
         "liblog",
         "libutils",
@@ -60,10 +55,5 @@ cc_test {
 
     header_libs: [
         "libmedia_headers",
-    ],
-
-    cflags: [
-        "-Werror",
-        "-Wall",
     ],
 }

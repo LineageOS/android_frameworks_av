@@ -34,9 +34,6 @@ cc_library {
 
     cppflags: [
         "-fvisibility=hidden",
-
-        "-Wall",
-        "-Werror",
     ],
 
     relative_install_path: "soundfx",
@@ -73,9 +70,6 @@ cc_library {
 
     cppflags: [
         "-fvisibility=hidden",
-
-        "-Wall",
-        "-Werror",
     ],
 
     relative_install_path: "soundfx",

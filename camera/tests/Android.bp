@@ -47,9 +47,4 @@ cc_test {
         "system/media/camera/tests",
         "frameworks/av/services/camera/libcameraservice",
     ],
-    cflags: [
-        "-Wall",
-        "-Wextra",
-        "-Werror",
-    ],
 }

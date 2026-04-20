@@ -66,11 +66,6 @@ cc_library {
     srcs: [
         "src/CapEngineConfig.cpp",
     ],
-    cflags: [
-        "-Wall",
-        "-Werror",
-        "-Wextra",
-    ],
     shared_libs: [
         "libaudio_aidl_conversion_common_cpp",
         "libaudiopolicycomponents",

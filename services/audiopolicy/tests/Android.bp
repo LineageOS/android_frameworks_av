@@ -62,11 +62,6 @@ cc_test {
 
     data: [":audiopolicytest_configuration_files"],
 
-    cflags: [
-        "-Wall",
-        "-Werror",
-    ],
-
     test_suites: [
         "automotive-tests",
         "device-tests",
@@ -114,11 +109,6 @@ cc_test {
 
     srcs: ["audio_health_tests.cpp"],
 
-    cflags: [
-        "-Wall",
-        "-Werror",
-    ],
-
     test_suites: ["general-tests"],
 
 }
@@ -151,11 +141,6 @@ cc_test {
     ],
 
     srcs: ["spatializer_tests.cpp"],
-
-    cflags: [
-        "-Wall",
-        "-Werror",
-    ],
 
     test_suites: ["device-tests"],
 }

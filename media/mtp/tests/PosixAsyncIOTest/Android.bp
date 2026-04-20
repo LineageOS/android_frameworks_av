@@ -32,9 +32,4 @@ cc_test {
         "libmtp",
         "liblog",
     ],
-    cflags: [
-        "-Wall",
-        "-Wextra",
-        "-Werror",
-    ],
 }

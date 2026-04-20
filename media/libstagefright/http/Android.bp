@@ -27,8 +27,6 @@ cc_library_shared {
 
     cflags: [
         "-Wno-multichar",
-        "-Werror",
-        "-Wall",
     ],
 
     sanitize: {

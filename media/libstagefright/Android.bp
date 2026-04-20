@@ -46,11 +46,6 @@ cc_library_shared {
         "SkipCutBuffer.cpp",
     ],
 
-    cflags: [
-        "-Wall",
-        "-Werror",
-    ],
-
     header_libs: [
         "libmediadrm_headers",
         "media_ndk_headers",
@@ -117,9 +112,6 @@ cc_library_static {
     ],
 
     cflags: [
-        "-Wall",
-        "-Werror",
-        "-Wno-error=deprecated-declarations",
         "-Wno-multichar",
     ],
 
@@ -177,9 +169,6 @@ cc_library_shared {
     ],
 
     cflags: [
-        "-Wall",
-        "-Werror",
-        "-Wno-error=deprecated-declarations",
         "-Wno-multichar",
     ],
 
@@ -212,8 +201,6 @@ cc_library_shared {
     ],
 
     cflags: [
-        "-Wall",
-        "-Werror",
         "-Wno-multichar",
     ],
 
@@ -385,9 +372,6 @@ cc_library {
     ],
 
     cflags: [
-        "-Wall",
-        "-Werror",
-        "-Wno-error=deprecated-declarations",
         "-Wno-multichar",
     ],
 

@@ -47,9 +47,6 @@ cc_defaults {
     ],
 
     cflags: [
-        "-Wall",
-        "-Werror",
-        "-Wextra",
         "-Wthread-safety",
     ],
 }

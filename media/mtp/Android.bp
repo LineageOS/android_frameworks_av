@@ -59,9 +59,6 @@ cc_defaults {
     cflags: [
         "-DMTP_DEVICE",
         "-DMTP_HOST",
-        "-Wall",
-        "-Wextra",
-        "-Werror",
     ],
     shared_libs: [
         "libasyncio",

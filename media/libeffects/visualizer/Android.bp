@@ -25,8 +25,6 @@ cc_defaults {
     cflags: [
         "-DBUILD_FLOAT", // TODO: remove BUILD_FLOAT and SUPPORT_MC in lvm libs
         "-DSUPPORT_MC",
-        "-Wall",
-        "-Werror",
     ],
     shared_libs: [
         "liblog",
@@ -93,8 +91,6 @@ cc_test {
     cflags: [
         "-DBUILD_FLOAT", // TODO: remove BUILD_FLOAT and SUPPORT_MC in lvm libs
         "-DSUPPORT_MC",
-        "-Wall",
-        "-Werror",
     ],
     host_supported: false,
 }

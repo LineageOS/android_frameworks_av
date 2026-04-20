@@ -40,8 +40,6 @@ cc_defaults {
     ],
     cflags: [
         "-DANDROID_UTILS_REF_BASE_DISABLE_IMPLICIT_CONSTRUCTION",
-        "-Wall",
-        "-Werror",
         "-Wformat",
         "-Wthread-safety",
     ],

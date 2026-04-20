@@ -33,11 +33,6 @@ cc_defaults {
     ],
 
     export_include_dirs: ["include_mono"],
-
-    cflags: [
-        "-Wall",
-        "-Werror",
-    ],
 }
 
 // libnbaio_mono is the part of libnbaio that is available for vendors to use. Vendor modules can't

@@ -29,11 +29,6 @@ cc_defaults {
         "libutils",
     ],
 
-    cflags: [
-        "-Werror",
-        "-Wall",
-    ],
-
     sanitize: {
         misc_undefined: [
             "unsigned-integer-overflow",
@@ -44,7 +39,10 @@ cc_defaults {
 
     data: [":test_assets"],
     test_config_template: "AndroidTestTemplate.xml",
-    test_suites: ["device-tests", "TranscoderTests"],
+    test_suites: [
+        "device-tests",
+        "TranscoderTests",
+    ],
 }
 
 // MediaSampleReaderNDK unit test

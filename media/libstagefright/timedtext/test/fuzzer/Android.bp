@@ -18,10 +18,6 @@ cc_library_static {
     name: "timedtext_fuzz-protos",
 
     srcs: ["timedtext_fuzz.proto"],
-    cflags: [
-        "-Wall",
-        "-Werror",
-    ],
     shared_libs: ["libprotobuf-cpp-full"],
     proto: {
         type: "full",

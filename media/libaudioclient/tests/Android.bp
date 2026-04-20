@@ -11,10 +11,6 @@ package {
 cc_defaults {
     name: "libaudioclient_tests_defaults",
     test_suites: ["device-tests"],
-    cflags: [
-        "-Wall",
-        "-Werror",
-    ],
     shared_libs: [
         "android.media.audiopolicy-aconfig-cc",
         "libbinder",

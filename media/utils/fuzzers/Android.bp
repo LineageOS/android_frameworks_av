@@ -22,9 +22,6 @@ cc_defaults {
     ],
 
     cflags: [
-        "-Wall",
-        "-Wextra",
-        "-Werror",
         "-Wno-c++2a-extensions",
     ],
 }

@@ -33,11 +33,6 @@ cc_defaults {
     srcs: [
         "C2Fuzzer.cpp",
     ],
-
-    cflags: [
-        "-Wall",
-        "-Werror",
-    ],
 }
 
 cc_defaults {

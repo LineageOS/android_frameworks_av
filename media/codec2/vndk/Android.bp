@@ -130,11 +130,6 @@ cc_library {
         "libion_legacy",
     ],
 
-    cflags: [
-        "-Werror",
-        "-Wall",
-    ],
-
     // when we stopped referencing libion, the build broke. some device-specific makefiles
     // were referencing the library in a way that confused the build system.
     // Rather than go change all of those device configuration files, we'll continue to

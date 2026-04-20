@@ -75,11 +75,6 @@ cc_test {
         "server_configurable_flags",
     ],
 
-    cflags: [
-        "-Werror",
-        "-Wall",
-    ],
-
     sanitize: {
         cfi: true,
         misc_undefined: [

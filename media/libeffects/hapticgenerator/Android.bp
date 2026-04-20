@@ -65,8 +65,6 @@ cc_library_shared {
         // Turning on the optimization in order to reduce effect processing time.
         // The latency is around 1/5 less than without the optimization.
         "-O2",
-        "-Wall",
-        "-Werror",
         "-fvisibility=hidden",
     ],
 }

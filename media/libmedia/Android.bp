@@ -138,12 +138,6 @@ cc_library_shared {
         "include",
     ],
 
-    cflags: [
-        "-Wall",
-        "-Werror",
-        "-Wno-error=deprecated-declarations",
-    ],
-
     sanitize: {
         misc_undefined: [
             "signed-integer-overflow",
@@ -197,12 +191,6 @@ cc_library_shared {
         "include",
     ],
 
-    cflags: [
-        "-Wall",
-        "-Werror",
-        "-Wno-error=deprecated-declarations",
-    ],
-
     sanitize: {
         misc_undefined: [
             "signed-integer-overflow",
@@ -230,12 +218,6 @@ cc_library_static {
     header_libs: [
         "libmedia_datasource_headers",
         "media_ndk_headers",
-    ],
-
-    cflags: [
-        "-Wall",
-        "-Werror",
-        "-Wno-error=deprecated-declarations",
     ],
 
     sanitize: {
@@ -286,12 +268,6 @@ cc_library_shared {
         "include",
     ],
 
-    cflags: [
-        "-Wall",
-        "-Werror",
-        "-Wno-error=deprecated-declarations",
-    ],
-
     sanitize: {
         misc_undefined: [
             "signed-integer-overflow",
@@ -329,12 +305,6 @@ cc_library_shared {
 
     export_include_dirs: [
         "include",
-    ],
-
-    cflags: [
-        "-Wall",
-        "-Werror",
-        "-Wno-error=deprecated-declarations",
     ],
 
     sanitize: {
@@ -454,12 +424,6 @@ cc_library {
         "include",
     ],
 
-    cflags: [
-        "-Wall",
-        "-Werror",
-        "-Wno-error=deprecated-declarations",
-    ],
-
     version_script: "exports.lds",
 
     sanitize: {
@@ -489,8 +453,6 @@ cc_library_static {
 
     cflags: [
         "-DEXPORT=__attribute__((visibility(\"default\")))",
-        "-Wall",
-        "-Werror",
     ],
 
     export_include_dirs: ["include"],

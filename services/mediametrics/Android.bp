@@ -69,13 +69,10 @@ cc_defaults {
     // https://clang.llvm.org/docs/UsersManual.html#command-line-options
     // https://clang.llvm.org/docs/DiagnosticsReference.html
     cflags: [
-        "-Wall",
         "-Wdeprecated",
-        "-Werror",
         "-Werror=implicit-fallthrough",
         "-Werror=sometimes-uninitialized",
         "-Werror=conditional-uninitialized",
-        "-Wextra",
         "-Wredundant-decls",
         "-Wshadow",
         "-Wstrict-aliasing",

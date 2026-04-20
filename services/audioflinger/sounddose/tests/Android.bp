@@ -44,9 +44,6 @@ cc_test {
 
     cflags: [
         "-DBACKEND_NDK",
-        "-Wall",
-        "-Werror",
-        "-Wextra",
     ],
 
     test_suites: [

@@ -17,41 +17,37 @@ cc_test {
         "libmediametrics_headers",
     ],
     shared_libs: ["libmediadrm"],
-    cflags: [
-      "-Werror",
-      "-Wall",
-    ],
 }
 
 cc_test {
     name: "DrmMetrics_test",
     srcs: ["DrmMetrics_test.cpp"],
     header_libs: [
-        "libmedia_headers"
+        "libmedia_headers",
     ],
     shared_libs: [
-      "android.hardware.drm@1.0",
-      "android.hardware.drm@1.1",
-      "android.hardware.drm@1.2",
-      "libbinder",
-      "libhidlbase",
-      "liblog",
-      "libmediadrm",
-      "libmediadrmmetrics_consumer",
-      "libmediadrmmetrics_full",
-      "libmediametrics",
-      "libprotobuf-cpp-full",
-      "libutils",
+        "android.hardware.drm@1.0",
+        "android.hardware.drm@1.1",
+        "android.hardware.drm@1.2",
+        "libbinder",
+        "libhidlbase",
+        "liblog",
+        "libmediadrm",
+        "libmediadrmmetrics_consumer",
+        "libmediadrmmetrics_full",
+        "libmediametrics",
+        "libprotobuf-cpp-full",
+        "libutils",
     ],
     static_libs: ["libgmock"],
     include_dirs: [
-      "frameworks/av/drm/libmediadrm/include",
+        "frameworks/av/drm/libmediadrm/include",
     ],
     cflags: [
         // Suppress unused parameter and no error options. These cause problems
         // when using the map type in a proto definition.
         "-Wno-unused-parameter",
-    ]
+    ],
 }
 
 cc_test {
@@ -62,12 +58,8 @@ cc_test {
         "libmediametrics_headers",
     ],
     shared_libs: [
-      "liblog",
-      "libmediadrm",
-      "libutils",
-    ],
-    cflags: [
-      "-Werror",
-      "-Wall",
+        "liblog",
+        "libmediadrm",
+        "libutils",
     ],
 }

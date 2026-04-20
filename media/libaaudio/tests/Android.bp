@@ -13,11 +13,6 @@ cc_defaults {
     defaults: [
         "libaaudio_internal_defaults",
     ],
-    cflags: [
-        "-Wall",
-        "-Werror",
-    ],
-
     sanitize: {
         integer_overflow: true,
         misc_undefined: ["bounds"],

@@ -16,12 +16,6 @@ cc_library_shared {
         "FactoryHal.cpp",
     ],
 
-    cflags: [
-        "-Wall",
-        "-Werror",
-        "-Wextra",
-    ],
-
     required: [
         "libaudiohal@6.0",
         "libaudiohal@7.0",
@@ -54,11 +48,6 @@ cc_library_shared {
 
     srcs: [
         "HalDeathHandlerHidl.cpp",
-    ],
-
-    cflags: [
-        "-Wall",
-        "-Werror",
     ],
 
     shared_libs: [

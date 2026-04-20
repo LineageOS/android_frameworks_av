@@ -14,12 +14,6 @@ package {
 cc_defaults {
     name: "mediatranscodingservice_test_defaults",
 
-    cflags: [
-        "-Wall",
-        "-Werror",
-        "-Wextra",
-    ],
-
     shared_libs: [
         "libactivitymanager_aidl",
         "libbinder",

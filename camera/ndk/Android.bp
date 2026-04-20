@@ -101,9 +101,6 @@ cc_library_shared {
     ],
     cflags: [
         "-DEXPORT=__attribute__((visibility(\"default\")))",
-        "-Wall",
-        "-Werror",
-        "-Wextra",
         "-fvisibility=hidden",
     ],
     // TODO: jchowdhary@, use header_libs instead b/131165718
