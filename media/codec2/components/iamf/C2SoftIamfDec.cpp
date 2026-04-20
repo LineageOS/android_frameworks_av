@@ -67,17 +67,15 @@ class C2SoftIamfDec::IntfImpl : public SimpleInterface<void>::BaseParams {
         // The profiles requested are set in GetIamfDecoderSettings and used to initialize the
         // decoder.
         std::vector<unsigned int> profiles = {
+                C2Config::PROFILE_IAMF_SIMPLE_AAC,
+                C2Config::PROFILE_IAMF_SIMPLE_FLAC,
                 C2Config::PROFILE_IAMF_SIMPLE_OPUS,
                 C2Config::PROFILE_IAMF_SIMPLE_PCM,
+                C2Config::PROFILE_IAMF_BASE_AAC,
+                C2Config::PROFILE_IAMF_BASE_FLAC,
                 C2Config::PROFILE_IAMF_BASE_OPUS,
                 C2Config::PROFILE_IAMF_BASE_PCM,
         };
-        if (android::media::swcodec::flags::iamf_aac_flac()) {
-            profiles.push_back(C2Config::PROFILE_IAMF_SIMPLE_FLAC);
-            profiles.push_back(C2Config::PROFILE_IAMF_BASE_FLAC);
-            profiles.push_back(C2Config::PROFILE_IAMF_SIMPLE_AAC);
-            profiles.push_back(C2Config::PROFILE_IAMF_BASE_AAC);
-        }
         addParameter(
                 DefineParam(mProfileLevel, C2_PARAMKEY_PROFILE_LEVEL)
                         .withDefault(new C2StreamProfileLevelInfo::input(
