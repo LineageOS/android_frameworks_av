@@ -49,7 +49,7 @@ namespace audio_flags = android::media::audiopolicy;
 namespace android {
 using binder::Status;
 using aidl_utils::binderStatusFromStatusT;
-using android::media::audio::concurrent_audio_record_bypass_permission;
+using android::media::audio::concurrent_audio_record_bypass_permission_enforcement;
 using com::android::media::permission::NativePermissionController;
 using com::android::media::permission::PermissionEnum;
 using com::android::media::permission::PermissionEnum::ACCESS_ULTRASOUND;
@@ -868,16 +868,10 @@ Status AudioPolicyService::getInputForAttr(const media::audio::common::AudioAttr
         inputSource = AudioSource::MIC;
     }
 
-    //TODO(b/374751406): remove forcing canBypassConcurrentPolicy to canCaptureOutput
-    // once all system apps using CAPTURE_AUDIO_OUTPUT to capture during calls
-    // are updated to use the new BYPASS_CONCURRENT_RECORD_AUDIO_RESTRICTION permission.
-    bool canBypassConcurrentPolicy = CHECK_PERM(CAPTURE_AUDIO_OUTPUT, attributionSource.uid);
-    if (concurrent_audio_record_bypass_permission()) {
-        // TODO(b/374751406): allow either capture output or bypass permission until
-        // all system apps have migrated to new permission.
-        canBypassConcurrentPolicy |=
+    bool canBypassConcurrentPolicy = concurrent_audio_record_bypass_permission_enforcement() ?
+            false : CHECK_PERM(CAPTURE_AUDIO_OUTPUT, attributionSource.uid);
+    canBypassConcurrentPolicy |=
                 CHECK_PERM(BYPASS_CONCURRENT_RECORD_AUDIO_RESTRICTION, attributionSource.uid);
-    }
 
     sp<AudioPolicyEffects> audioPolicyEffects;
     base::expected<media::GetInputForAttrResponse, std::variant<binder::Status, AudioConfigBase>>
