@@ -31,13 +31,6 @@ flag {
 }
 
 flag {
-    name: "enable_strict_port_routing_checks"
-    namespace: "media_audio"
-    description: "Enables strict routing checks on associating ports"
-    bug: "367117623"
-}
-
-flag {
     name: "fix_input_sharing_logic"
     namespace: "media_audio"
     description:

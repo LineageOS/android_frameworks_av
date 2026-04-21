@@ -18,7 +18,6 @@
 //#define LOG_NDEBUG 0
 
 #include <com_android_media_audio.h>
-#include <com_android_media_audioserver.h>
 
 #include <system/audio.h>
 #include "IOProfile.h"
@@ -260,8 +259,7 @@ IOProfile::CompatibilityScore IOProfile::getFlagsCompatibleScore(
 
 bool IOProfile::routesToDevice(const sp<DeviceDescriptor> &device) const
 {
-    if (!com::android::media::audioserver::enable_strict_port_routing_checks() ||
-        !com::android::media::audio::check_route_in_get_audio_mix_port()) {
+    if (!com::android::media::audio::check_route_in_get_audio_mix_port()) {
         return supportsDevice(device);
     }
 
