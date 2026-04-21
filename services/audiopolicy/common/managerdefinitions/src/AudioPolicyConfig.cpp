@@ -90,8 +90,8 @@ status_t aidl2legacy_AudioHwModule_HwModule(const media::AudioHwModule& aidl,
         // replace the converted data with the actual data from the HAL.
         fwPort.hal = aidlPort;
         for (size_t i = 0; i < fwPort.hal.profiles.size(); ++i) {
-            fwPort.sys.profiles[i].isDynamicFormat = fwPort.hal.profiles[i].format.type ==
-                    media::audio::common::AudioFormatType::DEFAULT;
+            fwPort.sys.profiles[i].isDynamicFormat = fwPort.hal.profiles[i].format ==
+                    media::audio::common::AudioFormatDescription{};
             fwPort.sys.profiles[i].isDynamicChannels = fwPort.hal.profiles[i].channelMasks.empty();
             fwPort.sys.profiles[i].isDynamicRate = fwPort.hal.profiles[i].sampleRates.empty();
         }
