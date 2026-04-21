@@ -342,3 +342,13 @@ flag {
         purpose: PURPOSE_BUGFIX
     }
 }
+
+flag {
+    namespace: "camera_platform"
+    name: "camera1_disable"
+    description: "Disable camera1 API for apps targeting SDK 37 or higher"
+    bug: "505036448"
+    metadata {
+        purpose: PURPOSE_FEATURE
+    }
+}
