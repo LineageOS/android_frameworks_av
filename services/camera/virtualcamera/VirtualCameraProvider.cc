@@ -25,7 +25,6 @@
 #include "VirtualCameraDevice.h"
 #include "VirtualCameraProvider.h"
 #include "aidl/android/hardware/camera/common/Status.h"
-#include "android_companion_virtualdevice_flags.h"
 #include "log/log.h"
 #include "util/Util.h"
 
@@ -41,9 +40,6 @@ using ::aidl::android::hardware::camera::device::ICameraDevice;
 using ::aidl::android::hardware::camera::provider::CameraIdAndStreamCombination;
 using ::aidl::android::hardware::camera::provider::ConcurrentCameraIdCombination;
 using ::aidl::android::hardware::camera::provider::ICameraProviderCallback;
-
-namespace flags = ::android::companion::virtualdevice::flags;
-
 ndk::ScopedAStatus VirtualCameraProvider::setCallback(
     const std::shared_ptr<ICameraProviderCallback>& in_callback) {
   ALOGV("%s", __func__);
@@ -211,19 +207,15 @@ bool VirtualCameraProvider::removeCamera(const std::string& name) {
       ALOGE("Cannot remove camera %s: no such camera", name.c_str());
       return false;
     }
-    if (flags::virtual_camera_stream_close_device_close()) {
-      camerasToClose.push_back(it->second);
-    }
+    camerasToClose.push_back(it->second);
     mCameras.erase(it);
     callback = mCameraProviderCallback;
   }
 
-  if (flags::virtual_camera_stream_close_device_close()) {
-    for (const auto& camera : camerasToClose) {
-      camera->closeSession();
-    }
-    camerasToClose.clear();
+  for (const auto& camera : camerasToClose) {
+    camera->closeSession();
   }
+  camerasToClose.clear();
 
   if (callback != nullptr) {
     auto ret = callback->cameraDeviceStatusChange(
