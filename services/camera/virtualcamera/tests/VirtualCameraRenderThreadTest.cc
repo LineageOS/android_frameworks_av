@@ -261,6 +261,58 @@ TEST_F(VirtualCameraRenderThreadTest,
             totalSize);
 }
 
+// Verifies that enqueuing an error for an active request interrupts the wait
+// and completes the request with an error. It also verifies that errors for
+// older frames are correctly dropped.
+TEST_F(VirtualCameraRenderThreadTest,
+       EnqueueError_FailsActiveRequestAndDropsOlderErrors) {
+  const int oldFrameNumber = 41;
+  const int frameNumber = 42;
+  const int streamId = 1;
+  const int bufferId = 1234;
+
+  // Recreate render thread with a BLOB format (HEIC) to use PassthroughHandler.
+  // This avoids EGL context dependencies in the test environment, allowing
+  // the thread to start successfully.
+  mRenderThread = std::make_unique<VirtualCameraRenderThread>(
+      *mSessionContext, kInvalidStreamId, Format::HEIC, kInputResolution,
+      kInputResolution, mMockCameraDeviceCallback);
+
+  // We expect the request to fail with ERROR_REQUEST.
+  EXPECT_CALL(*mMockCameraDeviceCallback,
+              notify(ElementsAre(IsRequestErrorNotifyMsg(frameNumber))))
+      .WillOnce(Return(ndk::ScopedAStatus::ok()));
+
+  EXPECT_CALL(
+      *mMockCameraDeviceCallback,
+      processCaptureResult(ElementsAre(AllOf(
+          Field(&CaptureResult::frameNumber, frameNumber),
+          Field(&CaptureResult::outputBuffers,
+                ElementsAre(IsStreamBufferWithStatus(streamId, bufferId,
+                                                     BufferStatus::ERROR)))))))
+      .WillOnce(Return(ndk::ScopedAStatus::ok()));
+
+  mRenderThread->enqueueTask(std::make_unique<ProcessCaptureRequestTask>(
+      frameNumber,
+      std::vector<CaptureRequestBuffer>{
+          CaptureRequestBuffer(streamId, bufferId)}));
+
+  ASSERT_TRUE(mRenderThread->start());
+
+  // Enqueue an error for an older frame. This should be dropped by
+  // dequeueError.
+  mRenderThread->enqueueError(oldFrameNumber);
+
+  // Enqueue the error for the active frame. This should interrupt the wait
+  // for the input frame and fail the request immediately.
+  mRenderThread->enqueueError(frameNumber);
+
+  // Destroy the render thread. This will call stop() and join the background
+  // thread, ensuring all tasks are fully processed before the test finishes and
+  // mocks are verified.
+  mRenderThread.reset();
+}
+
 }  // namespace
 }  // namespace virtualcamera
 }  // namespace companion
