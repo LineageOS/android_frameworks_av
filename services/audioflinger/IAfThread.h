@@ -16,15 +16,17 @@
 
 #pragma once
 
+// go/keep-sorted start
 #include <android/media/IAudioPolicyService.h>
 #include <android/media/IAudioTrackCallback.h>
 #include <android/media/IEffectClient.h>
 #include <android/media/audio/common/AudioPlaybackRate.h>
-#include <audiomanager/IAudioManager.h>
+#include <android/media/audio/common/FlushFromFrameAccuracy.h>
 #include <audio_utils/DeferredExecutor.h>
 #include <audio_utils/MelProcessor.h>
 #include <audio_utils/TimerQueue.h>
 #include <audio_utils/mutex.h>
+#include <audiomanager/IAudioManager.h>
 #include <binder/MemoryDealer.h>
 #include <datapath/AudioStreamIn.h>
 #include <datapath/AudioStreamOut.h>
@@ -37,6 +39,7 @@
 #include <timing/SyncEvent.h>
 #include <utils/RefBase.h>
 #include <vibrator/ExternalVibration.h>
+// go/keep-sorted end
 
 #include <chrono>
 #include <optional>
@@ -574,6 +577,12 @@ public:
 
     virtual void setStandby() EXCLUDES_ThreadBase_Mutex = 0;
     virtual void setStandby_l() REQUIRES(mutex()) = 0;
+
+    virtual status_t flushFromFrame(
+            const wp<IAfTrack>& track,
+            media::audio::common::FlushFromFrameAccuracy accuracy,
+            int64_t requestedPosition, int64_t* actualFlushedPosition)
+            EXCLUDES_ThreadBase_Mutex = 0;
 
     static constexpr uint32_t kWaitHalTimeoutMs = 2'000;
     virtual bool waitForHalStart(uint32_t timeoutMs = kWaitHalTimeoutMs)

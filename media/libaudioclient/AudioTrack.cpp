@@ -1050,31 +1050,76 @@ status_t AudioTrack::flushFromFrame(
         FlushFromFrameAccuracy accuracy,
         int64_t requestedPosition,
         int64_t* actualFlushedPosition) {
+    std::unique_lock ul_entry(mTransferEntryMutex);
+    std::unique_lock ul(mTransferMutex, std::defer_lock);
+
+    AutoMutex lock(mLock);
+
+    // attempt to acquire mTransferMutex, interrupt as needed.
+    if (!ul.try_lock()) {
+        mProxy->interrupt();
+        ALOGD("%s: interrupt", __func__);
+        mLock.unlock();
+        // now reacquire in the correct order.
+        ul.lock();
+        mLock.lock();
+        ALOGD("%s: lock acquired", __func__);
+    }
+    ul_entry.unlock();
+
     if (mAudioTrack == nullptr) {
         return NO_INIT;
     }
-    if (accuracy != FlushFromFrameAccuracy::EXACT &&
-        accuracy != FlushFromFrameAccuracy::BEST_EFFORT) {
-        return BAD_VALUE;
+    if (!audio_is_linear_pcm(mFormat)) {
+        return INVALID_OPERATION;
     }
-    const auto writtenFrameCount = getWrittenFramesCount();
-    if (requestedPosition < 0 || requestedPosition > writtenFrameCount) {
-        return BAD_VALUE;
+    if (mSharedBuffer != 0) {  // not permitted for static tracks.
+        return INVALID_OPERATION;
     }
-    if (requestedPosition == writtenFrameCount) {
-        *actualFlushedPosition = writtenFrameCount;
-        return NO_ERROR;
+    if (mFlags & AUDIO_OUTPUT_FLAG_FAST) {
+        return INVALID_OPERATION;
     }
-    if (accuracy == FlushFromFrameAccuracy::EXACT) {
-        AudioTimestamp timestamp{};
-        if (getTimestamp(timestamp) != OK || requestedPosition < timestamp.mPosition) {
-            return BAD_VALUE;
+
+    const auto clampedRequestedPosition =
+            std::clamp(requestedPosition, (int64_t)0, mStreamingFramesWritten);
+    if (requestedPosition != clampedRequestedPosition
+            && accuracy == FlushFromFrameAccuracy::EXACT) return BAD_VALUE;
+
+    /* STATE_ACTIVE, STATE_STOPPED, STATE_PAUSED, STATE_PAUSED_STOPPING,
+       STATE_FLUSHED, STATE_STOPPING, all permitted at this time. */
+
+    media::FlushFromFrameResponse response;
+    int32_t aidlReturn;
+    const int64_t relativeRequestedPosition = clampedRequestedPosition -
+            mStreamingFramesWrittenRestoreOffset;
+    const status_t status = statusTFromBinderStatus(mAudioTrack->flushFromFrame(
+            accuracy, relativeRequestedPosition, &response, &aidlReturn));
+    if (status == OK && aidlReturn == OK) {
+        const int64_t newStreamingFramesWritten =
+                response.actualFlushedPosition + mStreamingFramesWrittenRestoreOffset;
+        const int64_t flushedFrames = clampedRequestedPosition - newStreamingFramesWritten;
+        if (flushedFrames > 0) {
+            mReleased -= (uint32_t)flushedFrames;
+            mFramesWritten = std::max((int64_t)0, mFramesWritten - flushedFrames);
+        } else if (flushedFrames < 0) {
+            // flush failed, we expect no change in the streaming frames written.
+            ALOGW_IF(newStreamingFramesWritten != mStreamingFramesWritten,
+                    "%s: (clampedRequestedPosition:%lld - "
+                    "newStreamingFramesWritten:%lld) == "
+                    "flushedFrames:%lld < 0 (mStreamingFramesWrittenRestoreOffset:%lld "
+                    "mStreamingFramesWritten:%lld)",
+                    __func__, (long long)clampedRequestedPosition,
+                    (long long)newStreamingFramesWritten, (long long)flushedFrames,
+                    (long long)mStreamingFramesWrittenRestoreOffset,
+                    (long long)mStreamingFramesWritten);
         }
+        mStreamingFramesWritten = newStreamingFramesWritten;
+        if (actualFlushedPosition != nullptr) {
+            *actualFlushedPosition = mStreamingFramesWritten;
+        }
+        return OK;
     }
-    // Dummy implementation. Need to call to the HAL.
-    // Currently always return the written frame count as the flushed or suggested position.
-    *actualFlushedPosition = writtenFrameCount;
-    return accuracy == FlushFromFrameAccuracy::EXACT ? BAD_VALUE : NO_ERROR;
+    return status != OK ? status : (status_t)aidlReturn;
 }
 
 status_t AudioTrack::setVolume(float left, float right)
@@ -1211,7 +1256,6 @@ audio_format_t AudioTrack::getHalFormat() const
 
 int64_t AudioTrack::getWrittenFramesCount() const
 {
-    // TODO: b/461686562 - Adjust to the return value of a successful flushFromFrame() call.
     AutoMutex lock(mLock);
     if (mSharedBuffer) return 0; // Static tracks (i.e. with shared buffer) return 0.
     return mStreamingFramesWritten;
@@ -1951,6 +1995,7 @@ status_t AudioTrack::createTrack_l()
     mAfFormat = output.afFormat;
     mAfLatency = output.afLatencyMs;
     mAfTrackFlags = output.afTrackFlags;
+    mStreamingFramesWrittenRestoreOffset = mStreamingFramesWritten;
 
     mLatency = mAfLatency + (1000LL * mFrameCount) / mSampleRate;
 
@@ -2303,6 +2348,8 @@ void AudioTrack::releaseBuffer(const Buffer* audioBuffer)
         return;
     }
     mReleased += stepCount;
+    mFramesWritten += stepCount;
+    mStreamingFramesWritten += stepCount;
     mInUnderrun = false;
     mProxyObtainBufferRef->releaseBuffer(&buffer);
     // The extra reference of shared memory and proxy from `obtainBuffer` is not used after
@@ -2331,6 +2378,10 @@ void AudioTrack::restartIfDisabled()
 
 ssize_t AudioTrack::write(const void* buffer, size_t userSize, bool blocking)
 {
+    std::unique_lock ul(mTransferEntryMutex);
+    std::lock_guard lg(mTransferMutex);
+    ul.unlock();
+
     if (mTransfer != TRANSFER_SYNC && mTransfer != TRANSFER_SYNC_NOTIF_CALLBACK) {
         return INVALID_OPERATION;
     }
@@ -2381,10 +2432,6 @@ ssize_t AudioTrack::write(const void* buffer, size_t userSize, bool blocking)
     }
 
     if (written > 0) {
-        const size_t frames = written / mFrameSize;
-        mFramesWritten += frames;
-        mStreamingFramesWritten += frames;
-
         if (mTransfer == TRANSFER_SYNC_NOTIF_CALLBACK) {
             const sp<AudioTrackThread> t = mAudioTrackThread;
             if (t != 0) {
@@ -2688,7 +2735,11 @@ nsecs_t AudioTrack::processAudioBuffer()
         requested = &timeout;
     }
 
-    size_t writtenFrames = 0;
+    std::unique_lock ul_entry(mTransferEntryMutex);
+    std::unique_lock ul(mTransferMutex, std::defer_lock);
+    if (mTransfer != TRANSFER_SYNC_NOTIF_CALLBACK) ul.lock();
+    ul_entry.unlock();
+
     while (mRemainingFrames > 0) {
 
         Buffer audioBuffer;
@@ -2705,11 +2756,6 @@ nsecs_t AudioTrack::processAudioBuffer()
         if (err != NO_ERROR) {
             if (err == TIMED_OUT || err == WOULD_BLOCK || err == -EINTR ||
                     (isOffloaded && (err == DEAD_OBJECT))) {
-                if (writtenFrames > 0) {
-                    AutoMutex lock(mLock);
-                    mFramesWritten += writtenFrames;
-                    mStreamingFramesWritten += writtenFrames;
-                }
                 // FIXME bug 25195759
                 return 1000000;
             }
@@ -2833,7 +2879,6 @@ nsecs_t AudioTrack::processAudioBuffer()
         }
 
         releaseBuffer(&audioBuffer);
-        writtenFrames += releasedFrames;
 
         // FIXME here is where we would repeat EVENT_MORE_DATA again on same advanced buffer
         // if callback doesn't like to accept the full chunk
@@ -2856,11 +2901,6 @@ nsecs_t AudioTrack::processAudioBuffer()
         }
 #endif
 
-    }
-    if (writtenFrames > 0) {
-        AutoMutex lock(mLock);
-        mFramesWritten += writtenFrames;
-        mStreamingFramesWritten += writtenFrames;
     }
     mRemainingFrames = notificationFrames;
     mRetryOnPartialBuffer = true;

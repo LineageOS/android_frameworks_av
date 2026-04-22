@@ -74,6 +74,7 @@ public:
         CFG_EVENT_RESIZE_BUFFER,
         CFG_EVENT_CHECK_OUTPUT_STAGE_EFFECTS,
         CFG_EVENT_HAL_LATENCY_MODES_CHANGED,
+        CFG_EVENT_FLUSH_FROM_FRAME,
     };
 
     class ConfigEventData: public RefBase {
@@ -299,6 +300,38 @@ public:
     public:
         HalLatencyModesChangedEvent() :
             ConfigEvent(CFG_EVENT_HAL_LATENCY_MODES_CHANGED) {
+        }
+    };
+
+    class FlushFromFrameConfigEventData : public ConfigEventData {
+    public:
+        explicit FlushFromFrameConfigEventData(
+                const wp<IAfTrack>& track,
+                media::audio::common::FlushFromFrameAccuracy accuracy,
+                int64_t requestedPosition) :
+            mTrack(track), mAccuracy(accuracy), mRequestedPosition(requestedPosition),
+            mActualFlushedPosition(-1) {}
+
+        void dump(char *buffer, size_t size) override {
+            snprintf(buffer, size, "- FlushFromFrame event: requestedPosition %lld",
+                    (long long)mRequestedPosition);
+        }
+
+        const wp<IAfTrack> mTrack;
+        const media::audio::common::FlushFromFrameAccuracy mAccuracy;
+        const int64_t mRequestedPosition;
+        int64_t mActualFlushedPosition;
+    };
+
+    class FlushFromFrameConfigEvent : public ConfigEvent {
+    public:
+        explicit FlushFromFrameConfigEvent(
+                const wp<IAfTrack>& track,
+                media::audio::common::FlushFromFrameAccuracy accuracy,
+                int64_t requestedPosition) :
+            ConfigEvent(CFG_EVENT_FLUSH_FROM_FRAME) {
+            mData = new FlushFromFrameConfigEventData(track, accuracy, requestedPosition);
+            mWaitStatus = true;
         }
     };
 
@@ -1372,6 +1405,12 @@ public:
     }
 
     std::string getLocalLogHeader() const override;
+
+    status_t flushFromFrame(
+            const wp<IAfTrack>& track,
+            media::audio::common::FlushFromFrameAccuracy accuracy,
+            int64_t requestedPosition, int64_t* actualFlushedPosition)
+            override EXCLUDES_ThreadBase_Mutex;
 
     sp<VolumeInterface> asVolumeInterface() final {
         return static_cast<VolumeInterface*>(this);

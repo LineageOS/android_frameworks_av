@@ -502,6 +502,10 @@ public:
     binder::Status start(int32_t* _aidl_return) final;
     binder::Status stop() final;
     binder::Status flush() final;
+    binder::Status flushFromFrame(media::audio::common::FlushFromFrameAccuracy accuracy,
+                                  int64_t requestedPosition,
+                                  media::FlushFromFrameResponse* response,
+                                  int32_t* _aidl_return) final;
     binder::Status pause() final;
     binder::Status attachAuxEffect(int32_t effectId, int32_t* _aidl_return) final;
     binder::Status setParameters(const std::string& keyValuePairs,
@@ -580,6 +584,19 @@ Status TrackHandle::stop() {
 
 Status TrackHandle::flush() {
     mTrack->flush();
+    return Status::ok();
+}
+
+Status TrackHandle::flushFromFrame(
+        media::audio::common::FlushFromFrameAccuracy accuracy,
+        int64_t requestedPosition,
+        media::FlushFromFrameResponse* response,
+        int32_t* _aidl_return) {
+    if (response == nullptr || _aidl_return == nullptr) {
+        return Status::fromExceptionCode(Status::EX_ILLEGAL_ARGUMENT);
+    }
+    *_aidl_return = mTrack->flushFromFrame(
+            accuracy, requestedPosition, &response->actualFlushedPosition);
     return Status::ok();
 }
 
@@ -1707,6 +1724,29 @@ void Track::flush()
         // new data
         forEachTeePatchTrack_l([](const auto& patchTrack) { patchTrack->flush(); });
     }
+}
+
+status_t Track::flushFromFrame(
+        media::audio::common::FlushFromFrameAccuracy accuracy,
+        int64_t requestedPosition, int64_t* actualFlushedPosition)
+{
+    ALOGV("%s(%d)", __func__, mId);
+    if (isFastTrack()) {
+        return INVALID_OPERATION;
+    }
+    if (const sp<IAfThreadBase> thread = mThread.promote()) {
+        return thread->asIAfPlaybackThread()->flushFromFrame(
+                wp<IAfTrack>::fromExisting(this),
+                accuracy, requestedPosition, actualFlushedPosition);
+    }
+    return INVALID_OPERATION;
+}
+
+status_t Track::doFlushFromFrame(
+        media::audio::common::FlushFromFrameAccuracy accuracy,
+        int64_t requestedPosition, int64_t* actualFlushedPosition)
+{
+    return mServerProxy->flushFromFrame(accuracy, requestedPosition, actualFlushedPosition);
 }
 
 // must be called with thread lock held

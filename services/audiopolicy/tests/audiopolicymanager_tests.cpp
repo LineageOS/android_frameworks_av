@@ -1743,6 +1743,7 @@ TEST_F(AudioPolicyManagerTestWithConfigurationFile, GetFlushFromFrameSupport) {
             AUDIO_OUTPUT_FLAG_COMPRESS_OFFLOAD | AUDIO_OUTPUT_FLAG_NON_BLOCKING);
     const audio_output_flags_t mmapOffloadFlags = static_cast<audio_output_flags_t>(
             AUDIO_OUTPUT_FLAG_COMPRESS_OFFLOAD | AUDIO_OUTPUT_FLAG_MMAP_NOIRQ);
+    const audio_output_flags_t fastFlags = AUDIO_OUTPUT_FLAG_FAST;
 
     FlushFromFrameSupport support = FlushFromFrameSupport::UNSUPPORTED;
     // Current routing is on speaker, which doesn't support offload, should return unsupported.
@@ -1762,22 +1763,18 @@ TEST_F(AudioPolicyManagerTestWithConfigurationFile, GetFlushFromFrameSupport) {
                                                            AUDIO_POLICY_DEVICE_STATE_AVAILABLE,
                                                            "", "", AUDIO_FORMAT_DEFAULT));
 
-    // Pcm 16 bit is currently supported for flushFromFrame.
-    // TODO: b/497353630 - remove this check when classic PCM Offload
-    // supports flushFromFrame.
-    bool useMmapForPcmOffload = false;
-    EXPECT_EQ(NO_ERROR, mManager->useMmapForPcmOffload(&useMmapForPcmOffload));
+    // Pcm 16 bit is currently supported for flushFromFrame
 
     for (const auto flags : {offloadFlags, mmapOffloadFlags}) {
-        support = FlushFromFrameSupport::UNSUPPORTED;
-        const bool inMmap = ((flags & AUDIO_OUTPUT_FLAG_MMAP_NOIRQ) || useMmapForPcmOffload);
-        const auto expectedSupport = inMmap // only MMap currently supported
-                ? FlushFromFrameSupport::SUPPORTED : FlushFromFrameSupport::UNSUPPORTED;
-
         EXPECT_EQ(NO_ERROR,
                   mManager->getFlushFromFrameSupport(pcm16Bit, mediaAttr, uid, flags, &support));
-        EXPECT_EQ(expectedSupport, support);
+        EXPECT_EQ(FlushFromFrameSupport::SUPPORTED, support);
     }
+
+    support = FlushFromFrameSupport::SUPPORTED;
+    EXPECT_EQ(NO_ERROR,
+              mManager->getFlushFromFrameSupport(pcm16Bit, mediaAttr, uid, fastFlags, &support));
+    EXPECT_EQ(FlushFromFrameSupport::UNSUPPORTED, support);
 
     // For MP3 and PCM32 bit, flushFromFrame is not supported.
     for (const auto& config : {pcm32Bit, mp3}) {

@@ -17,9 +17,12 @@
 #ifndef ANDROID_AUDIO_TIMESTAMP_H
 #define ANDROID_AUDIO_TIMESTAMP_H
 
-#include <string>
+// go/keep-sorted start
 #include <sstream>
+#include <string>
 #include <time.h>
+#include <utils/Errors.h>
+// go/keep-sorted end
 
 namespace android {
 

@@ -926,6 +926,18 @@ void ThreadBase::processConfigEvents_l()
             onHalLatencyModesChanged_l();
         } break;
 
+        case CFG_EVENT_FLUSH_FROM_FRAME: {
+            FlushFromFrameConfigEventData *data =
+                    (FlushFromFrameConfigEventData *)event->mData.get();
+            if (const sp<IAfTrack> track = data->mTrack.promote()) {
+                event->mStatus = track->doFlushFromFrame(
+                        data->mAccuracy, data->mRequestedPosition,
+                        &data->mActualFlushedPosition);
+            } else {
+                event->mStatus = INVALID_OPERATION;
+            }
+        } break;
+
         default:
             ALOG_ASSERT(false, "processConfigEvents_l() unknown event type %d", event->mType);
             break;
@@ -3583,6 +3595,34 @@ status_t PlaybackThread::getRenderPosition(
         *dspFrames = (uint32_t)frames;
         return status;
     }
+}
+
+status_t PlaybackThread::flushFromFrame(
+        const wp<IAfTrack>& track,
+        media::audio::common::FlushFromFrameAccuracy accuracy,
+        int64_t requestedPosition, int64_t* actualFlushedPosition)
+{
+    if (track == nullptr || actualFlushedPosition == nullptr) {
+        return BAD_VALUE;
+    }
+    if (!audio_is_linear_pcm(mFormat)) {
+        return INVALID_OPERATION;
+    }
+    auto event = sp<FlushFromFrameConfigEvent>::make(
+            track, accuracy, requestedPosition);
+    status_t status;
+    {
+        audio_utils::lock_guard _l(mutex());
+        status = sendConfigEvent_l(event);
+    }
+    if (status == NO_ERROR) {
+        status = event->mStatus;
+        if (status == NO_ERROR && actualFlushedPosition != nullptr) {
+            auto *data = (FlushFromFrameConfigEventData *)event->mData.get();
+            *actualFlushedPosition = data->mActualFlushedPosition;
+        }
+    }
+    return status;
 }
 
 product_strategy_t PlaybackThread::getStrategyForSession_l(audio_session_t sessionId) const {

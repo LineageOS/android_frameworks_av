@@ -498,6 +498,19 @@ public:
 
     virtual void pause() = 0;
     virtual void flush() = 0;
+
+    // Client request for flushFromFrame.
+    virtual status_t flushFromFrame(
+            media::audio::common::FlushFromFrameAccuracy accuracy,
+            int64_t requestedPosition, int64_t* actualFlushedPosition) = 0;
+
+    // PlaybackThread::threadLoop request for flushFromFrame back to the Track.
+    // We do this on the worker thread to maintain lockless fifo
+    // nature and synchronization with the audio HAL.
+    virtual status_t doFlushFromFrame(
+            media::audio::common::FlushFromFrameAccuracy accuracy,
+            int64_t requestedPosition, int64_t* actualFlushedPosition) = 0;
+
     virtual audio_stream_type_t streamType() const = 0;
     virtual bool isOffloaded() const = 0;
     virtual bool isOffloadedOrDirect() const = 0;

@@ -451,17 +451,20 @@ aidl_interface {
     host_supported: true,
     vendor_available: true,
     srcs: [
+        // go/keep-sorted start
         "aidl/android/media/CreateEffectRequest.aidl",
         "aidl/android/media/CreateEffectResponse.aidl",
         "aidl/android/media/CreateRecordRequest.aidl",
         "aidl/android/media/CreateRecordResponse.aidl",
         "aidl/android/media/CreateTrackRequest.aidl",
         "aidl/android/media/CreateTrackResponse.aidl",
+        "aidl/android/media/FlushFromFrameResponse.aidl",
         "aidl/android/media/OpenInputRequest.aidl",
         "aidl/android/media/OpenInputResponse.aidl",
         "aidl/android/media/OpenOutputRequest.aidl",
         "aidl/android/media/OpenOutputResponse.aidl",
         "aidl/android/media/RenderPosition.aidl",
+        // go/keep-sorted end
 
         "aidl/android/media/IAudioFlingerClient.aidl",
         "aidl/android/media/IAudioFlingerService.aidl",
