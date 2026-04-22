@@ -400,6 +400,8 @@ status_t Camera3Device::disconnectImpl() {
         if (stream != nullptr) {
             ALOGE("%s: Stream %d leaked! strong reference (%d)!",
                     __FUNCTION__, stream->getId(), stream->getStrongCount() - 1);
+            mCameraServiceProxyWrapper->notifyWatchdog(getCallingPid(), mIsNativeClient);
+
         }
     }
     ALOGV("%s: X", __FUNCTION__);
