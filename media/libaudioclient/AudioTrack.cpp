@@ -1046,6 +1046,11 @@ void AudioTrack::pause()
     }
 }
 
+void AudioTrack::interrupt() {
+    AutoMutex lock(mLock);
+    if (mProxy) mProxy->interrupt();
+}
+
 status_t AudioTrack::flushFromFrame(
         FlushFromFrameAccuracy accuracy,
         int64_t requestedPosition,
