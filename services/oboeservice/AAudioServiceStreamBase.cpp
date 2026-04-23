@@ -48,7 +48,7 @@ using namespace aaudio;   // TODO just import names needed
 using android::audio_utils::TimerQueue;
 using content::AttributionSourceState;
 
-static const int64_t TIMEOUT_NANOS = 3LL * 1000 * 1000 * 1000;
+static constexpr int64_t TIMEOUT_NANOS = 6'000'000'000LL;
 // If the stream is idle for more than `IDLE_TIMEOUT_NANOS`, the stream will be put into standby.
 static const int64_t IDLE_TIMEOUT_NANOS = 3e9;
 
