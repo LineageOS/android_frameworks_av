@@ -19,7 +19,10 @@
 
 #include <atomic>
 #include <functional>
+#include <memory>
 #include <vector>
+
+#include <android/media/SharedFileRegion.h>
 
 #include "client/AudioStreamInternal.h"
 #include "client/AudioStreamInternalPlay.h"
@@ -60,11 +63,11 @@ public:
                                audio_port_handle_t clientHandle) override;
 
     aaudio_result_t createClient(const android::AudioClient& client,
-                                 const audio_attributes_t& attr,
-                                 audio_port_handle_t* clientHandle,
-                                 audio_io_handle_t* ioHandle) final
-                                 EXCLUDES(mMmapStreamLock);
-
+                                  const audio_attributes_t& attr,
+                                  audio_port_handle_t* clientHandle,
+                                  audio_io_handle_t* ioHandle,
+                                  android::media::SharedFileRegion* sharedFileRegion) final
+                                  EXCLUDES(mMmapStreamLock);
     aaudio_result_t startClient(audio_port_handle_t clientHandle) final EXCLUDES(mMmapStreamLock);
 
     aaudio_result_t stopClient(audio_port_handle_t clientHandle) final EXCLUDES(mMmapStreamLock);
@@ -77,6 +80,10 @@ public:
     aaudio_result_t standby() override EXCLUDES(mMmapStreamLock);
 
     aaudio_result_t exitStandby(AudioEndpointParcelable* parcelable) override
+            EXCLUDES(mMmapStreamLock);
+
+    aaudio_result_t updateCounterMemory(
+            std::shared_ptr<android::media::SharedFileRegion>& sharedFileRegion) override
             EXCLUDES(mMmapStreamLock);
 
     aaudio_result_t drain(

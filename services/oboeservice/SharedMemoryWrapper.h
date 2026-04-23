@@ -21,6 +21,8 @@
 #include <stdint.h>
 #include <string>
 #include <sys/mman.h>
+#include <memory>
+#include <android/media/SharedFileRegion.h>
 
 #include "fifo/FifoBuffer.h"
 #include "binding/RingBufferParcelable.h"
@@ -68,6 +70,16 @@ public:
                         int32_t capacityInFrames,
                         CounterFilling counterFilling = NONE);
 
+    /**
+     * Replace the counter memory with the given one. This can be used when audioflinger allocates
+     * a shared counter memory when opening the stream, which can be used for audioflinger to
+     * know how is the audio going, such as underrun detection.
+     *
+     * @param region the SharedFileRegion to replace the original counter memory when the object
+     *               is created.
+     */
+    aaudio_result_t replaceCounterMemory(std::shared_ptr<android::media::SharedFileRegion>& region);
+
     std::shared_ptr<android::FifoBuffer> getFifoBuffer() {
         return mFifoBuffer;
     }
@@ -80,7 +92,12 @@ private:
     android::fifo_counter_t* mWriteCounterAddress = nullptr;
     std::shared_ptr<android::FifoBufferIndirect> mFifoBuffer;
     uint8_t* mSharedMemory = nullptr;
+
+    const int32_t mCounterMemorySize = 0; // The size of the counter memory
     int32_t mSharedMemorySizeInBytes = 0;
+    // A cache of the counter memory if it is replaced.
+    std::shared_ptr<android::media::SharedFileRegion> mCounterRegion;
+    int32_t mCounterOffset = 0;
 };
 
 } /* namespace aaudio */
