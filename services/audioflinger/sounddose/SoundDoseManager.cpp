@@ -22,15 +22,19 @@
 
 // go/keep-sorted start
 #include "android/media/SoundDoseRecord.h"
-#include <algorithm>
 #include <android-base/stringprintf.h>
+#include <android/binder_ibinder_platform.h>
 #include <audio_utils/Time.h>
 #include <audio_utils/threads.h>
+#include <media/AidlConversionCppNdk.h>
+#include <utils/Log.h>
+// go/keep-sorted end
+
+// go/keep-sorted start
+#include <algorithm>
 #include <cinttypes>
 #include <ctime>
 #include <functional>
-#include <media/AidlConversionCppNdk.h>
-#include <utils/Log.h>
 // go/keep-sorted end
 
 namespace android {
@@ -115,6 +119,13 @@ bool SoundDoseManager::setHalSoundDoseInterface(const std::string &module,
         if (mHalSoundDoseCallback == nullptr) {
             mHalSoundDoseCallback =
                 ndk::SharedRefBase::make<HalSoundDoseCallback>(this);
+            // We must cache the binder in mHalSoundDoseCallbackBinder, as the binder object
+            // returned through the NDK call asBinder() is not persistent until transmitted
+            // through binder RPC.
+            mHalSoundDoseCallbackBinder = mHalSoundDoseCallback->asBinder();
+            AIBinder_setMinSchedulerPolicy(
+                    mHalSoundDoseCallbackBinder.get(), SCHED_NORMAL, ANDROID_PRIORITY_AUDIO);
+            AIBinder_setInheritRt(mHalSoundDoseCallbackBinder.get(), true);
         }
         halSoundDoseCallback = mHalSoundDoseCallback;
     }

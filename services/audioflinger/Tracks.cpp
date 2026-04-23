@@ -835,7 +835,10 @@ void OpPlayAudioMonitor::checkPlayAudioForUsage(bool doBroadcast) {
 
 OpPlayAudioMonitor::PlayAudioOpCallback::PlayAudioOpCallback(
         const wp<OpPlayAudioMonitor>& monitor) : mMonitor(monitor)
-{ }
+{
+    setMinSchedulerPolicy(SCHED_NORMAL, ANDROID_PRIORITY_AUDIO);
+    setInheritRt(true);
+}
 
 binder::Status OpPlayAudioMonitor::PlayAudioOpCallback::opChanged(int32_t op, int32_t,
             const String16& packageName, const String16&) {

@@ -10464,6 +10464,8 @@ MmapThreadHandle::MmapThreadHandle(const sp<IAfMmapThread>& thread)
     : mThread(thread)
 {
     assert(thread != 0); // thread must start non-null and stay non-null
+    setMinSchedulerPolicy(SCHED_NORMAL, ANDROID_PRIORITY_URGENT_AUDIO);
+    setInheritRt(true);
 }
 
 // MmapStreamInterface could be directly implemented by MmapThread excepting this

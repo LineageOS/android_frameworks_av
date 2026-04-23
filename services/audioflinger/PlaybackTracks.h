@@ -366,7 +366,10 @@ protected:
     float mHapticMaxAmplitude = NAN;
     class AudioVibrationController : public os::BnExternalVibrationController {
     public:
-        explicit AudioVibrationController(Track* track) : mTrack(track) {}
+        explicit AudioVibrationController(Track* track) : mTrack(track) {
+            setMinSchedulerPolicy(SCHED_NORMAL, ANDROID_PRIORITY_AUDIO);
+            setInheritRt(true);
+        }
         binder::Status mute(/*out*/ bool *ret) override;
         binder::Status unmute(/*out*/ bool *ret) override;
     private:
