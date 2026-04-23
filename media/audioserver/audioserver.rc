@@ -7,6 +7,8 @@ service audioserver /system/bin/audioserver
     # match rtprio cur / max with sensor service as we handle AR/VR HID sensor data.
     rlimit rtprio 10 10
     ioprio rt 4
+    # modest niceness update to help launch library loading and background threads.
+    priority -2
     task_profiles ProcessCapacityHigh HighPerformance
     onrestart restart vendor.audio-hal
     onrestart restart vendor.audio-hal-aidl
