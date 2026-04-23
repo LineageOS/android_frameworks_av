@@ -1526,6 +1526,12 @@ status_t AudioPolicyService::unregisterOutput(audio_io_handle_t output) {
 
 // -----------  AudioPolicyService::UidPolicy implementation ----------
 
+AudioPolicyService::UidPolicy::UidPolicy(wp<AudioPolicyService> service)
+    : mService(std::move(service)) {
+    setMinSchedulerPolicy(SCHED_NORMAL, ANDROID_PRIORITY_AUDIO);
+    setInheritRt(true);
+}
+
 void AudioPolicyService::UidPolicy::registerSelf() {
     status_t res = mAm.linkToDeath(this);
     mAm.registerUidObserver(this, ActivityManager::UID_OBSERVER_GONE
@@ -1787,6 +1793,13 @@ void AudioPolicyService::UidPolicy::dumpInternals(int fd) {
 }
 
 // -----------  AudioPolicyService::SensorPrivacyService implementation ----------
+
+AudioPolicyService::SensorPrivacyPolicy::SensorPrivacyPolicy(wp<AudioPolicyService> service)
+    : mService(std::move(service)) {
+    setMinSchedulerPolicy(SCHED_NORMAL, ANDROID_PRIORITY_AUDIO);
+    setInheritRt(true);
+}
+
 void AudioPolicyService::SensorPrivacyPolicy::registerSelf() {
     SensorPrivacyManager spm;
     mSensorPrivacyEnabled = spm.isSensorPrivacyEnabled();
