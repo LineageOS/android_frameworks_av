@@ -24,16 +24,19 @@
 #include <sys/wait.h>
 #include <cutils/properties.h>
 
+// go/keep-sorted start
+#include <android/media/IAudioFlingerService.h>
 #include <android/media/audio/common/AudioMMapPolicy.h>
 #include <android/media/audio/common/AudioMMapPolicyInfo.h>
 #include <android/media/audio/common/AudioMMapPolicyType.h>
-#include <android/media/IAudioFlingerService.h>
+#include <audio_utils/threads.h>
 #include <binder/IPCThreadState.h>
-#include <binder/ProcessState.h>
 #include <binder/IServiceManager.h>
+#include <binder/ProcessState.h>
 #include <hidl/HidlTransportSupport.h>
 #include <mediautils/LimitProcessMemory.h>
 #include <utils/Log.h>
+// go/keep-sorted end
 
 // from include_dirs
 #include "AudioFlinger.h"
@@ -49,6 +52,13 @@ using android::media::audio::common::AudioMMapPolicyType;
 
 int main(int argc __unused, char **argv __unused)
 {
+    // Niceness update to ensure enough priority during audioserver restart as
+    // system server (audio service) is pending the native audio services.
+    if (const status_t status = audio_utils::set_thread_priority(
+                audio_utils::nice_to_unified_priority(ANDROID_PRIORITY_AUDIO));
+            status != OK) {
+        ALOGW("%s: set_thread_priority failed with status %d", __func__, status);
+    }
     SLOGI("%s: starting", __func__);
     const auto startTime = std::chrono::steady_clock::now();
     // TODO: update with refined parameters
