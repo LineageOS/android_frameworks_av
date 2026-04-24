@@ -536,10 +536,7 @@ private:
     // receiving empty buffers while active.
     class UidPolicy : public BnUidObserver, public virtual IBinder::DeathRecipient {
     public:
-        explicit UidPolicy(wp<AudioPolicyService> service)
-                : mService(service), mObserverRegistered(false),
-                  mCurrentImeUid(0),
-                  mRttEnabled(false) {}
+        explicit UidPolicy(wp<AudioPolicyService> service);
 
         void registerSelf();
         void unregisterSelf();
@@ -599,8 +596,7 @@ private:
     // sensor privacy is disabled active apps will receive the expected data when recording.
     class SensorPrivacyPolicy : public hardware::BnSensorPrivacyListener {
         public:
-            explicit SensorPrivacyPolicy(wp<AudioPolicyService> service)
-                    : mService(service) {}
+            explicit SensorPrivacyPolicy(wp<AudioPolicyService> service);
 
             void registerSelf();
             void unregisterSelf();
