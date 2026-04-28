@@ -4078,7 +4078,7 @@ void MmapTrack::appendDumpHeader(String8& result) const
 
 void MmapTrack::appendDump(String8& result, bool active __unused) const
 {
-    result.appendFormat("%7u/%7u %7u %7u %08X %08X %6u 0x%03X ",
+    result.appendFormat("%7u/%7u %7u %7u %08X %08X %6u 0x%05X ",
             mPid,
             mUid,
             mSessionId,
@@ -4088,9 +4088,10 @@ void MmapTrack::appendDump(String8& result, bool active __unused) const
             mSampleRate,
             mAttr.flags);
     if (isOut()) {
-        result.appendFormat("%4x %2x", mAttr.usage, mAttr.content_type);
+        result.appendFormat("%7x", mAttr.usage);
+        result.appendFormat("%3x", mAttr.content_type);
         result.appendFormat("%11.2g", 20.0 * log10(getPortVolume()));
-        result.appendFormat("%12s", getPortMute() ? "true" : "false");
+        result.appendFormat("%10s", getPortMute() ? "true" : "false");
     } else {
         result.appendFormat("%7x", mAttr.source);
     }
