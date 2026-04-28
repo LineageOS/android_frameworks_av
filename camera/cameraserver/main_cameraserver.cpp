@@ -19,12 +19,20 @@
 
 #include "CameraService.h"
 #include <hidl/HidlTransportSupport.h>
+#include <perfetto/tracing.h>
 
 using namespace android;
 
 int main(int argc __unused, char** argv __unused)
 {
     signal(SIGPIPE, SIG_IGN);
+
+    // Initialize Perfetto
+    if (!perfetto::Tracing::IsInitialized()) {
+        perfetto::TracingInitArgs args;
+        args.backends = perfetto::kSystemBackend;
+        perfetto::Tracing::Initialize(args);
+    }
 
     // Set 5 threads for HIDL calls. Now cameraserver will serve HIDL calls.
     hardware::configureRpcThreadpool(5, /*willjoin*/ false);
