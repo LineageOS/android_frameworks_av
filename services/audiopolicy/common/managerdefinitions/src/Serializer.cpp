@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 
+#include "android-base/strings.h"
 #define LOG_TAG "APM::Serializer"
 //#define LOG_NDEBUG 0
 
@@ -253,18 +254,6 @@ private:
 
     // Children: ModulesTraits, VolumeTraits, SurroundSoundTraits (optional)
 };
-
-// Deleter using free() for use with std::unique_ptr<>. See also UniqueCPtr<> below.
-struct FreeDelete {
-    // NOTE: Deleting a const object is valid but free() takes a non-const pointer.
-    void operator()(const void* ptr) const {
-        free(const_cast<void*>(ptr));
-    }
-};
-
-// Alias for std::unique_ptr<> that uses the C function free() to delete objects.
-template <typename T>
-using UniqueCPtr = std::unique_ptr<T, FreeDelete>;
 
 template <class T>
 constexpr void (*xmlDeleter)(T* t);
@@ -637,25 +626,21 @@ std::variant<status_t, RouteTraits::Element> PolicySerializer::deserialize<Route
     }
     // Tokenize and Convert Sources name to port pointer
     PolicyAudioPortVector sources;
-    UniqueCPtr<char> sourcesLiteral{strndup(
-                sourcesAttr.c_str(), strlen(sourcesAttr.c_str()))};
-    char *devTag = strtok(sourcesLiteral.get(), ",");
-    while (devTag != NULL) {
-        if (strlen(devTag) != 0) {
+    for (const std::string& devTag : android::base::Split(sourcesAttr, ",")) {
+        if (!devTag.empty()) {
             sp<PolicyAudioPort> source = ctx->findPortByTagName(devTag);
             if (source == NULL) {
                 if (!mIgnoreVendorExtensions) {
-                    ALOGE("%s: no source found with name \"%s\"", __func__, devTag);
+                    ALOGE("%s: no source found with name \"%s\"", __func__, devTag.c_str());
                     return BAD_VALUE;
                 } else {
                     ALOGW("%s: skipping route source \"%s\" as it likely has vendor extension type",
-                          __func__, devTag);
+                          __func__, devTag.c_str());
                 }
             } else {
                 sources.add(source);
             }
         }
-        devTag = strtok(NULL, ",");
     }
 
     sink->addRoute(route);
