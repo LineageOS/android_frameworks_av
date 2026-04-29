@@ -1644,60 +1644,6 @@ status_t AudioPolicyManager::getOutputForAttrInt(
     return NO_ERROR;
 }
 
-std::set<audio_io_handle_t> AudioPolicyManager::getOutputsForClient(
-        const sp<TrackClientDescriptor>& client)
-{
-    std::set<audio_io_handle_t> outputs;
-    DeviceVector devices;
-    sp<DeviceDescriptor> requestedDevice =
-            mAvailableOutputDevices.getDeviceFromId(client->preferredDeviceId());
-
-    bool usePrimaryOutputFromPolicyMixes = false;
-    sp<AudioPolicyMix> primaryMix;
-    status_t status = mPolicyMixes.getOutputForAttr(client->attributes(), client->config(),
-            client->uid(), client->session(), client->flags(), mAvailableOutputDevices,
-            requestedDevice, primaryMix, nullptr /* secondaryMixes */,
-            usePrimaryOutputFromPolicyMixes);
-
-    if (status == OK && usePrimaryOutputFromPolicyMixes) {
-        sp<SwAudioOutputDescriptor> policyDesc = primaryMix->getOutput();
-        if (policyDesc != nullptr) {
-            return {policyDesc->mIoHandle};
-        }
-        sp<DeviceDescriptor> device = mPolicyMixes.getOutputDeviceForMix(primaryMix.get(),
-                mAvailableOutputDevices);
-        if (device != nullptr) {
-            devices = DeviceVector(device);
-        }
-    }
-
-    if (devices.isEmpty()) {
-        devices = mEngine->getOutputDevicesForAttributes(
-                client->attributes(), client->uid(), requestedDevice, false);
-    }
-
-    return getOutputsForDevices(devices, mOutputs);
-}
-
-bool AudioPolicyManager::hasClientOnInvalidOutputForStrategy(
-        const sp<SwAudioOutputDescriptor>& outputDesc,
-        product_strategy_t ps)
-{
-    for (const sp<TrackClientDescriptor>& client : outputDesc->getClientIterable()) {
-        if (mEngine->getProductStrategyForAttributes(client->attributes(), client->uid()) != ps
-                || client->isInvalid()) {
-            continue;
-        }
-        std::set<audio_io_handle_t> clientOutputs = getOutputsForClient(client);
-        if (clientOutputs.count(outputDesc->mIoHandle) == 0 || client->hasLostPrimaryMix()) {
-            ALOGV("%s: Client %d on output %d is invalid for strategy %d",
-                  __func__, client->portId(), outputDesc->mIoHandle, ps);
-            return true;
-        }
-    }
-    return false;
-}
-
 status_t AudioPolicyManager::getOutputForAttr(const audio_attributes_t *attr,
                                               audio_io_handle_t *output,
                                               audio_session_t session,
@@ -6359,12 +6305,13 @@ void AudioPolicyManager::clearAudioPatches(uid_t uid)
     }
 }
 
-void AudioPolicyManager::checkStrategyRoute(product_strategy_t ps, audio_io_handle_t outputToSkip)
+void AudioPolicyManager::checkStrategyRoute(product_strategy_t ps, audio_io_handle_t ouptutToSkip)
 {
+    DeviceVector devices = mEngine->getOutputDevicesForStrategy(ps, nullptr, false);
+    std::set<audio_io_handle_t> outputs = getOutputsForDevices(devices, mOutputs);
     std::map<audio_io_handle_t, DeviceVector> outputsToReopen;
-    bool needsInvalidate = false;
     for (size_t j = 0; j < mOutputs.size(); j++) {
-        if (mOutputs.keyAt(j) == outputToSkip) {
+        if (mOutputs.keyAt(j) == ouptutToSkip) {
             continue;
         }
         sp<SwAudioOutputDescriptor> outputDesc = mOutputs.valueAt(j);
@@ -6374,8 +6321,8 @@ void AudioPolicyManager::checkStrategyRoute(product_strategy_t ps, audio_io_hand
         // If the default device for this strategy is on another output mix,
         // invalidate all tracks in this strategy to force re connection.
         // Otherwise select new device on the output mix.
-        if (hasClientOnInvalidOutputForStrategy(outputDesc, ps)) {
-            needsInvalidate = true;
+        if (outputs.count(mOutputs.keyAt(j)) == 0) {
+            invalidateStreams(mEngine->getStreamTypesForProductStrategy(ps));
         } else {
             DeviceVector newDevices = getNewOutputDevices(outputDesc, false /*fromCache*/);
             if (outputDesc->mPreferredAttrInfo != nullptr && outputDesc->devices() != newDevices) {
@@ -6387,10 +6334,6 @@ void AudioPolicyManager::checkStrategyRoute(product_strategy_t ps, audio_io_hand
             }
             setOutputDevices(__func__, outputDesc, newDevices, false);
         }
-    }
-    if (needsInvalidate) {
-        ALOGV("%s: Invalidating streams for strategy %d", __func__, ps);
-        invalidateStreams(mEngine->getStreamTypesForProductStrategy(ps));
     }
     reopenOutputsWithDevices(outputsToReopen);
 }
@@ -8072,6 +8015,7 @@ void AudioPolicyManager::checkOutputForStrategy(const product_strategy_t psId)
             getOutputsForDevices(newDevices, mOutputs);
 
     uint32_t maxLatency = 0;
+    bool unneededUsePrimaryOutputFromPolicyMixes = false;
     std::vector<sp<SwAudioOutputDescriptor>> invalidatedOutputs;
     // take into account dynamic audio policies related changes: if a client is now associated
     // to a different policy mix than at creation time, invalidate corresponding stream
@@ -8083,11 +8027,36 @@ void AudioPolicyManager::checkOutputForStrategy(const product_strategy_t psId)
             continue;
         }
 
-        if (hasClientOnInvalidOutputForStrategy(desc, psId)) {
-            if (desc->isStrategyActive(psId) && maxLatency < desc->latency()) {
-                maxLatency = desc->latency();
+        for (const sp<TrackClientDescriptor>& client : desc->getClientIterable()) {
+            if (mEngine->getProductStrategyForAttributes(client->attributes(), client->uid())
+                    != psId || client->isInvalid()) {
+                continue;
             }
-            invalidatedOutputs.push_back(desc);
+            DeviceVector devices = newDevices;
+            sp<AudioPolicyMix> primaryMix;
+            status_t status = mPolicyMixes.getOutputForAttr(client->attributes(), client->config(),
+                    client->uid(), client->session(), client->flags(), mAvailableOutputDevices,
+                    nullptr /* requestedDevice */, primaryMix, nullptr /* secondaryMixes */,
+                    unneededUsePrimaryOutputFromPolicyMixes);
+            if (status == OK) {
+                if (client->getPrimaryMix() != primaryMix || client->hasLostPrimaryMix()) {
+                    if (desc->isStrategyActive(psId) && maxLatency < desc->latency()) {
+                        maxLatency = desc->latency();
+                    }
+                    invalidatedOutputs.push_back(desc);
+                    break;
+                }
+                // If policy mix is active, update the devices from it before checking route.
+                sp<DeviceDescriptor> device =
+                        mPolicyMixes.getDeviceAndMixForOutput(desc, mAvailableOutputDevices);
+                if (device != nullptr) {
+                    devices = DeviceVector(device);
+                }
+            }
+            if (!desc->routesToAllDevices(devices)) {
+                invalidatedOutputs.push_back(desc);
+                break;
+            }
         }
     }
 

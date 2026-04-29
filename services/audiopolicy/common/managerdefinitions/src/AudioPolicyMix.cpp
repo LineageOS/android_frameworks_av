@@ -400,11 +400,6 @@ status_t AudioPolicyMixCollection::getOutputForAttr(
 
 sp<DeviceDescriptor> AudioPolicyMixCollection::getOutputDeviceForMix(const AudioMix* mix,
                                                     const DeviceVector& availableOutputDevices) {
-    if (mix == nullptr) {
-        ALOGE("%s: mix is null", __func__);
-        return nullptr;
-    }
-
     ALOGV("%s: device (0x%x, addr=%s) forced by mix", __func__, mix->mDeviceType,
         mix->mDeviceAddress.c_str());
 
