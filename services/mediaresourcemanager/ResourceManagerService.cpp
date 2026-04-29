@@ -696,8 +696,13 @@ bool ResourceManagerService::reclaimUnconditionallyFrom(
         return false;
     }
 
-    int64_t failedClientId = -1;
-    int32_t failedClientPid = -1;
+    struct Client {
+        int32_t pid;
+        int64_t id;
+    };
+    std::vector<Client> failedClients;
+
+    failedClients.reserve(targetClients.size());
     for (const ClientInfo& targetClient : targetClients) {
         std::shared_ptr<IResourceManagerClient> client = nullptr;
         {
@@ -713,23 +718,23 @@ bool ResourceManagerService::reclaimUnconditionallyFrom(
         bool success;
         Status status = client->reclaimResource(&success);
         if (!status.isOk() || !success) {
-            failedClientId = targetClient.mClientId;
-            failedClientPid = targetClient.mPid;
-            break;
+            failedClients.push_back({targetClient.mPid, targetClient.mClientId});
         }
     }
 
-    if (failedClientId == -1) {
+    if (failedClients.empty()) {
         return true;
     }
 
     {
         std::scoped_lock lock{mLock};
-        bool found = removeClient_l(failedClientPid, failedClientId);
-        if (found) {
-            ALOGW("Failed to reclaim resources from client with pid %d", failedClientPid);
-        } else {
-            ALOGW("Failed to reclaim resources from unlocateable client");
+        for (auto client : failedClients) {
+            bool found = removeClient_l(client.pid, client.id);
+            if (found) {
+                ALOGW("Failed to reclaim resources from client with pid %d", client.pid);
+            } else {
+                ALOGW("Failed to reclaim resources from unlocateable client");
+            }
         }
     }
 
