@@ -144,9 +144,6 @@ public:
 
     void dump(String8 *dst) const;
 
-    sp<DeviceDescriptor> getOutputDeviceForMix(const AudioMix* mix,
-                            const DeviceVector& availableOutputDevices);
-
 private:
     bool mixMatch(const AudioMix* mix, size_t mixIndex,
                             const audio_attributes_t& attributes,
@@ -158,6 +155,9 @@ private:
                             const sp<DeviceDescriptor>& requestedDevice,
                             const sp<DeviceDescriptor>& mixDevice,
                             const uid_t uid);
+
+    sp<DeviceDescriptor> getOutputDeviceForMix(const AudioMix* mix,
+                            const DeviceVector& availableOutputDevices);
 };
 
 std::optional<std::string> extractAddressFromAudioAttributes(const audio_attributes_t& attr);
