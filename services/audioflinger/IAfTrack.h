@@ -689,8 +689,8 @@ public:
 
     static constexpr std::string_view getLogHeader() {
         using namespace std::literals;
-        return "Client(pid/uid) Session Port Id"
-                "   Format Chn mask  SRate Flags Usg/Src PortVol dB PortMuted\n"sv;
+        return "Client(pid/uid) Session  PortId"
+                "   Format Chn mask  SRate   Flags Usg/Src CT  PortVolDB PortMuted\n"sv;
     };
 
     sp<IAfMmapTrack> asIAfMmapTrack() final { return this; }
