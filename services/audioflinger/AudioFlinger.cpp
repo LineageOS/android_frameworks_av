@@ -1075,6 +1075,32 @@ status_t AudioFlinger::createTrack(const media::CreateTrackRequest& _input,
     // TODO pass wrapped object around
     adjAttributionSource = std::move(validatedAttrSource).unwrapInto();
 
+    // See if we might need to invalidate before actually creating the thread.
+    const bool shouldInvalidateOnFreeze = IAfThreadBase::shouldInvalidateOnFreeze(input.flags);
+
+    sp<NotificationClient> notificationClient; // acquire notificationClient outside of AF lock.
+    if (shouldInvalidateOnFreeze) {
+        audio_utils::lock_guard _cl(clientMutex());
+        if (const auto it = mNotificationClients.find(callingPid);
+             it != mNotificationClients.end()) {
+             notificationClient = it->second;
+        }
+    }
+
+    auto checkFrozen = [&](const char* where, sp<NotificationClient> nc) {
+        if (!nc) return NO_ERROR;
+
+        const auto [frozen, freezeTime] = nc->getFrozenStatus();
+        const int deltaMs = (systemTime(SYSTEM_TIME_MONOTONIC) - freezeTime)
+                / NANOS_PER_MILLISECOND;
+        if (frozen) {
+            ALOGW("createTrack: track request denied for pid %d at %s - frozen for %d ms",
+                    adjAttributionSource.pid, where, deltaMs);
+            return PERMISSION_DENIED;
+        }
+        return NO_ERROR;
+    };
+
     DeviceIdVector selectedDeviceIds;
     audio_session_t sessionId = input.sessionId;
     if (sessionId == AUDIO_SESSION_ALLOCATE) {
@@ -1089,6 +1115,15 @@ status_t AudioFlinger::createTrack(const media::CreateTrackRequest& _input,
     if (input.selectedDeviceId != AUDIO_PORT_HANDLE_NONE) {
         selectedDeviceIds.push_back(input.selectedDeviceId);
     }
+
+    // Check to see if we are frozen.
+    if (shouldInvalidateOnFreeze) {
+        lStatus = checkFrozen("before track create", notificationClient);
+        if (lStatus != NO_ERROR) {
+            goto Exit; // lStatus reads PERMISSION_DENIED.
+        }
+    }
+
     lStatus = AudioSystem::getOutputForAttr(&localAttr, &output.outputId, sessionId, &streamType,
                                             adjAttributionSource, &input.config, input.flags,
                                             &selectedDeviceIds, &portId, &secondaryOutputs,
@@ -1166,6 +1201,25 @@ status_t AudioFlinger::createTrack(const media::CreateTrackRequest& _input,
                                       &lStatus, portId, input.audioTrackCallback, isSpatialized,
                                       isBitPerfect, &output.afTrackFlags, input.codecProvenance);
         LOG_ALWAYS_FATAL_IF((lStatus == NO_ERROR) && (track == 0));
+
+        // Double checked atomic rollback.
+        if (lStatus == NO_ERROR && shouldInvalidateOnFreeze) {
+            lStatus = checkFrozen("after track create", notificationClient);
+            if (lStatus != NO_ERROR) {
+                // We destroy the track here as the output sink will not be closed for
+                // Mixed threads; this may not be strictly necessary for Direct/Offload
+                // threads as closing the output sink will destroy associated tracks.
+                // Compare with TrackHandle::~TrackHandle; but here, the
+                // port is released on exit.
+
+                if (track != nullptr) {
+                    audio_utils::lock_guard l(thread->mutex());
+                    thread->destroyTrack_l(track);
+                }
+                // fall through, lStatus reads PERMISSION_DENIED.
+            }
+        }
+
         // we don't abort yet if lStatus != NO_ERROR; there is still work to be done regardless
 
         output.afFrameCount = thread->frameCount();
@@ -2185,6 +2239,39 @@ void AudioFlinger::onClientFrozen(pid_t pid)
     freezeThreads(mPlaybackThreads);
     freezeThreads(mRecordThreads);
     freezeThreads(mMmapThreads);
+
+    // Close any OffloadThreads or DirectThreads with a track associated with the pid.
+    // This allows early reclamation of resources.
+    if (IAfThreadBase::invalidateOnDirectFreeze() || IAfThreadBase::invalidateOnOffloadFreeze()) {
+        std::vector<audio_io_handle_t> outputsToClose;
+        for (const auto &[output, thread]: mPlaybackThreads) {
+            if (thread->shouldInvalidateOnFreeze()) {
+                audio_utils::lock_guard _tl(thread->mutex());
+                const auto tracks = thread->getTracksForPid_l(pid);
+                if (!tracks.empty()) {
+                    ALOGW_IF(tracks.size() > 1,
+                            "%s: closing shared (%zu tracks) output %d for frozen pid %d",
+                            __func__, tracks.size(), output, pid);
+                    outputsToClose.push_back(output);
+                }
+            }
+        }
+
+        if (!outputsToClose.empty()) {
+            // We must delay the invalidation until after the freeze transition
+            // to prevent creating excessive client activity during transition.
+            static constexpr auto kFreezeDelay = std::chrono::milliseconds(100);
+
+            getAsyncCallbackThread().add(std::string("asyncDirectOffloadFrozenClose"),
+                [pid, outputsToClose]() {
+                    for (const auto output : outputsToClose) {
+                        ALOGW("asyncDirectOffloadFrozenClose: closing output %d for pid %d",
+                                output, pid);
+                        AudioSystem::forceReleaseDirectOutput(output);
+                    }
+                }, kFreezeDelay);
+        }
+    }
 }
 
 void AudioFlinger::ioConfigChanged(audio_io_config_event_t event,
