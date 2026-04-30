@@ -45,6 +45,7 @@
 #include <media/stagefright/MetaData.h>
 #include <media/stagefright/Utils.h>
 
+#include <gui/Flags.h> // TODO(b/506147227) Remove with wb_media_migration
 #include <gui/GLConsumer.h>
 #include <gui/Surface.h>
 #include <gui/SurfaceComposerClient.h>
@@ -228,9 +229,6 @@ void SimplePlayer::play(const sp<IMediaSource> &source) {
 
     std::atomic_bool running(true);
     std::thread surfaceThread([this, &running]() {
-#if !COM_ANDROID_GRAPHICS_LIBGUI_FLAGS(WB_MEDIA_MIGRATION)
-        const sp<IGraphicBufferProducer> &igbp = mSurface->getIGraphicBufferProducer();
-#endif
         while (running) {
             std::unique_ptr<C2Work> work;
             {
@@ -263,20 +261,18 @@ void SimplePlayer::play(const sp<IMediaSource> &source) {
                 native_handle_delete(grallocHandle);
 
 #if COM_ANDROID_GRAPHICS_LIBGUI_FLAGS(WB_MEDIA_MIGRATION)
-                (void)mSurface->attachBuffer(&slot, buffer);
+                (void)mSurface->attachBuffer(buffer);
 
-                Surface::QueueBufferInput qbi(
-                        (work->worklets.front()->output.ordinal.timestamp * 1000ll).peekll(),
-                        false,
-                        HAL_DATASPACE_UNKNOWN,
-                        Rect(block.width(), block.height()),
-                        NATIVE_WINDOW_SCALING_MODE_SCALE_TO_WINDOW,
-                        0,
-                        Fence::NO_FENCE,
-                        0);
-                Surface::QueueBufferOutput qbo;
-                (void)mSurface->queueBuffer(slot, qbi, &qbo);
+                SurfaceQueueBufferInput qbi;
+                qbi.timestamp =
+                        (work->worklets.front()->output.ordinal.timestamp * 1000ll).peekll();
+                qbi.crop = Rect(block.width(), block.height());
+                qbi.scalingMode = NATIVE_WINDOW_SCALING_MODE_SCALE_TO_WINDOW;
+                qbi.fence = Fence::NO_FENCE;
+
+                (void)mSurface->queueBuffer(buffer, qbi);
 #else
+                const sp<IGraphicBufferProducer> &igbp = mSurface->getIGraphicBufferProducer();
                 (void)igbp->attachBuffer(&slot, buffer);
 
                 IGraphicBufferProducer::QueueBufferInput qbi(
