@@ -13,16 +13,6 @@ flag {
 }
 
 flag {
-  name: "ahardware_buffer_fetch_bugfix"
-  namespace: "codec_fwk"
-  description: "Feature flag to enabling ahardwarebuffer graphic buffer fetch (Bugfix)"
-  bug: "456253311"
-  metadata {
-    purpose: PURPOSE_BUGFIX
-  }
-}
-
-flag {
   name: "aidl_hal_input_surface"
   is_exported: true
   namespace: "codec_fwk"
