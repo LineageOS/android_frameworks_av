@@ -523,6 +523,7 @@ std::unique_ptr<AidlCameraMetadata> createDefaultCameraCharacteristics(
           ANDROID_STATISTICS_FACE_DETECT_MODE,
           ANDROID_FLASH_MODE,
           ANDROID_FLASH_STATE,
+          ANDROID_INFO_DEVICE_TYPE,
           ANDROID_JPEG_AVAILABLE_THUMBNAIL_SIZES,
           ANDROID_JPEG_QUALITY,
           ANDROID_JPEG_THUMBNAIL_QUALITY,
