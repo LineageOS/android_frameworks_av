@@ -93,6 +93,17 @@ class VirtualCameraSessionContext {
   std::shared_ptr<EglFrameBuffer> fetchOrCreateEglFramebuffer(
       const EGLDisplay eglDisplay, int streamId, int bufferId) EXCLUDES(mLock);
 
+  // Get or create YUV hardware buffer for BLOB rendering.
+  std::shared_ptr<AHardwareBuffer> fetchOrCreateYuvHardwareBuffer(int streamId,
+                                                                  int width,
+                                                                  int height)
+      EXCLUDES(mLock);
+
+  // Get or create YUV framebuffer for BLOB rendering.
+  std::shared_ptr<EglFrameBuffer> fetchOrCreateYuvFramebuffer(
+      const EGLDisplay eglDisplay, int streamId, int width, int height)
+      EXCLUDES(mLock);
+
   // Returns set of all stream ids managed by this instance.
   std::set<int> getStreamIds() const EXCLUDES(mLock);
 
@@ -154,6 +165,12 @@ class VirtualCameraSessionContext {
   std::set<int> mFrameQueue GUARDED_BY(mLock);
 
   std::map<int, int> mOutputToInputStreamMap GUARDED_BY(mLock);
+
+  std::map<int, std::shared_ptr<AHardwareBuffer>> mCachedYuvHardwareBuffers
+      GUARDED_BY(mLock);
+
+  std::map<int, std::shared_ptr<EglFrameBuffer>> mCachedYuvFramebuffers
+      GUARDED_BY(mLock);
 
   const bool mIsMultiInputStreamEnabled;
   std::atomic<bool> mInFatalError{false};

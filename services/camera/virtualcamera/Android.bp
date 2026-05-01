@@ -36,6 +36,7 @@ cc_defaults {
         "android.hardware.camera.metadata-V2-ndk",
         "android.hardware.camera.provider-V2-ndk",
         "libaidlcommonsupport",
+        "libyuv",
         "virtual_camera_service_aidl-ndk",
     ],
     cflags: [

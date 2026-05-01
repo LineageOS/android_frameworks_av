@@ -56,6 +56,7 @@
 #include "system/camera_metadata.h"
 #include "ui/GraphicBuffer.h"
 #include "util/AidlUtil.h"
+#include "util/EglUtil.h"
 #include "util/MetadataUtil.h"
 #include "util/Util.h"
 
@@ -171,19 +172,58 @@ HalStream getHalStream(const Stream& stream) {
   if (stream.format == PixelFormat::IMPLEMENTATION_DEFINED) {
     // If format is implementation defined we need it to override
     // it with actual format.
-    // TODO(b/301023410) Override with the format based on the
-    // camera configuration, once we support more formats.
-    halStream.overrideFormat = PixelFormat::YCBCR_420_888;
+    // On Cuttlefish/SwiftShader, YUV AHBs are often not supportable by the
+    // client's GPU driver. Fallback to RGBA if YUV target extension is missing.
+    halStream.overrideFormat =
+        !flags::virtual_camera_yuv_target_extension_fallback() ||
+                isYuvTargetExtensionSupported()
+            ? PixelFormat::YCBCR_420_888
+            : PixelFormat::RGBA_8888;
   } else {
     halStream.overrideFormat = stream.format;
   }
   halStream.overrideDataSpace = stream.dataSpace;
 
-  halStream.producerUsage = static_cast<BufferUsage>(
-      static_cast<int64_t>(stream.usage) |
-      static_cast<int64_t>(BufferUsage::CAMERA_OUTPUT) |
-      static_cast<int64_t>(BufferUsage::GPU_RENDER_TARGET) |
-      static_cast<int64_t>(BufferUsage::CPU_WRITE_OFTEN));
+  uint64_t usage = static_cast<uint64_t>(stream.usage) |
+                   static_cast<uint64_t>(BufferUsage::CAMERA_OUTPUT);
+
+  if (isYuvTargetExtensionSupported()) {
+    usage |= static_cast<uint64_t>(BufferUsage::GPU_RENDER_TARGET);
+  } else if (flags::virtual_camera_yuv_target_extension_fallback()) {
+    // If we are in CPU fallback mode, we should NOT have GPU_RENDER_TARGET
+    // for YUV/BLOB streams, as minigbm might reject it when combined with
+    // CAMERA_OUTPUT.
+    if (halStream.overrideFormat == PixelFormat::BLOB ||
+        halStream.overrideFormat == PixelFormat::YCBCR_420_888 ||
+        stream.format == PixelFormat::YV12 ||
+        stream.format == PixelFormat::Y16) {
+      usage &= ~static_cast<uint64_t>(BufferUsage::GPU_RENDER_TARGET);
+    } else {
+      // For RGBA formats (including overridden IMPLEMENTATION_DEFINED),
+      // we still need to render to them via GLES before any CPU conversion.
+      usage |= static_cast<uint64_t>(BufferUsage::GPU_RENDER_TARGET);
+    }
+
+    if (halStream.overrideFormat == PixelFormat::BLOB) {
+      // Bypassing CAMERA_OUTPUT for BLOBs in CPU fallback mode:
+      // Since we are a software producer (using libjpeg on the CPU) rather than
+      // a hardware ISP, using the hardware-level CAMERA_OUTPUT flag is
+      // semantically incorrect here. It forces minigbm/SwiftShader to attempt a
+      // hardware-backed 2D Vulkan texture allocation. Overwriting the usage
+      // entirely allows minigbm to safely allocate raw ashmem instead.
+      usage = static_cast<uint64_t>(BufferUsage::CPU_WRITE_OFTEN) |
+              static_cast<uint64_t>(BufferUsage::CPU_READ_OFTEN) |
+              static_cast<uint64_t>(BufferUsage::SENSOR_DIRECT_DATA);
+    } else if (halStream.overrideFormat == PixelFormat::YCBCR_420_888 ||
+               stream.format == PixelFormat::IMPLEMENTATION_DEFINED) {
+      usage |= static_cast<uint64_t>(BufferUsage::CPU_WRITE_OFTEN);
+    }
+  }
+  halStream.producerUsage = static_cast<BufferUsage>(usage);
+
+  ALOGI("createHalStream: stream id %d, format %d, producerUsage 0x%" PRIx64,
+        stream.id, static_cast<int>(halStream.overrideFormat),
+        static_cast<int64_t>(halStream.producerUsage));
 
   halStream.supportOffline = false;
   return halStream;
@@ -449,6 +489,12 @@ ndk::ScopedAStatus VirtualCameraSession::configureStreams(
   mSessionContext.removeStreamsNotInStreamConfiguration(
       in_requestedConfiguration);
 
+  if (in_requestedConfiguration.streams.empty()) {
+    ALOGE("%s: Requested configuration has no streams.", __func__);
+    close();
+    return cameraStatus(Status::ILLEGAL_ARGUMENT);
+  }
+
   const std::vector<Stream>& streams = in_requestedConfiguration.streams;
   std::vector<HalStream>& halStreams = *_aidl_return;
   halStreams.clear();
@@ -625,8 +671,8 @@ ndk::ScopedAStatus VirtualCameraSession::configureMultiStream(
 
       renderThread->flush();
     } else {
-      ALOGE("No input configuration found for %dx%d:%d", inputConfig->width,
-            inputConfig->height, static_cast<int32_t>(inputConfig->imageFormat));
+      ALOGV("No input configuration found for %dx%d:%d", stream.width,
+            stream.height, static_cast<int32_t>(stream.format));
     }
   }
 

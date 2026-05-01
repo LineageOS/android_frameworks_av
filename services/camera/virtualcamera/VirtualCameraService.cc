@@ -224,7 +224,7 @@ ndk::ScopedAStatus verifyRequiredEglExtensions() {
   EglDisplayContext context;
   for (const char* eglExtension : kRequiredEglExtensions) {
     if (!isGlExtensionSupported(eglExtension)) {
-      ALOGE("%s not supported", eglExtension);
+      ALOGI("%s not supported", eglExtension);
       return ndk::ScopedAStatus::fromExceptionCodeWithMessage(
           EX_UNSUPPORTED_OPERATION,
           fmt::format("Cannot create virtual camera, because required EGL "
@@ -242,13 +242,46 @@ ndk::ScopedAStatus verifyHardwareBufferSupport() {
       .width = static_cast<uint32_t>(kVgaWidth),
       .height = static_cast<uint32_t>(kVgaHeight),
       .layers = 1,
-      .format = kHardwareBufferFormat,
-      .usage = kHardwareBufferUsage,
+      .format = kDefaultInputSurfaceFormat,
+      .usage = kGpuFramebufferUsage,
       .rfu0 = 0,
       .rfu1 = 0};
   if (AHardwareBuffer_isSupported(&desc)) {
     return ndk::ScopedAStatus::ok();
   }
+
+  if (flags::virtual_camera_yuv_target_extension_fallback()) {
+    // Fallback: check if we can allocate RGBA for GPU rendering (to be read by
+    // CPU) and YUV for CPU libyuv conversion (to be written by CPU).
+    static constexpr AHardwareBuffer_Desc rgbaFallbackDesc{
+        .width = static_cast<uint32_t>(kVgaWidth),
+        .height = static_cast<uint32_t>(kVgaHeight),
+        .layers = 1,
+        .format = AHARDWAREBUFFER_FORMAT_R8G8B8A8_UNORM,
+        .usage = kGpuFramebufferUsage,
+        .rfu0 = 0,
+        .rfu1 = 0};
+
+    static constexpr AHardwareBuffer_Desc yuvFallbackDesc{
+        .width = static_cast<uint32_t>(kVgaWidth),
+        .height = static_cast<uint32_t>(kVgaHeight),
+        .layers = 1,
+        .format = kDefaultInputSurfaceFormat,
+        .usage = kCpuOnlyBufferUsage,
+        .rfu0 = 0,
+        .rfu1 = 0};
+
+    if (AHardwareBuffer_isSupported(&rgbaFallbackDesc) &&
+        AHardwareBuffer_isSupported(&yuvFallbackDesc)) {
+      ALOGI(
+          "%s: YUV GPU rendering unsupported, but RGBA and CPU YUV are "
+          "supported. "
+          "Virtual camera will use CPU fallback.",
+          __func__);
+      return ndk::ScopedAStatus::ok();
+    }
+  }
+
   ALOGE("%s: Hardware buffer allocation is unsupported for required formats",
         __func__);
   return ndk::ScopedAStatus::fromExceptionCodeWithMessage(
@@ -304,8 +337,15 @@ ndk::ScopedAStatus VirtualCameraService::registerCameraNoCheck(
   if (mCheckHardwareRequirements) {
     auto status = verifyRequiredEglExtensions();
     if (!status.isOk()) {
-      *_aidl_return = false;
-      return status;
+      if (!flags::virtual_camera_yuv_target_extension_fallback()) {
+        *_aidl_return = false;
+        return status;
+      }
+
+      ALOGI(
+          "%s: EGL extensions missing. Virtual camera will operate in CPU "
+          "fallback mode.",
+          __func__);
     }
 
     status = verifyHardwareBufferSupport();

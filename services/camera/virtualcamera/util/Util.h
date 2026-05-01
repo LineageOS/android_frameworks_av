@@ -37,10 +37,21 @@ namespace android {
 namespace companion {
 namespace virtualcamera {
 
-constexpr int kHardwareBufferUsage = AHARDWAREBUFFER_USAGE_GPU_FRAMEBUFFER |
+// The default format required for the input Surface provided to the Virtual Camera owner.
+constexpr int kDefaultInputSurfaceFormat = AHARDWAREBUFFER_FORMAT_Y8Cb8Cr8_420;
+
+// Usage flags for buffers that the GPU will render into.
+constexpr int kGpuFramebufferUsage = AHARDWAREBUFFER_USAGE_GPU_FRAMEBUFFER |
                                      AHARDWAREBUFFER_USAGE_CPU_READ_OFTEN |
                                      AHARDWAREBUFFER_USAGE_CPU_WRITE_OFTEN;
-constexpr int kHardwareBufferFormat = AHARDWAREBUFFER_FORMAT_Y8Cb8Cr8_420;
+
+// Usage flags for buffers that are only written/read by the CPU.
+constexpr int kCpuOnlyBufferUsage = AHARDWAREBUFFER_USAGE_CPU_READ_OFTEN |
+                                    AHARDWAREBUFFER_USAGE_CPU_WRITE_OFTEN;
+
+// Allocate shared AHardwareBuffer with given dimensions and format.
+std::shared_ptr<AHardwareBuffer> allocateHardwareBuffer(
+    int width, int height, uint32_t format, uint64_t usage);
 
 // RAII utility class to safely lock AHardwareBuffer and obtain android_ycbcr
 // structure describing YUV plane layout.
@@ -48,7 +59,8 @@ constexpr int kHardwareBufferFormat = AHARDWAREBUFFER_FORMAT_Y8Cb8Cr8_420;
 // Access to the buffer is locked immediatelly afer construction.
 class YCbCrLockGuard {
  public:
-  YCbCrLockGuard(std::shared_ptr<AHardwareBuffer> hwBuffer, uint32_t usageFlags);
+  YCbCrLockGuard(std::shared_ptr<AHardwareBuffer> hwBuffer, uint32_t usageFlags,
+                 sp<Fence> fence = nullptr);
   YCbCrLockGuard(YCbCrLockGuard&& other) = default;
   ~YCbCrLockGuard();
 

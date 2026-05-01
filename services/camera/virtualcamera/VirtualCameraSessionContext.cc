@@ -22,6 +22,7 @@
 
 #include "VirtualCameraStream.h"
 #include "aidl/android/hardware/camera/device/StreamConfiguration.h"
+#include "util/Util.h"
 
 namespace android {
 namespace companion {
@@ -55,6 +56,8 @@ void VirtualCameraSessionContext::clearStreams() {
   ALOGV("%s", __func__);
   std::lock_guard<std::mutex> lock(mLock);
   mStreams.clear();
+  mCachedYuvHardwareBuffers.clear();
+  mCachedYuvFramebuffers.clear();
 }
 
 bool VirtualCameraSessionContext::importBuffersFromCaptureRequest(
@@ -166,6 +169,70 @@ VirtualCameraSessionContext::fetchOrCreateEglFramebuffer(
   }
   VirtualCameraStream& stream = *it->second;
   return stream.getEglFrameBuffer(eglDisplay, bufferId);
+}
+
+std::shared_ptr<AHardwareBuffer>
+VirtualCameraSessionContext::fetchOrCreateYuvHardwareBuffer(const int streamId,
+                                                            const int width,
+                                                            const int height) {
+  std::lock_guard<std::mutex> lock(mLock);
+  auto it = mCachedYuvHardwareBuffers.find(streamId);
+  if (it != mCachedYuvHardwareBuffers.end()) {
+    AHardwareBuffer_Desc desc;
+    AHardwareBuffer_describe(it->second.get(), &desc);
+    if (desc.width == static_cast<uint32_t>(width) &&
+        desc.height == static_cast<uint32_t>(height)) {
+      return it->second;
+    }
+  }
+
+  std::shared_ptr<AHardwareBuffer> hwBuffer = allocateHardwareBuffer(
+      width, height, kDefaultInputSurfaceFormat, kCpuOnlyBufferUsage);
+  if (hwBuffer == nullptr) {
+    ALOGE("%s: Failed to allocate hardware buffer for YUV buffer", __func__);
+    return nullptr;
+  }
+
+  mCachedYuvHardwareBuffers[streamId] = hwBuffer;
+  return hwBuffer;
+}
+
+std::shared_ptr<EglFrameBuffer>
+VirtualCameraSessionContext::fetchOrCreateYuvFramebuffer(
+    const EGLDisplay eglDisplay, const int streamId, const int width,
+    const int height) {
+  std::lock_guard<std::mutex> lock(mLock);
+  auto it = mCachedYuvFramebuffers.find(streamId);
+  if (it != mCachedYuvFramebuffers.end() && it->second->getWidth() == width &&
+      it->second->getHeight() == height) {
+    return it->second;
+  }
+
+  auto it_hw = mCachedYuvHardwareBuffers.find(streamId);
+  std::shared_ptr<AHardwareBuffer> hwBuffer;
+  if (it_hw != mCachedYuvHardwareBuffers.end()) {
+    AHardwareBuffer_Desc desc;
+    AHardwareBuffer_describe(it_hw->second.get(), &desc);
+    if (desc.width == static_cast<uint32_t>(width) &&
+        desc.height == static_cast<uint32_t>(height)) {
+      hwBuffer = it_hw->second;
+    }
+  }
+
+  if (hwBuffer == nullptr) {
+    hwBuffer = allocateHardwareBuffer(width, height, kDefaultInputSurfaceFormat,
+                                      kGpuFramebufferUsage);
+    if (hwBuffer == nullptr) {
+      ALOGE("%s: Failed to allocate hardware buffer for YUV buffer", __func__);
+      return nullptr;
+    }
+    mCachedYuvHardwareBuffers[streamId] = hwBuffer;
+  }
+
+  auto framebuffer = std::make_shared<EglFrameBuffer>(eglDisplay, hwBuffer);
+  mCachedYuvFramebuffers[streamId] = framebuffer;
+
+  return framebuffer;
 }
 
 std::set<int> VirtualCameraSessionContext::getStreamIds() const {

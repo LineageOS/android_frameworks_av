@@ -23,7 +23,9 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <memory>
+#include <optional>
 #include <vector>
 
 #include "Exif.h"
@@ -123,6 +125,8 @@ class VirtualCameraImageTransformingHandler : public VirtualCameraImageHandler {
       EglFrameBuffer& framebuffer, sp<Fence> fence = nullptr,
       std::optional<Rect> viewport = std::nullopt);
 
+  std::shared_ptr<EglFrameBuffer> getRgbaFramebuffer(int streamId);
+
   VirtualCameraSessionContext& mSessionContext;
 
   // EGL helpers - constructed and accessed only from capture thread.
@@ -130,6 +134,13 @@ class VirtualCameraImageTransformingHandler : public VirtualCameraImageHandler {
   std::unique_ptr<EglTextureProgram> mEglTextureYuvProgram;
   std::unique_ptr<EglTextureProgram> mEglTextureRgbProgram;
   std::unique_ptr<EglSurfaceTexture> mEglSurfaceTexture;
+
+  // Cache for intermediate RGBA framebuffers to avoid per-frame allocations.
+  std::map<int, std::shared_ptr<EglFrameBuffer>> mCachedRgbaFramebuffers;
+  std::shared_ptr<EglFrameBuffer> mCachedThumbnailFramebuffer;
+  std::shared_ptr<AHardwareBuffer> mCachedThumbnailYuvBuffer;
+
+  const bool mUseCpuFallback;
 };
 
 }  // namespace virtualcamera
