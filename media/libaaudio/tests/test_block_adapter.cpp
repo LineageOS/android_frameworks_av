@@ -73,7 +73,8 @@ public:
 
     int32_t onProcessFixedBlock(uint8_t *buffer, int32_t numBytes) override {
         int32_t frameCount = numBytes / sizeof(int32_t);
-        return checkSequence((int32_t *) buffer, frameCount);
+        (void) checkSequence((int32_t *) buffer, frameCount);  // EXPECTs internally.
+        return numBytes;
     }
 
     // Simulate audio input from a variable sized callback.
@@ -101,7 +102,7 @@ public:
     int32_t onProcessFixedBlock(uint8_t *buffer, int32_t numBytes) override {
         int32_t frameCount = numBytes / sizeof(int32_t);
         fillSequence((int32_t *) buffer, frameCount);
-        return 0;
+        return numBytes;
     }
 
     // Simulate audio output from a variable sized callback.
