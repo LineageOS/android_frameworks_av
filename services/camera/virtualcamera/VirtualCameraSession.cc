@@ -185,7 +185,8 @@ HalStream getHalStream(const Stream& stream) {
   halStream.overrideDataSpace = stream.dataSpace;
 
   uint64_t usage = static_cast<uint64_t>(stream.usage) |
-                   static_cast<uint64_t>(BufferUsage::CAMERA_OUTPUT);
+                   static_cast<uint64_t>(BufferUsage::CAMERA_OUTPUT) |
+                   static_cast<uint64_t>(BufferUsage::CPU_WRITE_OFTEN);
 
   if (isYuvTargetExtensionSupported()) {
     usage |= static_cast<uint64_t>(BufferUsage::GPU_RENDER_TARGET);
@@ -214,9 +215,6 @@ HalStream getHalStream(const Stream& stream) {
       usage = static_cast<uint64_t>(BufferUsage::CPU_WRITE_OFTEN) |
               static_cast<uint64_t>(BufferUsage::CPU_READ_OFTEN) |
               static_cast<uint64_t>(BufferUsage::SENSOR_DIRECT_DATA);
-    } else if (halStream.overrideFormat == PixelFormat::YCBCR_420_888 ||
-               stream.format == PixelFormat::IMPLEMENTATION_DEFINED) {
-      usage |= static_cast<uint64_t>(BufferUsage::CPU_WRITE_OFTEN);
     }
   }
   halStream.producerUsage = static_cast<BufferUsage>(usage);
