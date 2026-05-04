@@ -5936,15 +5936,11 @@ TEST_F_WITH_FLAGS(
 }
 
 class AudioPolicyManagerTestHwAudioSource : public AudioPolicyManagerTestVolumeGroupID {
-
 protected:
-
     void SetUp() override;
     void TearDown() override;
-
     void init();
     audio_port_handle_t startSource(sp<DeviceDescriptor> sourceDevice);
-
     sp<DeviceDescriptor> mMicDevice = nullptr;
     sp<DeviceDescriptor> mMicDeviceWithGain = nullptr;
     audio_attributes_t mMediaAttr;
@@ -5964,7 +5960,6 @@ void AudioPolicyManagerTestHwAudioSource::TearDown() {
 
 void AudioPolicyManagerTestHwAudioSource::init() {
     auto devices = mManager->getAvailableInputDevices();
-
     for (auto device : devices) {
         if (device->type() == AUDIO_DEVICE_IN_BUILTIN_MIC) {
             if (device->address().compare("mic_with_gain") == 0) {
@@ -5972,57 +5967,42 @@ void AudioPolicyManagerTestHwAudioSource::init() {
             } else {
                 mMicDevice = device;
             }
-
             if (mMicDevice != nullptr && mMicDeviceWithGain != nullptr) {
                 break;
             }
         }
     }
-
     ALOGI("%s: mMicDevice %s mMicDeviceWithGain %s",
           __func__, mMicDevice == nullptr ? "none" : mMicDevice->toString().c_str(),
           mMicDeviceWithGain == nullptr ? "none" : mMicDeviceWithGain->toString().c_str());
-
     EXPECT_NE(nullptr, mMicDevice);
     EXPECT_NE(nullptr, mMicDeviceWithGain);
-
-
     mMediaAttr = AUDIO_ATTRIBUTES_INITIALIZER;
     mMediaAttr.usage = AUDIO_USAGE_MEDIA;
     mMediaAttr.source = AUDIO_SOURCE_INVALID;
-
     status_t status = mManager->getVolumeGroupFromAudioAttributes(
             mMediaAttr, mMediaVg, true /*fallbackOnDefault*/);
-
     EXPECT_EQ(status, NO_ERROR);
 }
 
 audio_port_handle_t AudioPolicyManagerTestHwAudioSource::startSource(
         sp<DeviceDescriptor> sourceDevice) {
-
     struct audio_port_config micConfig;
     sourceDevice->toAudioPortConfig(&micConfig);
     audio_port_handle_t sourceId;
-
     status_t status = mManager->startAudioSource(&micConfig,
                                               &mMediaAttr,
                                               &sourceId,
                                               1234 /*uid*/);
-
     EXPECT_EQ(status, OK);
     EXPECT_NE(sourceId, AUDIO_PORT_HANDLE_NONE);
     return sourceId;
 }
 
 TEST_F(AudioPolicyManagerTestHwAudioSource, StartSource) {
-
-
     audio_port_handle_t sourceId = startSource(mMicDevice);
-
     const struct audio_patch *lastPatch = mClient->getLastAddedPatch();
-
     ASSERT_EQ(mMicDevice->getId(), lastPatch->sources[0].id);
-
     mManager->stopAudioSource(sourceId);
 }
 
@@ -6031,33 +6011,22 @@ TEST_F(AudioPolicyManagerTestHwAudioSource, SoftwareVolume) {
     int maxIndex;
     status_t status = mManager->getMaxVolumeIndexForGroup(mMediaVg, maxIndex);
     EXPECT_EQ(status, NO_ERROR);
-
     int minIndex;
     status = mManager->getMinVolumeIndexForGroup(mMediaVg, minIndex);
     EXPECT_EQ(status, NO_ERROR);
-
     EXPECT_GT(maxIndex, minIndex);
-
     audio_port_handle_t sourceId = startSource(mMicDevice);
-
     const struct audio_patch *lastPatch = mClient->getLastAddedPatch();
-
     audio_devices_t mediaDeviceType = lastPatch->sinks[0].ext.device.type;
-
     status = mManager->setVolumeIndexForGroup(mMediaVg, uid, minIndex, false /*muted*/,
                                               mediaDeviceType);
     EXPECT_EQ(status, NO_ERROR);
-
     mClient->resetPortVolumes();
-
     status = mManager->setVolumeIndexForGroup(mMediaVg, uid, maxIndex, false /*muted*/,
                                               mediaDeviceType);
     EXPECT_EQ(status, NO_ERROR);
-
     float volume = mClient->getPortVolume(mMicDevice->getId());
-
     ASSERT_NE(-1., volume);
-
     mManager->stopAudioSource(sourceId);
 }
 
@@ -6066,35 +6035,23 @@ TEST_F(AudioPolicyManagerTestHwAudioSource, HardwareVolume) {
     int maxIndex;
     status_t status = mManager->getMaxVolumeIndexForGroup(mMediaVg, maxIndex);
     EXPECT_EQ(status, NO_ERROR);
-
     int minIndex;
     status = mManager->getMinVolumeIndexForGroup(mMediaVg, minIndex);
     EXPECT_EQ(status, NO_ERROR);
-
     EXPECT_GT(maxIndex, minIndex);
-
     audio_port_handle_t sourceId = startSource(mMicDeviceWithGain);
-
     const struct audio_patch *lastPatch = mClient->getLastAddedPatch();
-
     audio_devices_t mediaDeviceType = lastPatch->sinks[0].ext.device.type;
-
     status = mManager->setVolumeIndexForGroup(mMediaVg, uid, minIndex, false /*muted*/,
                                               mediaDeviceType);
     EXPECT_EQ(status, NO_ERROR);
-
     mClient->resetPortConfigurations();
-
     status = mManager->setVolumeIndexForGroup(mMediaVg, uid, maxIndex, false /*muted*/,
                                               mediaDeviceType);
     EXPECT_EQ(status, NO_ERROR);
-
     struct audio_port_config *config = mClient->getPortConfiguration(mMicDeviceWithGain->getId());
-
     ASSERT_NE(nullptr, config);
-
     ASSERT_NE(0, (config->config_mask & AUDIO_PORT_CONFIG_GAIN));
-
     mManager->stopAudioSource(sourceId);
 }
 
