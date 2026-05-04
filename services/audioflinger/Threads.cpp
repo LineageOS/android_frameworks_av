@@ -630,6 +630,29 @@ const char* IAfThreadBase::threadTypeToString(ThreadBase::type_t type)
     }
 }
 
+/* static */
+bool IAfThreadBase::invalidateOnDirectFreeze() {
+    static const bool invalidate =
+            property_get_bool("persist.audio.direct_freeze_invalidate", false);
+    return invalidate;
+}
+
+/* static */
+bool IAfThreadBase::invalidateOnOffloadFreeze() {
+    static const bool invalidate =
+            property_get_bool("persist.audio.offload_freeze_invalidate", true);
+    return invalidate;
+}
+
+/* static */
+bool IAfThreadBase::shouldInvalidateOnFreeze(audio_output_flags_t flags) {
+    // Direct Threads set only AUDIO_OUTPUT_FLAG_DIRECT and not AUDIO_OUTPUT_FLAG_COMPRESS_OFFLOAD
+    // Offload Threads set both AUDIO_OUTPUT_FLAG_DIRECT and AUDIO_OUTPUT_FLAG_COMPRESS_OFFLOAD
+    return ((flags & (AUDIO_OUTPUT_FLAG_DIRECT | AUDIO_OUTPUT_FLAG_COMPRESS_OFFLOAD)) ==
+                AUDIO_OUTPUT_FLAG_DIRECT && invalidateOnDirectFreeze()) ||
+           ((flags & AUDIO_OUTPUT_FLAG_COMPRESS_OFFLOAD) != 0 && invalidateOnOffloadFreeze());
+}
+
 ThreadBase::ThreadBase(const sp<IAfThreadCallback>& afThreadCallback, audio_io_handle_t id,
         type_t type, bool systemReady, bool isOut, AudioStreamIn* input, AudioStreamOut* output)
     :   Thread(false /*canCallJava*/),
@@ -1793,6 +1816,16 @@ std::vector<audio_port_handle_t> ThreadBase::invalidateTracksForPid_l(pid_t pid)
         }
     }
     return portIds;
+}
+
+std::vector<sp<IAfTrackBase>> ThreadBase::getTracksForPid_l(pid_t pid) const {
+    std::vector<sp<IAfTrackBase>> tracks;
+    for (const auto& t : mTracks) {
+        if (t->creatorPid() == pid && t->isExternalTrack()) {
+            tracks.push_back(t);
+        }
+    }
+    return tracks;
 }
 
 void ThreadBase::onEffectEnable(const sp<IAfEffectModule>& effect) {

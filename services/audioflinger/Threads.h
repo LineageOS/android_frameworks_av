@@ -590,6 +590,9 @@ public:
     // returns the port IDs of the tracks invalidated.
     std::vector<audio_port_handle_t> invalidateTracksForPid_l(pid_t pid) REQUIRES(mutex());
 
+    // getTracksForPid_l returns tracks associated with pid.
+    std::vector<sp<IAfTrackBase>> getTracksForPid_l(pid_t pid) const override REQUIRES(mutex());
+
     void onEffectEnable(const sp<IAfEffectModule>& effect) final EXCLUDES_ThreadBase_Mutex;
     void onEffectDisable(const sp<IAfEffectModule>& effect) final EXCLUDES_ThreadBase_Mutex;
 
@@ -1064,6 +1067,11 @@ protected:
     status_t initCheck() const final EXCLUDES_ThreadBase_Mutex {
         audio_utils::lock_guard _l(mutex());
         return initCheck_l();
+    }
+
+    bool shouldInvalidateOnFreeze() const final {
+        return (type() == DIRECT && invalidateOnDirectFreeze()) ||
+               (type() == OFFLOAD && invalidateOnOffloadFreeze());
     }
 
     bool isStreamInitialized_l() const final REQUIRES(mutex()) {

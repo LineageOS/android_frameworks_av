@@ -157,11 +157,15 @@ public:
     static std::string formatToString(audio_format_t format);  // compliant for MediaMetrics
     static bool isValidPcmSinkChannelMask(audio_channel_mask_t channelMask);
     static bool isValidPcmSinkFormat(audio_format_t format);
+    static bool invalidateOnDirectFreeze();
+    static bool invalidateOnOffloadFreeze();
+    static bool shouldInvalidateOnFreeze(audio_output_flags_t flags);
 
     virtual status_t readyToRun() = 0;
     virtual void clearPowerManager() EXCLUDES_ThreadBase_Mutex = 0;
     virtual status_t initCheck_l() const REQUIRES(mutex()) = 0;
     virtual status_t initCheck() const EXCLUDES_ThreadBase_Mutex = 0;
+    virtual bool shouldInvalidateOnFreeze() const = 0;
     virtual type_t type() const = 0;
     virtual bool isDuplicating() const = 0;
     virtual audio_io_handle_t id() const = 0;
@@ -384,6 +388,9 @@ public:
 
     virtual void onClientUnfrozen(pid_t pid) EXCLUDES_ThreadBase_Mutex = 0;
     virtual void onClientFrozen(pid_t pid) EXCLUDES_ThreadBase_Mutex = 0;
+
+    virtual std::vector<sp<IAfTrackBase>> getTracksForPid_l(pid_t pid) const
+            REQUIRES(mutex()) = 0;
 
     virtual void onEffectEnable(const sp<IAfEffectModule>& effect) EXCLUDES_ThreadBase_Mutex = 0;
     virtual void onEffectDisable(const sp<IAfEffectModule>& effect) EXCLUDES_ThreadBase_Mutex = 0;
