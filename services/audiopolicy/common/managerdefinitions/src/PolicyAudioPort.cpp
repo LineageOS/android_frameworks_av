@@ -281,4 +281,11 @@ status_t PolicyAudioPort::checkAudioProfile(
 
 }
 
+PolicyAudioPort::~PolicyAudioPort() = default;
+
+sp<HwModule> PolicyAudioPort::getModule() const
+{
+    return mModule;
+}
+
 } // namespace android
