@@ -46,6 +46,7 @@ cc_library_headers {
 
 cc_library {
     name: "libaudiofoundation",
+    host_supported: true,
     vendor_available: true,
     double_loadable: true,
 
@@ -68,6 +69,7 @@ cc_library {
         "libaudioutils",
         "libbase",
         "libbinder",
+        "libcutils",
         "liblog",
         "libmedia_helper",
         "libutils",
