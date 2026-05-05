@@ -39,8 +39,6 @@
 
 #include <system/camera_metadata.h>
 
-#include <android/hardware/ICameraServiceListener.h>
-
 namespace android {
 
 namespace hardware {
@@ -106,8 +104,6 @@ status_t CameraStatus::readFromParcel(const android::Parcel* parcel) {
     res = parcel->readInt32(&deviceId);
     return res;
 }
-
-CameraStatus::CameraStatus() : status(ICameraServiceListener::STATUS_PRESENT) {}
 
 } // namespace hardware
 

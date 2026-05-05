@@ -775,12 +775,6 @@ public:
         // No op
         return binder::Status::ok();
     }
-    virtual binder::Status onStatusChangedBatched(
-            [[maybe_unused]] const std::vector<hardware::CameraStatus>& cameraStatuses,
-            [[maybe_unused]] const std::vector<hardware::TorchStatus>& torchStatuses) {
-        // No op
-        return binder::Status::ok();
-    }
 };
 
 class TestCameraDeviceCallbacks : public hardware::camera2::BnCameraDeviceCallbacks {
