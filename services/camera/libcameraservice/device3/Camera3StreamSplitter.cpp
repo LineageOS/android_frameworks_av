@@ -430,8 +430,14 @@ status_t Camera3StreamSplitter::notifyBufferReleased(const sp<GraphicBuffer>& bu
     Mutex::Autolock lock(mMutex);
 
     uint64_t bufferId = buffer->getId();
-    std::unique_ptr<BufferTracker> tracker_ptr = std::move(mBuffers[bufferId]);
-    mBuffers.erase(bufferId);
+    auto it = mBuffers.find(bufferId);
+    if (it == mBuffers.end()) {
+        ALOGW("%s: Buffer %" PRIu64 " is not being tracked", __FUNCTION__, bufferId);
+        return OK;
+    }
+
+    std::unique_ptr<BufferTracker> tracker_ptr = std::move(it->second);
+    mBuffers.erase(it);
 
     return OK;
 }
@@ -568,11 +574,17 @@ void Camera3StreamSplitter::onFrameReplaced(const BufferItem& item) {
 void Camera3StreamSplitter::decrementBufRefCountLocked(uint64_t id, size_t surfaceId) {
     ATRACE_CALL();
 
-    if (mBuffers[id] == nullptr) {
+    auto it = mBuffers.find(id);
+    if (it == mBuffers.end()) {
+        ALOGW("%s: Buffer %" PRIu64 " is not being tracked", __FUNCTION__, id);
         return;
     }
 
-    size_t referenceCount = mBuffers[id]->decrementReferenceCountLocked(surfaceId);
+    if (it->second == nullptr) {
+        return;
+    }
+
+    size_t referenceCount = it->second->decrementReferenceCountLocked(surfaceId);
     if (referenceCount > 0) {
         return;
     }
@@ -582,8 +594,8 @@ void Camera3StreamSplitter::decrementBufRefCountLocked(uint64_t id, size_t surfa
     // releaseBuffer, to avoid the case where the same bufferId is acquired in
     // attachBufferToOutputs resulting in a new BufferTracker with same bufferId
     // overwrites the current one.
-    std::unique_ptr<BufferTracker> tracker_ptr = std::move(mBuffers[id]);
-    mBuffers.erase(id);
+    std::unique_ptr<BufferTracker> tracker_ptr = std::move(it->second);
+    mBuffers.erase(it);
 
     uint64_t bufferId = tracker_ptr->getBuffer()->getId();
 

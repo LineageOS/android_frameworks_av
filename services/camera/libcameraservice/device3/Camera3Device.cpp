@@ -4570,6 +4570,7 @@ status_t Camera3Device::RequestThread::updateOngoingRepeatingRequest(const Surfa
     }
 
     sp<CaptureRequest> curRequest = *mRepeatingRequests.begin();
+    sp<CaptureRequest> newRequest = new CaptureRequest(*curRequest);
     std::vector<int32_t> outputStreamIds;
     Vector<sp<camera3::Camera3OutputStreamInterface>> outputStreams;
     for (const auto& [key, value] : surfaceMap) {
@@ -4588,8 +4589,9 @@ status_t Camera3Device::RequestThread::updateOngoingRepeatingRequest(const Surfa
         }
         outputStreams.push(stream);
     }
-    curRequest->mOutputStreams = outputStreams;
-    curRequest->mOutputSurfaces = surfaceMap;
+    newRequest->mOutputStreams = outputStreams;
+    newRequest->mOutputSurfaces = surfaceMap;
+    *mRepeatingRequests.begin() = newRequest;
 
     ALOGV("RequestThread::%s", __FUNCTION__);
     return OK;
