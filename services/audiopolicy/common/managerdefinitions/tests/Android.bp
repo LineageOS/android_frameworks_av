@@ -48,6 +48,7 @@ cc_test {
 
     srcs: [
         ":libaudiopolicycomponents_core",
+        "AudioProfileVectorTest.cpp",
         "DeviceDescriptorTest.cpp",
         "IOProfileTest.cpp",
     ],
