@@ -23,9 +23,9 @@
 #include <audio_utils/string.h>
 #include <media/AudioParameter.h>
 #include <media/TypeConverter.h>
+#include <policy.h>
 #include <AudioPolicyInterface.h>
 #include "DeviceDescriptor.h"
-#include "TypeConverter.h"
 #include "HwModule.h"
 
 namespace android {
