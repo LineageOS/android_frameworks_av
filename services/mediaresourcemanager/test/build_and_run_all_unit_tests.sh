@@ -36,3 +36,7 @@ adb shell /data/nativetest/ResourceObserverService_test/ResourceObserverService_
 echo "testing UidObserver"
 #adb shell /data/nativetest64/UidObserver_test/UidObserver_test
 adb shell /data/nativetest/UidObserver_test/UidObserver_test
+
+echo "testing ResourceManagerMetrics"
+#adb shell /data/nativetest64/ResourceManagerMetrics_test/ResourceManagerMetrics_test
+adb shell /data/nativetest/ResourceManagerMetrics_test/ResourceManagerMetrics_test
