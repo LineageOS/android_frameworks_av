@@ -11,7 +11,10 @@ package {
 
 cc_test {
     name: "ResourceManagerService_test",
-    srcs: ["ResourceManagerService_test.cpp"],
+    srcs: [
+        "ResourceManagerService_test.cpp",
+        "ResourceManagerServiceTestUtils.cpp",
+    ],
     test_suites: ["device-tests"],
     static_libs: [
         "aconfig_mediacodec_flags_c_lib",
@@ -64,7 +67,10 @@ cc_test {
 
 cc_test {
     name: "ResourceObserverService_test",
-    srcs: ["ResourceObserverService_test.cpp"],
+    srcs: [
+        "ResourceObserverService_test.cpp",
+        "ResourceManagerServiceTestUtils.cpp",
+    ],
     test_suites: ["device-tests"],
     static_libs: [
         "aconfig_mediacodec_flags_c_lib",
@@ -102,7 +108,10 @@ cc_test {
 
 cc_test {
     name: "UidObserver_test",
-    srcs: ["UidObserver_test.cpp"],
+    srcs: [
+        "UidObserver_test.cpp",
+        "ResourceManagerServiceTestUtils.cpp",
+    ],
     test_suites: ["device-tests"],
     static_libs: ["libresourcemanagerservice"],
     shared_libs: [
