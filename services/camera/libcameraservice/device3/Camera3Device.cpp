@@ -3434,17 +3434,6 @@ status_t Camera3Device::RequestThread::setRepeatingRequests(
     return OK;
 }
 
-bool Camera3Device::RequestThread::isRepeatingRequestLocked(const sp<CaptureRequest>& requestIn) {
-    if (mRepeatingRequests.empty()) {
-        return false;
-    }
-    int32_t requestId = requestIn->mResultExtras.requestId;
-    const RequestList &repeatRequests = mRepeatingRequests;
-    // All repeating requests are guaranteed to have same id so only check first quest
-    const sp<CaptureRequest> firstRequest = *repeatRequests.begin();
-    return (firstRequest->mResultExtras.requestId == requestId);
-}
-
 status_t Camera3Device::RequestThread::clearRepeatingRequests(/*out*/int64_t *lastFrameNumber) {
     ATRACE_CALL();
     Mutex::Autolock l(mRequestLock);

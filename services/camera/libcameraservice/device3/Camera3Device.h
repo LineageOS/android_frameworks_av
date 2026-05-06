@@ -1242,9 +1242,6 @@ class Camera3Device :
         // Relay error to parent device object setErrorState
         void               setErrorState(int32_t errorType, const char *fmt, ...);
 
-        // If the input request is in mRepeatingRequests. Must be called with mRequestLock hold
-        bool isRepeatingRequestLocked(const sp<CaptureRequest>&);
-
         // Clear repeating requests. Must be called with mRequestLock held.
         status_t clearRepeatingRequestsLocked(/*out*/ int64_t *lastFrameNumber = NULL);
 
