@@ -70,9 +70,6 @@ class AidlCameraServiceListener : public UBnCameraServiceListener {
         // empty implementation
         return binder::Status::ok();
     }
-    ::android::binder::Status onStatusChangedBatched(
-        [[maybe_unused]] const std::vector<hardware::CameraStatus>& cameraStatuses,
-        [[maybe_unused]] const std::vector<hardware::TorchStatus>& torchStatuses) override;
 
     status_t linkToDeath(const sp<DeathRecipient>& recipient, void* cookie,
                          uint32_t flags) override;

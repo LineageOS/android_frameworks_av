@@ -29,7 +29,6 @@
 #include <binder/AppOpsManager.h>
 #include <binder/BinderService.h>
 #include <binder/IActivityManager.h>
-#include <binder/IBinder.h>
 #include <binder/IServiceManager.h>
 #include <binder/IUidObserver.h>
 #include <cutils/multiuser.h>
@@ -38,7 +37,6 @@
 #include <sensorprivacy/SensorPrivacyManager.h>
 #include <utils/KeyedVector.h>
 #include <utils/Vector.h>
-#include <atomic>
 
 #include <android/hardware/camera/common/1.0/types.h>
 
@@ -304,16 +302,6 @@ public:
 
     // Register an offline client for a given active camera id
     status_t addOfflineClient(const std::string &cameraId, sp<BasicClient> offlineClient);
-
-    void onUnfrozen(const sp<hardware::ICameraServiceListener>& listener, bool isVendor,
-        int clientUid, int clientPid, bool openCloseCallbackAllowed,
-        KeyedVector<std::string, int> torchStrengthLevelMap);
-
-    void getCurrentCameraAndTorchStatuses(
-        /*out*/std::vector<hardware::CameraStatus>* cameraStatuses,
-        std::vector<hardware::TorchStatus>* torchStatuses,
-        bool isVendor, int clientUid, int clientPid,
-        bool openCloseCallbackAllowed);
 
     /////////////////////////////////////////////////////////////////////
     // Client functionality
@@ -717,8 +705,6 @@ public:
 
 private:
 
-    class ServiceListener;
-    class CameraFrozenStateCallback;
     // TODO: b/263304156 update this to make use of a death callback for more
     // robust/fault tolerant logging
     static const sp<IActivityManager>& getActivityManager() {
@@ -1302,7 +1288,12 @@ private:
                       mIsVendorListener(isVendorClient),
                       mOpenCloseCallbackAllowed(openCloseCallbackAllowed) { }
 
-            status_t initialize(bool isProcessLocalTest);
+            status_t initialize(bool isProcessLocalTest) {
+                if (isProcessLocalTest) {
+                    return OK;
+                }
+                return IInterface::asBinder(mListener)->linkToDeath(this);
+            }
 
             template<typename... args_t>
             void handleBinderStatus(const binder::Status &ret, const char *logOnError,
@@ -1334,28 +1325,12 @@ private:
                 }
             }
 
-            bool isRemoteFrozen() const {
-                if (mFrozenCallback != nullptr) {
-                    return mFrozenCallback->isFrozen();
-                }
-                return false;
-            }
-
             int getListenerUid() { return mListenerUid; }
             int getListenerPid() { return mListenerPid; }
             sp<hardware::ICameraServiceListener> getListener() { return mListener; }
             bool isVendorListener() { return mIsVendorListener; }
             bool isOpenCloseCallbackAllowed() { return mOpenCloseCallbackAllowed; }
-            void onUnfrozen() {
-                auto parent = mParent.promote();
-                if (parent.get() != nullptr) {
-                    parent->onUnfrozen(mListener, mIsVendorListener, mListenerUid, mListenerPid,
-                        mOpenCloseCallbackAllowed, mTorchStrengthLevelMap);
-                }
-            }
-            void updateTorchStrengthLevel(std::string cameraId, int torchStrengthLevel) {
-                mTorchStrengthLevelMap.add(cameraId, torchStrengthLevel);
-            }
+
         private:
             wp<CameraService> mParent;
             sp<hardware::ICameraServiceListener> mListener;
@@ -1363,26 +1338,9 @@ private:
             int mListenerPid = -1;
             bool mIsVendorListener = false;
             bool mOpenCloseCallbackAllowed = false;
-            KeyedVector<std::string, int> mTorchStrengthLevelMap;
 
             // Flag for preventing log spam when binder becomes unhealthy
             bool mLastTransactFailed = false;
-            [[maybe_unused]] android::sp<CameraFrozenStateCallback> mFrozenCallback;
-    };
-
-    class CameraFrozenStateCallback : public android::IBinder::FrozenStateChangeCallback {
-        public:
-            explicit CameraFrozenStateCallback(sp<ServiceListener> listener, int pid);
-            void onStateChanged(const wp<android::IBinder>& who,
-                                android::IBinder::FrozenStateChangeCallback::State state) override;
-            bool isFrozen() const {
-                return mIsFrozen.load();
-            }
-
-        private:
-            wp<ServiceListener> mServiceListener;
-            std::atomic<bool> mIsFrozen;
-            int mPid;
     };
 
     // Guarded by mStatusListenerMutex

@@ -86,12 +86,6 @@ public:
         // No op
         return binder::Status::ok();
     }
-
-    virtual binder::Status onStatusChangedBatched(
-            [[maybe_unused]] const std::vector<hardware::CameraStatus>& cameraStatuses,
-            [[maybe_unused]] const std::vector<hardware::TorchStatus>& torchStatuses) {
-        return binder::Status::ok();
-    }
 };
 
 // Empty device callback.

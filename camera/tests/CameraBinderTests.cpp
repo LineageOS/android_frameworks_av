@@ -141,13 +141,6 @@ public:
         return binder::Status::ok();
     }
 
-    virtual binder::Status onStatusChangedBatched(
-            [[maybe_unused]] const std::vector<hardware::CameraStatus>& cameraStatuses,
-            [[maybe_unused]] const std::vector<hardware::TorchStatus>& torchStatuses) {
-      // No op
-      return binder::Status::ok();
-    }
-
     bool waitForNumCameras(size_t num) const {
         Mutex::Autolock l(mLock);
 
