@@ -33,6 +33,12 @@ TestProcessInfo::TestProcessInfo() {}
 TestProcessInfo::~TestProcessInfo() {}
 
 bool TestProcessInfo::getPriority(int pid, int* priority) {
+    std::lock_guard<std::mutex> lock(mLock);
+    auto it = mOverrides.find(pid);
+    if (it != mOverrides.end()) {
+        *priority = it->second.oomScore;
+        return true;
+    }
     // For testing, use pid as priority.
     // Lower the value higher the priority.
     *priority = pid;
@@ -49,12 +55,16 @@ bool TestProcessInfo::isPidUidTrusted(int pid, int uid) {
     return mUntrustedPidUids.find({pid, uid}) == mUntrustedPidUids.end();
 }
 
-bool TestProcessInfo::overrideProcessInfo(
-        int /* pid */, int /* procState */, int /* oomScore */) {
+bool TestProcessInfo::overrideProcessInfo(int pid, int procState, int oomScore) {
+    std::lock_guard<std::mutex> lock(mLock);
+    mOverrides[pid] = OverrideInfo{procState, oomScore};
     return true;
 }
 
-void TestProcessInfo::removeProcessInfoOverride(int /* pid */) {}
+void TestProcessInfo::removeProcessInfoOverride(int pid) {
+    std::lock_guard<std::mutex> lock(mLock);
+    mOverrides.erase(pid);
+}
 
 void TestProcessInfo::setProcessExistent(int32_t pid, bool existent) {
     std::lock_guard<std::mutex> lock(mLock);

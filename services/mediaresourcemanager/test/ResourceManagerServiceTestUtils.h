@@ -83,10 +83,15 @@ struct TestProcessInfo : public ProcessInfoInterface {
     void setPidUidUntrusted(int pid, int uid);
 
 private:
+    struct OverrideInfo {
+        int procState;
+        int oomScore;
+    };
     std::mutex mLock;
     std::set<int> mUntrustedPids;
     std::set<std::pair<int, int>> mUntrustedPidUids;
     std::set<int32_t> mAlivePids;
+    std::map<int, OverrideInfo> mOverrides;
     DISALLOW_EVIL_CONSTRUCTORS(TestProcessInfo);
 };
 
