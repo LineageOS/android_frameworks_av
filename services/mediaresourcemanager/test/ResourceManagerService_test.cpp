@@ -3075,8 +3075,44 @@ public:
         EXPECT_NE(map.find(kTestPid1), map.end());
         EXPECT_FALSE(toTestClient(mTestClient1)->checkIfReclaimedAndReset());
     }
-};
+    void testBinderDeath() {
+        // Add a resource for a client
+        std::vector<MediaResourceParcel> resources;
+        resources.push_back(createNonSecureVideoCodecResource());
+        ClientInfoParcel clientInfo{
+                .pid = static_cast<int32_t>(kTestPid1),
+                .uid = static_cast<int32_t>(kTestUid1),
+                .id = getId(mTestClient1),
+                .name = "none"};
+        mService->addResource(clientInfo, mTestClient1, resources);
 
+        // Verify that the resource is added and extract death notifier
+        std::shared_ptr<ClientLifecycleNotifier> deathNotifier = nullptr;
+        {
+            const PidResourceInfosMap &map = mService->getResourceMap();
+            auto it = map.find(kTestPid1);
+            ASSERT_NE(map.end(), it);
+            const auto &infos = it->second;
+            auto it2 = infos.find(getId(mTestClient1));
+            ASSERT_NE(infos.end(), it2);
+            deathNotifier = it2->second.deathNotifier;
+        }
+        ASSERT_NE(nullptr, deathNotifier);
+
+        // Simulate binder death by calling binderDied directly
+        deathNotifier->onBinderDied();
+
+        // Verify that the resource is removed
+        {
+            const PidResourceInfosMap &map = mService->getResourceMap();
+            auto it = map.find(kTestPid1);
+            if (it != map.end()) {
+                const auto &infos = it->second;
+                EXPECT_EQ(infos.end(), infos.find(getId(mTestClient1)));
+            }
+        }
+    }
+};
 class ResourceManagerServiceNewTest : public ResourceManagerServiceTest {
 public:
     ResourceManagerServiceNewTest(bool newRM = true) : ResourceManagerServiceTest(newRM) {}
@@ -3187,8 +3223,12 @@ TEST_F(ResourceManagerServiceTest, onProcessFrozen) {
 TEST_F(ResourceManagerServiceTest, onProcessUnfrozen) {
     testOnProcessUnfrozen();
 }
+TEST_F(ResourceManagerServiceTest, binderDeath) {
+    testBinderDeath();
+}
 TEST_F(ResourceManagerServiceTest, pidAndUidTrustValidation) {
     testPidAndUidTrustValidation();
+}
 }
 
 /////// test cases for ResourceManagerServiceNew ////
@@ -3360,6 +3400,11 @@ TEST_F(ResourceManagerServiceNewTest, getClientInfoAndHandles) {
 
 TEST_F(ResourceManagerServiceNewTest, pidAndUidTrustValidation) {
     testPidAndUidTrustValidation();
+}
+
+TEST_F(ResourceManagerServiceNewTest, binderDeath) {
+    testBinderDeath();
+}
 }
 
 } // namespace android
