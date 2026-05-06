@@ -99,3 +99,22 @@ cc_test {
         "frameworks/av/services/mediaresourcemanager",
     ],
 }
+
+cc_test {
+    name: "UidObserver_test",
+    srcs: ["UidObserver_test.cpp"],
+    test_suites: ["device-tests"],
+    static_libs: ["libresourcemanagerservice"],
+    shared_libs: [
+        "libactivitymanager_aidl",
+        "libbinder",
+        "libbinder_ndk",
+        "liblog",
+        "libmedia",
+        "libutils",
+    ],
+    include_dirs: [
+        "frameworks/av/include",
+        "frameworks/av/services/mediaresourcemanager",
+    ],
+}

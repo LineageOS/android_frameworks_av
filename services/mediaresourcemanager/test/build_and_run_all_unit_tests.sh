@@ -32,3 +32,7 @@ adb shell /data/nativetest/ServiceLog_test/ServiceLog_test
 echo "testing ResourceObserverService"
 #adb shell /data/nativetest64/ResourceObserverService_test/ResourceObserverService_test
 adb shell /data/nativetest/ResourceObserverService_test/ResourceObserverService_test
+
+echo "testing UidObserver"
+#adb shell /data/nativetest64/UidObserver_test/UidObserver_test
+adb shell /data/nativetest/UidObserver_test/UidObserver_test
