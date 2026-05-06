@@ -20,6 +20,7 @@
 #include <atomic>
 
 #include <android-base/thread_annotations.h>
+#include <android/media/SharedFileRegion.h>
 
 #include "AAudioServiceEndpoint.h"
 #include "client/AudioStreamInternal.h"
@@ -55,7 +56,8 @@ public:
     aaudio_result_t createClient(const android::AudioClient& client,
                                  const audio_attributes_t& attr,
                                  audio_port_handle_t* clientHandle,
-                                 audio_io_handle_t* ioHandle) final;
+                                 audio_io_handle_t* ioHandle,
+                                 android::media::SharedFileRegion* sharedFileRegion) final;
 
     aaudio_result_t releaseClient(audio_port_handle_t clientHandle) final;
 
