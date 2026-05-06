@@ -22,6 +22,8 @@ cc_library {
     srcs: ["C2SoftHevcDec.cpp"],
 
     static_libs: ["libhevcdec"],
+
+    shared_libs: ["android.media.swcodec.flags-aconfig-cc"],
 }
 
 cc_library {

@@ -103,6 +103,8 @@ cc_fuzz {
         "libhevcdec",
         "libcodec2_soft_hevcdec",
     ],
+
+    shared_libs: ["android.media.swcodec.flags-aconfig-cc"],
 }
 
 cc_fuzz {
