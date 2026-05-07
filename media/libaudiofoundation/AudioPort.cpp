@@ -19,6 +19,7 @@
 #include <utility>
 
 #include <android-base/stringprintf.h>
+#include <cutils/memory.h>  // for 'strlcpy' on host
 #include <media/AudioPort.h>
 #include <utils/Log.h>
 
@@ -40,7 +41,7 @@ void AudioPort::setFlags(uint32_t flags)
     }
 }
 
-void AudioPort::importAudioPort(const sp<AudioPort>& port, bool force __unused)
+void AudioPort::importAudioPort(const sp<AudioPort>& port, bool force [[maybe_unused]])
 {
     for (const auto& profileToImport : port->mProfiles) {
         // Import only valid port, i.e. valid format, non empty rates and channels masks
@@ -289,7 +290,7 @@ status_t AudioPort::readFromParcelable(const media::AudioPortFw& parcelable) {
 
 status_t AudioPortConfig::applyAudioPortConfig(
         const struct audio_port_config *config,
-        struct audio_port_config *backupConfig __unused)
+        struct audio_port_config *backupConfig [[maybe_unused]])
 {
     if (config->config_mask & AUDIO_PORT_CONFIG_SAMPLE_RATE) {
         mSamplingRate = config->sample_rate;
@@ -435,5 +436,17 @@ status_t AudioPortConfig::readFromParcelable(
     }
     return OK;
 }
+
+template <typename T, std::enable_if_t<std::is_same<T, struct audio_port>::value
+                              || std::is_same<T, struct audio_port_v7>::value, int>>
+void AudioPort::toAudioPortBase(T* port) const {
+        port->role = mRole;
+        port->type = mType;
+        strlcpy(port->name, mName.c_str(), AUDIO_PORT_MAX_NAME_LEN);
+        port->num_gains = std::min(mGains.size(), (size_t) AUDIO_PORT_MAX_GAINS);
+        for (size_t i = 0; i < port->num_gains; i++) {
+            port->gains[i] = mGains[i]->getGain();
+        }
+    }
 
 } // namespace android

@@ -22,7 +22,6 @@
 #include <system/audio.h>
 #include "IOProfile.h"
 #include "HwModule.h"
-#include "TypeConverter.h"
 
 namespace android {
 

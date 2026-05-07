@@ -245,6 +245,7 @@ cc_defaults {
 
 cc_library {
     name: "libaudioclient_aidl_conversion",
+    host_supported: true,
     srcs: ["AidlConversion.cpp"],
     shared_libs: [
         "audioclient-types-aidl-cpp",

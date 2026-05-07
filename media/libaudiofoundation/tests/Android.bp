@@ -41,6 +41,7 @@ cc_test {
 
 cc_test {
     name: "audiofoundation_containers_test",
+    host_supported: true,
 
     shared_libs: [
         "liblog",

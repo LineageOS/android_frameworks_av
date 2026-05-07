@@ -17,6 +17,7 @@
 #pragma once
 
 #include "AudioCollections.h"
+#include "AudioRoute.h"
 #include "AudioProfileVectorHelper.h"
 #include "HandleGenerator.h"
 #include <media/AudioGain.h>
@@ -31,14 +32,13 @@
 namespace android {
 
 class HwModule;
-class AudioRoute;
 
 class PolicyAudioPort : public virtual RefBase, private HandleGenerator<audio_port_handle_t>
 {
 public:
     PolicyAudioPort() = default;
 
-    virtual ~PolicyAudioPort() = default;
+    virtual ~PolicyAudioPort();
 
     virtual const std::string getTagName() const = 0;
 
@@ -95,7 +95,7 @@ public:
     audio_module_handle_t getModuleHandle() const;
     uint32_t getModuleVersionMajor() const;
     const char *getModuleName() const;
-    sp<HwModule> getModule() const { return mModule; }
+    sp<HwModule> getModule() const;
 
     void addRoute(const sp<AudioRoute> &route) { mRoutes.add(route); }
     const AudioRouteVector &getRoutes() const { return mRoutes; }
