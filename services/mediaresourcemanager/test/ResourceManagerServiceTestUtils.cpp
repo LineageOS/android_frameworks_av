@@ -295,13 +295,17 @@ status_t MockActivityManager::getRunningAppProcesses(
 }
 
 status_t MockActivityManager::linkToDeath(
-        const sp<DeathRecipient>& /*recipient*/, void* /*cookie*/, uint32_t /*flags*/) {
+        const sp<DeathRecipient>& recipient, void* /*cookie*/, uint32_t /*flags*/) {
+    std::lock_guard<std::mutex> lock(mLock);
+    mDeathRecipient = recipient;
     return OK;
 }
 
 status_t MockActivityManager::unlinkToDeath(
         const wp<DeathRecipient>& /*recipient*/, void* /*cookie*/, uint32_t /*flags*/,
         wp<DeathRecipient>* /*outRecipient*/) {
+    std::lock_guard<std::mutex> lock(mLock);
+    mDeathRecipient = nullptr;
     return OK;
 }
 
@@ -313,6 +317,22 @@ sp<IUidObserver> MockActivityManager::getRegisteredObserver() {
 int32_t MockActivityManager::getRegisteredEvent() {
     std::lock_guard<std::mutex> lock(mLock);
     return mEvent;
+}
+
+void MockActivityManager::triggerDeath() {
+    sp<DeathRecipient> recipient;
+    {
+        std::lock_guard<std::mutex> lock(mLock);
+        recipient = mDeathRecipient.promote();
+    }
+    if (recipient != nullptr) {
+        recipient->binderDied(this);
+    }
+}
+
+void MockActivityManager::resetRegistrationHistory() {
+    std::lock_guard<std::mutex> lock(mLock);
+    mRegisteredObserver = nullptr;
 }
 
 // ----------------------------------------------------------------------------

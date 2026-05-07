@@ -187,4 +187,39 @@ TEST_F(UidObserverTest, testOnUidGoneAllPidsDead) {
     EXPECT_NE(mTerminatedPids[0], mTerminatedPids[1]);
 }
 
+TEST_F(UidObserverTest, testActivityManagerDeathAndRecovery) {
+    mUidObserver->start();
+    ASSERT_NE(nullptr, mMockAm->getRegisteredObserver());
+
+    // Simulate AMS death
+    mMockAm->triggerDeath();
+
+    // Reset registration history in mock to verify re-registration
+    mMockAm->resetRegistrationHistory();
+    ASSERT_EQ(nullptr, mMockAm->getRegisteredObserver());
+
+    // Simulate AMS recovery (service re-registered)
+    sp<IServiceManager::LocalRegistrationCallback> callback = mUidObserver;
+    callback->onServiceRegistration(String16("activity"), mMockAm);
+
+    // Verify re-registered successfully
+    ASSERT_NE(nullptr, mMockAm->getRegisteredObserver());
+}
+
+TEST_F(UidObserverTest, testNoReRegistrationIfAlreadyRegistered) {
+    mUidObserver->start();
+    ASSERT_NE(nullptr, mMockAm->getRegisteredObserver());
+
+    // Reset registration history in mock to verify no-op
+    mMockAm->resetRegistrationHistory();
+    ASSERT_EQ(nullptr, mMockAm->getRegisteredObserver());
+
+    // Simulate spurious service registration notification (already registered)
+    sp<IServiceManager::LocalRegistrationCallback> callback = mUidObserver;
+    callback->onServiceRegistration(String16("activity"), mMockAm);
+
+    // Should NOT re-register
+    ASSERT_EQ(nullptr, mMockAm->getRegisteredObserver());
+}
+
 }  // namespace android

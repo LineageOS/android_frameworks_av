@@ -204,10 +204,15 @@ public:
     sp<IUidObserver> getRegisteredObserver();
     int32_t getRegisteredEvent();
 
+    // Helpers for testing AMS death & recovery
+    void triggerDeath();
+    void resetRegistrationHistory();
+
 private:
     std::mutex mLock;
     sp<IUidObserver> mRegisteredObserver;
     int32_t mEvent;
+    wp<DeathRecipient> mDeathRecipient;
     DISALLOW_EVIL_CONSTRUCTORS(MockActivityManager);
 };
 
