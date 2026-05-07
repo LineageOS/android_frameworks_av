@@ -953,6 +953,11 @@ public:
             status_t    obtainBuffer(Buffer* audioBuffer, int32_t waitCount,
             size_t *nonContig = nullptr) /* REQUIRES(mTransferMutex) */;
 
+    /**
+     * Interrupts blocking data transfer through write or callback.
+     */
+    void interrupt();
+
 private:
     /* If nonContig is non-NULL, it is an output parameter that will be set to the number of
      * additional non-contiguous frames that are predicted to be available immediately,
