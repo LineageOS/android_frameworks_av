@@ -44,12 +44,31 @@ public:
 
     /**
      * Configure based on the EndPointDescriptor_t.
+     *
+     * @param pEndpointDescriptor the descriptor for the endpoint.
+     * @param direction AAUDIO_DIRECTION_INPUT or AAUDIO_DIRECTION_OUTPUT.
+     * @param forceFreeRunning true to force the endpoint as a free running one. When the value is
+     *                         false, the endpoint will be free running if 1) it is an output
+     *                         endpoint and the read counter is null or 2) it is an input endpoint
+     *                         and the write counter is null.
      */
     aaudio_result_t configure(const EndpointDescriptor *pEndpointDescriptor,
-                              aaudio_direction_t direction);
+                              aaudio_direction_t direction,
+                              bool forceFreeRunning = false);
 
+    /**
+     * Configure the data queue for the endpoint.
+     *
+     * @param descriptor the ring buffer descriptor for the data queue.
+     * @param direction AAUDIO_DIRECTION_INPUT or AAUDIO_DIRECTION_OUTPUT.
+     * @param forceFreeRunning true to force the endpoint as a free running one. When the value is
+     *                         false, the endpoint will be free running if 1) it is an output
+     *                         endpoint and the read counter is null or 2) it is an input endpoint
+     *                         and the write counter is null.
+     */
     aaudio_result_t configureDataQueue(const RingBufferDescriptor &descriptor,
-                            aaudio_direction_t direction);
+                                       aaudio_direction_t direction,
+                                       bool forceFreeRunning = false);
 
     /**
      * Read from a command passed up from the Server.
