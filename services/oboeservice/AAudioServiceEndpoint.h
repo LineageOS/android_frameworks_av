@@ -19,12 +19,10 @@
 
 #include <atomic>
 #include <functional>
-#include <memory>
 #include <mutex>
 #include <vector>
 
 #include <android-base/thread_annotations.h>
-#include <android/media/SharedFileRegion.h>
 #include <android/media/audio/common/AudioPlaybackRate.h>
 #include <audio_utils/TimerQueue.h>
 
@@ -74,8 +72,7 @@ public:
     virtual aaudio_result_t createClient(const android::AudioClient& /*client*/,
                                          const audio_attributes_t& /*attr*/,
                                          audio_port_handle_t* /*portHandlePtr*/,
-                                         audio_io_handle_t* /*ioHandlePtr*/,
-                                         android::media::SharedFileRegion* /*sharedFileRegion*/) {
+                                         audio_io_handle_t* /*ioHandlePtr*/) {
         ALOGD("AAudioServiceEndpoint::createClient(...) AAUDIO_ERROR_UNAVAILABLE");
         return AAUDIO_ERROR_UNAVAILABLE;
     }
@@ -107,16 +104,6 @@ public:
 
     virtual aaudio_result_t exitStandby(AudioEndpointParcelable* /*parcelable*/) {
         ALOGD("AAudioServiceEndpoint::exitStandby() AAUDIO_ERROR_UNAVAILABLE");
-        return AAUDIO_ERROR_UNAVAILABLE;
-    }
-
-    /**
-     * Update the counter to the endpoint if it is allocated from audioflinger. This will only
-     * be called once after successfully open the stream.
-     */
-    virtual aaudio_result_t updateCounterMemory(
-            std::shared_ptr<android::media::SharedFileRegion>& /*sharedFileRegion*/) {
-        ALOGD("AAudioServiceEndpoint::updateCounterMemory() AAUDIO_ERROR_UNAVAILABLE");
         return AAUDIO_ERROR_UNAVAILABLE;
     }
 

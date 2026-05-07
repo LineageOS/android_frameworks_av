@@ -23,7 +23,6 @@
 #include <aaudio/DrainType.h>
 #include <aaudio/IAAudioClientCallback.h>
 #include <android-base/thread_annotations.h>
-#include <android/media/SharedFileRegion.h>
 #include <android/media/audio/common/AudioPlaybackRate.h>
 #include <audio_utils/TimerQueue.h>
 #include <media/AidlConversion.h>
@@ -147,8 +146,7 @@ public:
     virtual aaudio_result_t createClient(const android::AudioClient& client,
                                          const audio_attributes_t& /*attr*/,
                                          audio_port_handle_t* /*clientHandle*/,
-                                         audio_io_handle_t* /*ioHandle*/,
-                                         android::media::SharedFileRegion* /*sharedFileRegion*/) {
+                                         audio_io_handle_t* /*ioHandle*/) {
         ALOGD("AAudioServiceStreamBase::createClient(%p, ...) AAUDIO_ERROR_UNAVAILABLE", &client);
         return AAUDIO_ERROR_UNAVAILABLE;
     }
@@ -359,9 +357,7 @@ protected:
     aaudio_result_t sendCreateClientCommand(const android::AudioClient& client,
                                             const audio_attributes_t& attr,
                                             audio_port_handle_t* clientHandle,
-                                            audio_io_handle_t* ioHandle,
-                                            android::media::SharedFileRegion* sharedFileRegion)
-                                            EXCLUDES(mLock);
+                                            audio_io_handle_t* ioHandle) EXCLUDES(mLock);
 
     aaudio_result_t sendClientOperationCommand(int opCode,
                                                audio_port_handle_t clientHandle) EXCLUDES(mLock);
@@ -460,24 +456,21 @@ protected:
     class CreateClientParam : public AAudioCommandParam {
     public:
         CreateClientParam(const android::AudioClient& client, const audio_attributes_t& attr,
-                          audio_port_handle_t* clientHandle, audio_io_handle_t* ioHandle,
-                          android::media::SharedFileRegion* sharedFileRegion)
+                          audio_port_handle_t* clientHandle, audio_io_handle_t* ioHandle)
                 : AAudioCommandParam(), mClient(client), mAttr(attr), mClientHandle(clientHandle),
-                  mIoHandle(ioHandle), mSharedFileRegion(sharedFileRegion) {
+                  mIoHandle(ioHandle) {
         }
 
         const android::AudioClient mClient;
         const audio_attributes_t& mAttr;
         audio_port_handle_t* mClientHandle;
         audio_io_handle_t* mIoHandle;
-        android::media::SharedFileRegion* mSharedFileRegion;
     };
     aaudio_result_t createClient_l(
             const android::AudioClient& client,
             const audio_attributes_t& attr,
             audio_port_handle_t* clientHandle,
-            audio_io_handle_t* ioHandle,
-            android::media::SharedFileRegion* sharedFileRegion) REQUIRES(mLock);
+            audio_io_handle_t* ioHandle) REQUIRES(mLock);
 
     class ClientOperationParam : public AAudioCommandParam {
     public:
@@ -630,8 +623,6 @@ protected:
 
     bool                    mPendingStop GUARDED_BY(mLock) {false};
     bool                    mPendingClose GUARDED_BY(mLock) {false};
-
-    std::shared_ptr<android::media::SharedFileRegion> mControlBlockRegion;
 };
 
 } /* namespace aaudio */

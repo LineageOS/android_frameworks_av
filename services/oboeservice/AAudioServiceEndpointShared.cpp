@@ -194,11 +194,8 @@ aaudio_result_t AAudioServiceEndpointShared::stopStream(
 aaudio_result_t AAudioServiceEndpointShared::createClient(const android::AudioClient& client,
                                                           const audio_attributes_t& attr,
                                                           audio_port_handle_t* clientHandle,
-                                                          audio_io_handle_t* ioHandle,
-                                                          android::media::SharedFileRegion*
-                                                                  sharedFileRegion) {
-    return getStreamInternal()->createClient(client, attr, clientHandle, ioHandle,
-                                             sharedFileRegion);
+                                                          audio_io_handle_t* ioHandle) {
+    return getStreamInternal()->createClient(client, attr, clientHandle, ioHandle);
 }
 
 aaudio_result_t AAudioServiceEndpointShared::releaseClient(audio_port_handle_t clientHandle) {

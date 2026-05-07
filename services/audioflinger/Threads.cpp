@@ -10566,17 +10566,12 @@ binder::Status MmapThreadHandle::createTrack(
             VALUE_OR_RETURN_BINDER_STATUS(aidl2legacy_AudioAttributes_audio_attributes_t(attr));
     audio_port_handle_t portId = AUDIO_PORT_HANDLE_NONE;
     audio_io_handle_t ioHandle = AUDIO_IO_HANDLE_NONE;
-    android::media::SharedFileRegion sharedFileRegion;
-    const status_t status = mThread->createTrack(legacyClient, legacyAttr, &portId, &ioHandle,
-            &sharedFileRegion);
+    const status_t status = mThread->createTrack(legacyClient, legacyAttr, &portId, &ioHandle);
     if (status == NO_ERROR) {
         _aidl_return->portId = VALUE_OR_RETURN_BINDER_STATUS(
                 legacy2aidl_audio_port_handle_t_int32_t(portId));
         _aidl_return->ioHandle = VALUE_OR_RETURN_BINDER_STATUS(
                 legacy2aidl_audio_io_handle_t_int32_t(ioHandle));
-        if (sharedFileRegion.fd.get() != -1) {
-            _aidl_return->sharedFileRegion = std::move(sharedFileRegion);
-        }
     }
     return aidl_utils::binderStatusFromStatusT(status);
 }
@@ -10757,8 +10752,7 @@ status_t MmapThread::exitStandby_l()
 status_t MmapThread::createTrack(const AudioClient& client,
                                  const audio_attributes_t& attr,
                                  audio_port_handle_t* portId,
-                                 audio_io_handle_t* ioHandle,
-                                 android::media::SharedFileRegion* sharedFileRegion)
+                                 audio_io_handle_t* ioHandle)
 {
     audio_utils::lock_guard l(mutex());
     if (mHalStream == 0) {
@@ -10854,9 +10848,6 @@ status_t MmapThread::createTrack(const AudioClient& client,
     mTracks.add(track);
     *portId = localPortId;
     *ioHandle = mId;
-
-    track->populateControlBlock(sharedFileRegion);
-
     ALOGD("%s, created track, handle=%d", __func__, localPortId);
     return NO_ERROR;
 }

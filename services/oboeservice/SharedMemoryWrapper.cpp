@@ -21,7 +21,6 @@
 #include <iomanip>
 #include <iostream>
 #include <sys/mman.h>
-#include <system/audio.h>
 
 #include "SharedMemoryWrapper.h"
 
@@ -30,8 +29,8 @@ namespace aaudio {
 constexpr int COUNTER_SIZE_IN_BYTES = sizeof(android::fifo_counter_t);
 constexpr int WRAPPER_SIZE_IN_BYTES = 2 * COUNTER_SIZE_IN_BYTES;
 
-SharedMemoryWrapper::SharedMemoryWrapper() : mCounterMemorySize(WRAPPER_SIZE_IN_BYTES) {
-    mCounterFd.reset(ashmem_create_region("AAudioSharedMemoryWrapper", mCounterMemorySize));
+SharedMemoryWrapper::SharedMemoryWrapper() {
+    mCounterFd.reset(ashmem_create_region("AAudioSharedMemoryWrapper", WRAPPER_SIZE_IN_BYTES));
     if (mCounterFd.get() == -1) {
         ALOGE("allocate() ashmem_create_region() failed %d", errno);
         return;
@@ -42,7 +41,7 @@ SharedMemoryWrapper::SharedMemoryWrapper() : mCounterMemorySize(WRAPPER_SIZE_IN_
         mCounterFd.reset();
         return;
     }
-    auto tmpPtr = (uint8_t *) mmap(nullptr, mCounterMemorySize,
+    auto tmpPtr = (uint8_t *) mmap(nullptr, WRAPPER_SIZE_IN_BYTES,
                                    PROT_READ|PROT_WRITE,
                                    MAP_SHARED,
                                    mCounterFd.get(), 0);
@@ -52,7 +51,6 @@ SharedMemoryWrapper::SharedMemoryWrapper() : mCounterMemorySize(WRAPPER_SIZE_IN_
         return;
     }
     mCounterMemoryAddress = tmpPtr;
-    mCounterOffset = 0;
 
     mReadCounterAddress = (android::fifo_counter_t*) mCounterMemoryAddress;
     mWriteCounterAddress = (android::fifo_counter_t*) &mCounterMemoryAddress[COUNTER_SIZE_IN_BYTES];
@@ -62,7 +60,7 @@ SharedMemoryWrapper::~SharedMemoryWrapper()
 {
     reset();
     if (mCounterMemoryAddress != nullptr) {
-        munmap(mCounterMemoryAddress, mCounterMemorySize);
+        munmap(mCounterMemoryAddress, COUNTER_SIZE_IN_BYTES);
         mCounterMemoryAddress = nullptr;
     }
 }
@@ -119,49 +117,16 @@ void SharedMemoryWrapper::fillParcelable(
         ringBufferParcelable.setupMemory(dataFdIndex, 0, capacityInBytes);
     } else {
         int counterFdIndex =
-                endpointParcelable->addFileDescriptor(mCounterFd, mCounterMemorySize);
+                endpointParcelable->addFileDescriptor(mCounterFd, WRAPPER_SIZE_IN_BYTES);
         const int readCounterSize = (counterFilling & READ) == NONE ? 0 : COUNTER_SIZE_IN_BYTES;
         const int writeCounterSize = (counterFilling & WRITE) == NONE ? 0 : COUNTER_SIZE_IN_BYTES;
         ALOGD("%s counterFdIndex=%d readCounterSize=%d, writeCounterSize=%d",
               __func__, counterFdIndex, readCounterSize, writeCounterSize);
         ringBufferParcelable.setupMemory(
                 {dataFdIndex, 0 /*offset*/, capacityInBytes},
-                {counterFdIndex, mCounterOffset, readCounterSize},
-                {counterFdIndex, mCounterOffset + COUNTER_SIZE_IN_BYTES, writeCounterSize});
+                {counterFdIndex, 0 /*offset*/, readCounterSize},
+                {counterFdIndex, COUNTER_SIZE_IN_BYTES, writeCounterSize});
     }
-}
-
-aaudio_result_t SharedMemoryWrapper::replaceCounterMemory(
-        std::shared_ptr<android::media::SharedFileRegion>& region) {
-    if (region == nullptr || region->fd.get() == -1 || region->size < mCounterMemorySize) {
-        return AAUDIO_ERROR_ILLEGAL_ARGUMENT;
-    }
-    if (mCounterRegion == region) {
-        return AAUDIO_OK;
-    }
-
-    auto tmpPtr = (audio_mmap_track_cblk_t*)mmap(
-            nullptr, mCounterMemorySize, PROT_READ|PROT_WRITE, MAP_SHARED, region->fd.get(),
-            region->offset);
-    if (tmpPtr == MAP_FAILED) {
-         ALOGE("%s() mmap() failed %d", __func__, errno);
-         return AAUDIO_ERROR_INTERNAL;
-    }
-
-    auto readCounterAddress = reinterpret_cast<android::fifo_counter_t*>(&tmpPtr->readCounter);
-    auto writeCounterAddress = reinterpret_cast<android::fifo_counter_t*>(&tmpPtr->writeCounter);
-
-    if (mCounterMemoryAddress != nullptr) {
-        munmap(mCounterMemoryAddress, mCounterMemorySize);
-    }
-
-    mCounterFd.reset(dup(region->fd.get()));
-    mCounterMemoryAddress = reinterpret_cast<uint8_t*>(tmpPtr);
-    mCounterOffset = static_cast<int32_t>(region->offset);
-    mReadCounterAddress = readCounterAddress;
-    mWriteCounterAddress = writeCounterAddress;
-
-    return AAUDIO_OK;
 }
 
 } // namespace aaudio

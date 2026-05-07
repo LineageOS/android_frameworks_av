@@ -113,8 +113,7 @@ public:
                                  const android::AudioClient& client,
                                  const audio_attributes_t& attr,
                                  audio_port_handle_t* clientHandle,
-                                 audio_io_handle_t* ioHandle,
-                                 android::media::SharedFileRegion* sharedFileRegion);
+                                 audio_io_handle_t* ioHandle);
 
     aaudio_result_t startClient(aaudio::aaudio_handle_t streamHandle,
                                 audio_port_handle_t clientHandle);
@@ -151,11 +150,9 @@ private:
                                      const android::AudioClient& client,
                                      const audio_attributes_t& attr,
                                      audio_port_handle_t* clientHandle,
-                                     audio_io_handle_t* ioHandle,
-                                     android::media::SharedFileRegion* sharedFileRegion) final {
+                                     audio_io_handle_t* ioHandle) final {
             return mService->createClient(
-                    streamHandleInfo.getHandle(), client, attr, clientHandle, ioHandle,
-                    sharedFileRegion);
+                    streamHandleInfo.getHandle(), client, attr, clientHandle, ioHandle);
         }
 
         aaudio_result_t startClient(const aaudio::AAudioHandleInfo& streamHandleInfo,

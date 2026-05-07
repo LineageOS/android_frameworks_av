@@ -471,14 +471,13 @@ aaudio_result_t AAudioService::createClient(aaudio::aaudio_handle_t streamHandle
                                             const android::AudioClient& client,
                                             const audio_attributes_t& attr,
                                             audio_port_handle_t* clientHandle,
-                                            audio_io_handle_t* ioHandle,
-                                            android::media::SharedFileRegion* sharedFileRegion) {
+                                            audio_io_handle_t* ioHandle) {
     const sp<AAudioServiceStreamBase> serviceStream = convertHandleToServiceStream(streamHandle);
     if (serviceStream.get() == nullptr) {
         ALOGW("%s(), invalid streamHandle = 0x%0x", __func__, streamHandle);
         return AAUDIO_ERROR_INVALID_HANDLE;
     }
-    return serviceStream->createClient(client, attr, clientHandle, ioHandle, sharedFileRegion);
+    return serviceStream->createClient(client, attr, clientHandle, ioHandle);
 }
 
 aaudio_result_t AAudioService::startClient(aaudio_handle_t streamHandle,
