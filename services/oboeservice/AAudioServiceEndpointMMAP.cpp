@@ -376,9 +376,7 @@ aaudio_result_t AAudioServiceEndpointMMAP::stopStream(sp<AAudioServiceStreamBase
 aaudio_result_t AAudioServiceEndpointMMAP::createClient(const android::AudioClient& client,
                                                         const audio_attributes_t& attr,
                                                         audio_port_handle_t* clientHandle,
-                                                        audio_io_handle_t* ioHandle,
-                                                        android::media::SharedFileRegion*
-                                                                sharedFileRegion) {
+                                                        audio_io_handle_t* ioHandle) {
     const std::lock_guard<std::mutex> lock(mMmapStreamLock);
     if (mMmapStream == nullptr) {
         ALOGW("%s(): called after mMmapStream set to NULL", __func__);
@@ -388,7 +386,7 @@ aaudio_result_t AAudioServiceEndpointMMAP::createClient(const android::AudioClie
         return AAUDIO_ERROR_DISCONNECTED;
     }
     return AAudioConvert_androidToAAudioResult(
-            mMmapStream->createTrack(client, attr, clientHandle, ioHandle, sharedFileRegion));
+            mMmapStream->createTrack(client, attr, clientHandle, ioHandle));
 }
 
 aaudio_result_t AAudioServiceEndpointMMAP::startClient(audio_port_handle_t clientHandle) {
@@ -467,15 +465,6 @@ aaudio_result_t AAudioServiceEndpointMMAP::exitStandby(AudioEndpointParcelable* 
         getDownDataDescription(parcelable);
     }
     return result;
-}
-
-aaudio_result_t AAudioServiceEndpointMMAP::updateCounterMemory(
-        std::shared_ptr<android::media::SharedFileRegion>& sharedFileRegion) {
-    if (sharedFileRegion == nullptr || sharedFileRegion->fd.get() == -1) {
-        return AAUDIO_ERROR_ILLEGAL_ARGUMENT;
-    }
-    const std::lock_guard<std::mutex> lock(mMmapStreamLock);
-    return mAudioDataWrapper->replaceCounterMemory(sharedFileRegion);
 }
 
 aaudio_result_t AAudioServiceEndpointMMAP::drain(
@@ -698,20 +687,13 @@ aaudio_result_t AAudioServiceEndpointMMAP::getDownDataDescription(
               "set data for sound dose computation");
         // This will not affect the audio processing capability
     }
-
-    auto counterFilling = getDirection() == AAUDIO_DIRECTION_OUTPUT
-            ? SharedMemoryWrapper::WRITE : SharedMemoryWrapper::NONE;
-    if (getPerformanceMode() == AAUDIO_PERFORMANCE_MODE_POWER_SAVING_OFFLOADED) {
-        counterFilling = static_cast<SharedMemoryWrapper::CounterFilling>(
-                SharedMemoryWrapper::WRITE | SharedMemoryWrapper::READ);
-    }
-
     // Gather information on the data queue based on HAL info.
     mAudioDataWrapper->fillParcelable(parcelable, parcelable->mDownDataQueueParcelable,
                                       calculateBytesPerFrame(), mFramesPerBurst,
                                       getBufferCapacity(),
-                                      counterFilling);
-
+                                      getDirection() == AAUDIO_DIRECTION_OUTPUT
+                                              ? SharedMemoryWrapper::WRITE
+                                              : SharedMemoryWrapper::NONE);
     return AAUDIO_OK;
 }
 

@@ -16,10 +16,8 @@
 
 #pragma once
 
-#include <android-base/unique_fd.h>
 #include <android/media/BnAudioRecord.h>
 #include <android/media/BnAudioTrack.h>
-#include <android/media/SharedFileRegion.h>
 #include <audio_utils/mutex.h>
 #include <audiomanager/IAudioManager.h>
 #include <binder/IMemory.h>
@@ -692,8 +690,7 @@ public:
     static constexpr std::string_view getLogHeader() {
         using namespace std::literals;
         return "Client(pid/uid) Session  PortId"
-               "   Format Chn mask  SRate   Flags Usg/Src CT  PortVolDB PortMuted"
-               " ReadCounterInFrames WriteCounterInFrames\n"sv;
+                "   Format Chn mask  SRate   Flags Usg/Src CT  PortVolDB PortMuted\n"sv;
     };
 
     sp<IAfMmapTrack> asIAfMmapTrack() final { return this; }
@@ -704,8 +701,6 @@ public:
     virtual bool isSilenced_l() const = 0;
     // protected by MMapThread::mLock
     virtual bool getAndSetSilencedNotified_l() = 0;
-
-    virtual void populateControlBlock(android::media::SharedFileRegion* region) const = 0;
 };
 
 class RecordBufferConverter;

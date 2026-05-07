@@ -20,7 +20,6 @@
 #include <android/media/OpenMmapRequest.h>
 #include <android/media/OpenMmapResponse.h>
 #include <android/media/IMmapStream.h>
-#include <android/media/SharedFileRegion.h>
 #include <android/media/audio/common/AudioPlaybackRate.h>
 #include <audio_utils/TimerQueue.h>
 #include <media/AidlConversion.h>
@@ -166,14 +165,12 @@ class MmapStreamInterface : public virtual RefBase
      * \param[in] attr audio attributes provided by the client.
      * \param[out] portId allocated port id for the track. Used for start() and stop()
      * \param[out] ioHandle IO handle of the thread.
-     * \param[out] sharedFileRegion a shared file region to be used for read and write counters.
      * \return OK in case of success.
      */
     virtual status_t createTrack(const AudioClient& client,
                                  const audio_attributes_t& attr,
                                  audio_port_handle_t* portId,
-                                 audio_io_handle_t* ioHandle,
-                                 android::media::SharedFileRegion* sharedFileRegion);
+                                 audio_io_handle_t* ioHandle);
 
     /**
      * Start a track operating in mmap mode.

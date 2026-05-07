@@ -190,16 +190,9 @@ aaudio_result_t AAudioServiceStreamBase::open(const aaudio::AAudioStreamRequest 
     if (!request.isInService()) {
         auto attr = AAudioServiceEndpoint::getAudioAttributesFrom(
                 &request.getConstantConfiguration());
-        android::media::SharedFileRegion sharedFileRegion;
-        result = mServiceEndpoint->createClient(mMmapClient, attr, &mPortHandle, &mIoHandle,
-                &sharedFileRegion);
+        result = mServiceEndpoint->createClient(mMmapClient, attr, &mPortHandle, &mIoHandle);
         if (result != AAUDIO_OK) {
             goto error;
-        }
-        if (sharedFileRegion.fd.get() != -1) {
-            mControlBlockRegion = std::make_shared<android::media::SharedFileRegion>(
-                    std::move(sharedFileRegion));
-            mServiceEndpoint->updateCounterMemory(mControlBlockRegion);
         }
     }
 
@@ -774,8 +767,7 @@ void AAudioServiceStreamBase::run() {
                                                        : createClient_l(param->mClient,
                                                                         param->mAttr,
                                                                         param->mClientHandle,
-                                                                        param->mIoHandle,
-                                                                        param->mSharedFileRegion);
+                                                                        param->mIoHandle);
                 } break;
                 case START_CLIENT: {
                     auto param = (ClientOperationParam *) command->parameter.get();
@@ -918,8 +910,7 @@ aaudio_result_t AAudioServiceStreamBase::createClient_l(
         const android::AudioClient& client,
         const audio_attributes_t& attr,
         audio_port_handle_t* clientHandle,
-        audio_io_handle_t* ioHandle,
-        android::media::SharedFileRegion* sharedFileRegion) {
+        audio_io_handle_t* ioHandle) {
     sp<AAudioServiceEndpoint> endpoint = mServiceEndpointWeak.promote();
     if (endpoint == nullptr) {
         ALOGE("%s() has no endpoint", __func__);
@@ -927,8 +918,7 @@ aaudio_result_t AAudioServiceStreamBase::createClient_l(
     }
     // Create the client on behalf of the application. Generate a new client handle.
     // IoHandle will be set to the input/output thread that the client is attached to.
-    aaudio_result_t result = endpoint->createClient(client, attr, clientHandle, ioHandle,
-            sharedFileRegion);
+    aaudio_result_t result = endpoint->createClient(client, attr, clientHandle, ioHandle);
     return result;
 }
 
@@ -1131,13 +1121,10 @@ aaudio_result_t AAudioServiceStreamBase::exitStandby(AudioEndpointParcelable *pa
 aaudio_result_t AAudioServiceStreamBase::sendCreateClientCommand(const android::AudioClient& client,
                                                                 const audio_attributes_t& attr,
                                                                 audio_port_handle_t* clientHandle,
-                                                                audio_io_handle_t* ioHandle,
-                                                                android::media::SharedFileRegion*
-                                                                        sharedFileRegion) {
+                                                                audio_io_handle_t* ioHandle) {
     auto command = std::make_shared<AAudioCommand>(
             CREATE_CLIENT,
-            std::make_shared<CreateClientParam>(client, attr, clientHandle, ioHandle,
-                    sharedFileRegion),
+            std::make_shared<CreateClientParam>(client, attr, clientHandle, ioHandle),
             true /*waitForReply*/,
             TIMEOUT_NANOS);
     return mCommandQueue.sendCommand(command);

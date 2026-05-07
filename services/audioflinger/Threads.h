@@ -23,7 +23,6 @@
 #include "IAfTrack.h"
 
 #include <android-base/macros.h>  // DISALLOW_COPY_AND_ASSIGN
-#include <android/media/SharedFileRegion.h>
 #include <android/os/IPowerManager.h>
 #include <afutils/AudioWatchdog.h>
 #include <afutils/NBAIO_Tee.h>
@@ -2381,9 +2380,7 @@ class MmapThread : public ThreadBase, public virtual IAfMmapThread
     status_t createTrack(const AudioClient& client,
                          const audio_attributes_t& attr,
                          audio_port_handle_t* portId,
-                         audio_io_handle_t* ioHandle,
-                         android::media::SharedFileRegion* sharedFileRegion)
-                         final EXCLUDES_ThreadBase_Mutex;
+                         audio_io_handle_t* ioHandle) final EXCLUDES_ThreadBase_Mutex;
     status_t startTrack(audio_port_handle_t portId) final EXCLUDES_ThreadBase_Mutex;
     status_t stopTrack(audio_port_handle_t portId) final EXCLUDES_ThreadBase_Mutex;
     status_t releaseTrack(audio_port_handle_t portId) final EXCLUDES_ThreadBase_Mutex;

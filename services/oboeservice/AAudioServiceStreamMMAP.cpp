@@ -151,10 +151,8 @@ aaudio_result_t AAudioServiceStreamMMAP::exitStandby_l(AudioEndpointParcelable* 
 aaudio_result_t AAudioServiceStreamMMAP::createClient(const android::AudioClient& client,
                                                       const audio_attributes_t& attr,
                                                       audio_port_handle_t* clientHandle,
-                                                      audio_io_handle_t* ioHandle,
-                                                      android::media::SharedFileRegion*
-                                                              sharedFileRegion) {
-    return sendCreateClientCommand(client, attr, clientHandle, ioHandle, sharedFileRegion);
+                                                      audio_io_handle_t* ioHandle) {
+    return sendCreateClientCommand(client, attr, clientHandle, ioHandle);
 }
 
 aaudio_result_t AAudioServiceStreamMMAP::startClient(audio_port_handle_t clientHandle) {

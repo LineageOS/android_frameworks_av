@@ -21,7 +21,6 @@
 #include <aaudio/AAudio.h>
 #include <aaudio/BnAAudioClient.h>
 #include <aaudio/IAAudioService.h>
-#include <android/media/SharedFileRegion.h>
 #include <binder/IInterface.h>
 #include <core/AAudioStreamParameters.h>
 #include <utils/RefBase.h>
@@ -109,8 +108,7 @@ public:
                                  const android::AudioClient& /*client*/,
                                  const audio_attributes_t& /*attr*/,
                                  audio_port_handle_t* /*clientHandle*/,
-                                 audio_io_handle_t* /*ioHandle*/,
-                                 android::media::SharedFileRegion* /*sharedFileRegion*/) override {
+                                 audio_io_handle_t* /*ioHandle*/) override {
         return AAUDIO_ERROR_UNAVAILABLE;
     }
 
@@ -217,9 +215,7 @@ public:
                                      const android::AudioClient& /*client*/,
                                      const audio_attributes_t& /*attr*/,
                                      audio_port_handle_t* /*clientHandle*/,
-                                     audio_io_handle_t* /*ioHandle*/,
-                                     android::media::SharedFileRegion*
-                                             /*sharedFileRegion*/) override {
+                                     audio_io_handle_t* /*ioHandle*/) override {
             LOG_ALWAYS_FATAL("%s, shouldn't get here", __func__);
             return AAUDIO_ERROR_UNAVAILABLE;
         }

@@ -21,7 +21,6 @@
 
 #include <android-base/thread_annotations.h>
 #include <android-base/unique_fd.h>
-#include <android/media/SharedFileRegion.h>
 #include <media/audiohal/StreamHalInterface.h>
 #include <media/MmapStreamCallback.h>
 #include <media/MmapStreamInterface.h>
@@ -54,10 +53,10 @@ public:
             EXCLUDES(mUpMessageQueueLock);
 
     aaudio_result_t createClient(const android::AudioClient& client,
-                                  const audio_attributes_t& attr,
-                                  audio_port_handle_t* clientHandle,
-                                  audio_io_handle_t* ioHandle,
-                                  android::media::SharedFileRegion* sharedFileRegion) override;
+                                 const audio_attributes_t& attr,
+                                 audio_port_handle_t* clientHandle,
+                                 audio_io_handle_t* ioHandle) override;
+
     aaudio_result_t startClient(audio_port_handle_t clientHandle) override;
 
     aaudio_result_t stopClient(audio_port_handle_t clientHandle) override;

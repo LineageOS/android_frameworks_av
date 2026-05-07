@@ -284,11 +284,9 @@ status_t MmapStreamInterface::getObservablePosition(uint64_t* position, int64_t*
     return NO_ERROR;
 }
 
-status_t MmapStreamInterface::createTrack(const AudioClient& client,
-                                          const audio_attributes_t& attr,
-                                          audio_port_handle_t* portId,
-                                          audio_io_handle_t* ioHandle,
-                                          android::media::SharedFileRegion* sharedFileRegion) {
+status_t MmapStreamInterface::createTrack(
+        const AudioClient& client, const audio_attributes_t& attr,
+        audio_port_handle_t* portId, audio_io_handle_t* ioHandle) {
     const auto aidlClient = VALUE_OR_RETURN_STATUS(legacy2aidl_AudioClient_AudioClient(client));
     android::media::audio::common::AudioAttributes aidlAttr =
             VALUE_OR_RETURN_STATUS(legacy2aidl_audio_attributes_t_AudioAttributes(attr));
@@ -297,10 +295,6 @@ status_t MmapStreamInterface::createTrack(const AudioClient& client,
             mStream->createTrack(aidlClient, aidlAttr, &response)));
     *portId = VALUE_OR_RETURN_STATUS(aidl2legacy_int32_t_audio_port_handle_t(response.portId));
     *ioHandle = VALUE_OR_RETURN_STATUS(aidl2legacy_int32_t_audio_io_handle_t(response.ioHandle));
-
-    if (response.sharedFileRegion.has_value()) {
-        *sharedFileRegion = std::move(response.sharedFileRegion.value());
-    }
     return NO_ERROR;
 }
 

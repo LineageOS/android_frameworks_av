@@ -20,7 +20,6 @@
 #include <android/media/IAudioPolicyService.h>
 #include <android/media/IAudioTrackCallback.h>
 #include <android/media/IEffectClient.h>
-#include <android/media/SharedFileRegion.h>
 #include <android/media/audio/common/AudioPlaybackRate.h>
 #include <android/media/audio/common/FlushFromFrameAccuracy.h>
 #include <audio_utils/DeferredExecutor.h>
@@ -720,8 +719,7 @@ public:
             EXCLUDES_ThreadBase_Mutex = 0;
     virtual status_t createTrack(
             const AudioClient& client, const audio_attributes_t& attr,
-            audio_port_handle_t* portId, audio_io_handle_t* ioHandle,
-            android::media::SharedFileRegion* sharedFileRegion)
+            audio_port_handle_t* portId, audio_io_handle_t* ioHandle)
             EXCLUDES_ThreadBase_Mutex = 0;
     virtual status_t startTrack(audio_port_handle_t portId) EXCLUDES_ThreadBase_Mutex = 0;
     virtual status_t stopTrack(audio_port_handle_t portId) EXCLUDES_ThreadBase_Mutex = 0;

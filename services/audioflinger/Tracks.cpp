@@ -33,7 +33,6 @@
 #include <audio_utils/minifloat.h>
 #include <com_android_media_audio.h>
 #include <com_android_media_audioserver.h>
-#include <cutils/ashmem.h>
 #include <media/AppOpsSession.h>
 #include <media/AudioPermissionPolicy.h>
 #include <media/AudioValidator.h>
@@ -4016,14 +4015,6 @@ MmapTrack::MmapTrack(IAfThreadBase* thread,
 {
     // Once this item is logged by the server, the client can add properties.
     mTrackMetrics.logConstructor(creatorPid, uid(), id());
-
-    if (isOffloaded() && com_android_media_audioserver_capture_offloaded_audio()) {
-        mControlBlockHolder = std::make_unique<ControlBlock>();
-        if (mControlBlockHolder->init() != NO_ERROR) {
-            ALOGW("Failed to allocate control block for counters");
-            mControlBlockHolder.reset();
-        }
-    }
 }
 
 MmapTrack::~MmapTrack()
@@ -4079,13 +4070,6 @@ void MmapTrack::onTimestamp(const ExtendedTimestamp& timestamp __unused)
 {
 }
 
-void MmapTrack::populateControlBlock(android::media::SharedFileRegion *region) const {
-    if (region == nullptr || mControlBlockHolder == nullptr) {
-        return;
-    }
-    mControlBlockHolder->toSharedFileRegion(region);
-}
-
 void MmapTrack::appendDumpHeader(String8& result) const
 {
     const auto res = IAfMmapTrack::getLogHeader();
@@ -4111,69 +4095,7 @@ void MmapTrack::appendDump(String8& result, bool active __unused) const
     } else {
         result.appendFormat("%7x", mAttr.source);
     }
-
-    if (mControlBlockHolder != nullptr) {
-        result.appendFormat("  0x%016llX   0x%016llX",
-                (unsigned long long)mControlBlockHolder->getReadCounter(),
-                (unsigned long long)mControlBlockHolder->getWriteCounter());
-    } else {
-        result.appendFormat(" %18s %18s", "N/A", "N/A");
-    }
     result.append("\n");
-}
-
-MmapTrack::ControlBlock::~ControlBlock() noexcept {
-    reset();
-}
-
-void MmapTrack::ControlBlock::reset() {
-    if (mControlBlock != nullptr) {
-        munmap(mControlBlock, sizeof(audio_mmap_track_cblk_t));
-        mControlBlock = nullptr;
-    }
-    mFd.reset();
-}
-
-status_t MmapTrack::ControlBlock::init() {
-    mFd.reset(ashmem_create_region("MmapTrackControlBlock", sizeof(audio_mmap_track_cblk_t)));
-    if (!mFd.ok()) {
-        ALOGE("%s, the memory is not allocated", __func__);
-        goto error;
-    }
-    if (int error = ashmem_set_prot_region(mFd.get(), PROT_READ | PROT_WRITE); error < 0) {
-        ALOGE("%s failed to set prot region, error=%d", __func__, error);
-        goto error;
-    }
-    mControlBlock = (audio_mmap_track_cblk_t*)mmap(
-            nullptr, sizeof(audio_mmap_track_cblk_t), PROT_READ | PROT_WRITE, MAP_SHARED,
-            mFd.get(), 0);
-    if (mControlBlock == MAP_FAILED) {
-        ALOGE("%s failed to map memory", __func__);
-        goto error;
-    }
-
-    return NO_ERROR;
-error:
-    reset();
-    return NO_INIT;
-}
-
-int64_t MmapTrack::ControlBlock::getReadCounter() {
-    return mControlBlock->readCounter.load();
-}
-
-int64_t MmapTrack::ControlBlock::getWriteCounter() {
-    return mControlBlock->writeCounter.load();
-}
-
-void MmapTrack::ControlBlock::toSharedFileRegion(android::media::SharedFileRegion *region) const {
-    if (region == nullptr || !mFd.ok()) {
-        return;
-    }
-    region->fd = os::ParcelFileDescriptor(base::unique_fd(dup(mFd.get())));
-    region->offset = 0;
-    region->size = sizeof(audio_mmap_track_cblk_t);
-    region->writeable = true;
 }
 
 } // namespace android
