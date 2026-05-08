@@ -722,6 +722,31 @@ class Camera3Device :
 
     class CaptureRequest : public LightRefBase<CaptureRequest> {
       public:
+        CaptureRequest() = default;
+        CaptureRequest(const CaptureRequest& other) :
+                mSettingsList(other.mSettingsList),
+                mInputStream(other.mInputStream),
+                mInputBuffer(other.mInputBuffer),
+                mInputBufferSize(other.mInputBufferSize),
+                mOutputStreams(other.mOutputStreams),
+                mOutputSurfaces(other.mOutputSurfaces),
+                mResultExtras(other.mResultExtras),
+                mBatchSize(other.mBatchSize),
+                mRepeating(other.mRepeating),
+                mRotateAndCropAuto(other.mRotateAndCropAuto),
+                mRotateAndCropChanged(other.mRotateAndCropChanged),
+                mAutoframingAuto(other.mAutoframingAuto),
+                mAutoframingChanged(other.mAutoframingChanged),
+                mTestPatternChanged(other.mTestPatternChanged),
+                mZoomRatioIs1x(other.mZoomRatioIs1x),
+                mRequestTimeNs(other.mRequestTimeNs),
+                mDistortionCorrectionUpdated(other.mDistortionCorrectionUpdated),
+                mRotationAndCropUpdated(other.mRotationAndCropUpdated),
+                mAutoframingUpdated(other.mAutoframingUpdated),
+                mZoomRatioUpdated(other.mZoomRatioUpdated),
+                mUHRCropAndMeteringRegionsUpdated(other.mUHRCropAndMeteringRegionsUpdated) {
+        }
+
         PhysicalCameraSettingsList          mSettingsList;
         sp<camera3::Camera3Stream>          mInputStream;
         camera_stream_buffer_t              mInputBuffer;
