@@ -15,19 +15,23 @@
  */
 package com.android.media.benchmark.tests;
 
-import com.android.media.benchmark.R;
-import com.android.media.benchmark.library.Extractor;
-import com.android.media.benchmark.library.Muxer;
-import com.android.media.benchmark.library.Native;
-import com.android.media.benchmark.library.Stats;
-
-import androidx.test.platform.app.InstrumentationRegistry;
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNotEquals;
+import static org.junit.Assert.assertTrue;
 
 import android.content.Context;
 import android.media.MediaCodec;
 import android.media.MediaFormat;
 import android.media.MediaMuxer;
 import android.util.Log;
+
+import androidx.test.platform.app.InstrumentationRegistry;
+
+import com.android.media.benchmark.R;
+import com.android.media.benchmark.library.Extractor;
+import com.android.media.benchmark.library.Muxer;
+import com.android.media.benchmark.library.Native;
+import com.android.media.benchmark.library.Stats;
 
 import org.junit.BeforeClass;
 import org.junit.Test;
@@ -37,20 +41,12 @@ import org.junit.runners.Parameterized;
 import java.io.File;
 import java.io.FileDescriptor;
 import java.io.FileInputStream;
-import java.io.FileOutputStream;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
-import java.util.Hashtable;
 import java.util.Map;
-
-import static org.junit.Assert.assertTrue;
-import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertNotEquals;
-
-import static org.junit.Assert.assertTrue;
 
 @RunWith(Parameterized.class)
 public class MuxerTest {
@@ -116,7 +112,7 @@ public class MuxerTest {
         FileDescriptor fileDescriptor = fileInput.getFD();
         ArrayList<ByteBuffer> inputBuffer = new ArrayList<>();
         ArrayList<MediaCodec.BufferInfo> inputBufferInfo = new ArrayList<>();
-        Extractor extractor = new Extractor();
+        Extractor extractor = Extractor.create(Extractor.Type.MEDIA_EXTRACTOR);
         int trackCount = extractor.setUpExtractor(fileDescriptor);
         for (int currentTrack = 0; currentTrack < trackCount; currentTrack++) {
             extractor.selectExtractorTrack(currentTrack);
