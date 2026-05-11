@@ -249,6 +249,8 @@ status_t pushBlankBuffersToNativeWindow(ANativeWindow *nativeWindow /* nonnull *
         return err;
     }
 
+    static_cast<Surface*>(nativeWindow)->setAllowBufferDropping(true);
+
     err = setNativeWindowSizeFormatAndUsage(
             nativeWindow, 1, 1, HAL_PIXEL_FORMAT_RGBX_8888, 0, GRALLOC_USAGE_SW_WRITE_OFTEN,
             false /* reconnect */);
