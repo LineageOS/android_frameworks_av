@@ -4356,6 +4356,7 @@ typedef enum acamera_metadata_tag {
      * YUV_420_888    | 1280x720 (720)                               | FULL           | if 720p &lt;= activeArraySize
      * YUV_420_888    | 640x480 (480p)                               | FULL           | if 480p &lt;= activeArraySize
      * YUV_420_888    | 320x240 (240p)                               | FULL           | if 240p &lt;= activeArraySize
+     * YUV_420_888    | all output sizes available for JPEG          | FULL           |
      * YUV_420_888    | all output sizes available for FULL hardware level, up to the maximum video size | LIMITED        |
      * IMPLEMENTATION_DEFINED | same as YUV_420_888                  | Any            |</p>
      * <p>For applications targeting SDK version 31 or newer, if the mobile device doesn't declare
