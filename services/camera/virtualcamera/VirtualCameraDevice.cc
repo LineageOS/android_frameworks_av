@@ -946,10 +946,8 @@ ndk::ScopedAStatus VirtualCameraDevice::open(
     mSession = session;
   }
 
-  if (virtualdevice::flags::virtual_camera_on_open()) {
-    if (mVirtualCameraClientCallback != nullptr) {
-      mVirtualCameraClientCallback->onOpenCamera();
-    }
+  if (mVirtualCameraClientCallback != nullptr) {
+    mVirtualCameraClientCallback->onOpenCamera();
   }
 
   return ndk::ScopedAStatus::ok();
