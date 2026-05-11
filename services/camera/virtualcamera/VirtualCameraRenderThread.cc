@@ -18,8 +18,6 @@
 
 #include "VirtualCameraRenderThread.h"
 
-#include <android_companion_virtualdevice_flags.h>
-
 #include <cassert>
 #include <chrono>
 #include <cstdint>
@@ -79,8 +77,6 @@ template <class... Ts>
 overloaded(Ts...) -> overloaded<Ts...>;
 
 using namespace std::chrono_literals;
-
-namespace flags = ::android::companion::virtualdevice::flags;
 
 static constexpr UpdateTextureTask kUpdateTextureTask;
 
@@ -438,17 +434,15 @@ void VirtualCameraRenderThread::processCaptureRequest(
                                              std::memory_order_relaxed);
 
   std::chrono::nanoseconds captureTimestamp = deviceTime;
-  if (flags::camera_timestamp_from_surface()) {
-    std::chrono::nanoseconds surfaceTimestamp = mImageHandler->getTimestamp();
-    if (surfaceTimestamp.count() > 0) {
-      captureTimestamp = surfaceTimestamp;
-    }
-    ALOGV(
-        "%s surfaceTimestamp:%lld deviceTime:%lld captureTimestamp:%lld "
-        "(nanos)",
-        __func__, surfaceTimestamp.count(), deviceTime.count(),
-        captureTimestamp.count());
+  std::chrono::nanoseconds surfaceTimestamp = mImageHandler->getTimestamp();
+  if (surfaceTimestamp.count() > 0) {
+    captureTimestamp = surfaceTimestamp;
   }
+  ALOGV(
+      "%s surfaceTimestamp:%lld deviceTime:%lld captureTimestamp:%lld "
+      "(nanos)",
+      __func__, surfaceTimestamp.count(), deviceTime.count(),
+      captureTimestamp.count());
 
   std::unique_ptr<::aidl::android::hardware::camera::device::CameraMetadata>
       cameraMetadata;
