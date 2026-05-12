@@ -45,3 +45,29 @@ cc_library {
         },
     },
 }
+
+rust_bindgen {
+    name: "libstagefright_mediaerrors_bindgen",
+    visibility: ["//frameworks/av/media/module/codecs:__subpackages__"],
+    wrapper_src: "bindgen/wrapper.h",
+    crate_name: "stagefright_mediaerrors_bindgen",
+    source_stem: "bindings",
+    host_supported: true,
+    vendor_available: true,
+    min_sdk_version: "29",
+    apex_available: [
+        "//apex_available:platform",
+        "com.android.media",
+        "com.android.media.swcodec",
+    ],
+    cpp_std: "c++17",
+    header_libs: [
+        "libc++",
+        "libstagefright_headers",
+        "libutils_headers",
+    ],
+    bindgen_flags: [
+        "--allowlist-var=android::ERROR_.*",
+        "--allowlist-var=android::OK",
+    ],
+}
