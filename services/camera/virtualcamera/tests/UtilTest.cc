@@ -16,8 +16,6 @@
 // #define LOG_NDEBUG 0
 #define LOG_TAG "UtilTest"
 
-#include <android_companion_virtualdevice_flags.h>
-#include <flag_macros.h>
 #include <sys/types.h>
 
 #include <array>
@@ -35,8 +33,6 @@ namespace android {
 namespace companion {
 namespace virtualcamera {
 namespace {
-
-namespace flags = ::android::companion::virtualdevice::flags;
 
 using ::aidl::android::companion::virtualcamera::Format;
 using ::aidl::android::companion::virtualcamera::SupportedStreamConfiguration;
@@ -63,15 +59,10 @@ TEST_F(UtilTest, validateSupportedInputImageFormats) {
         EXPECT_FALSE(isImageFormatSupportedForInput(f));
         break;
       case Format::RGBA_8888:
-        [[fallthrough]];
       case Format::YUV_420_888:
-        EXPECT_TRUE(isImageFormatSupportedForInput(f));
-        break;
       case Format::JPEG:
-        [[fallthrough]];
       case Format::HEIC:
-        EXPECT_EQ(isImageFormatSupportedForInput(f),
-                  flags::virtual_camera_direct_blob_transfer());
+        EXPECT_TRUE(isImageFormatSupportedForInput(f));
         break;
     }
   }
@@ -103,20 +94,9 @@ TEST_F(UtilTest, IsFormatSupportedForInput_ReturnsFalseForUnknownFormat) {
   EXPECT_FALSE(isFormatSupportedForInput(1920, 1080, Format::UNKNOWN, 30));
 }
 
-TEST_F_WITH_FLAGS(
-    UtilTest, IsFormatSupportedForInput_BlobFormatSupportedWhenFlagEnabled,
-    REQUIRES_FLAGS_ENABLED(ACONFIG_FLAG(
-        android::companion::virtualdevice::flags, virtual_camera_direct_blob_transfer))) {
+TEST_F(UtilTest, IsFormatSupportedForInput_BlobFormatsSupported) {
   EXPECT_TRUE(isFormatSupportedForInput(800, 600, Format::JPEG, 30));
   EXPECT_TRUE(isFormatSupportedForInput(1024, 768, Format::HEIC, 30));
-}
-
-TEST_F_WITH_FLAGS(
-    UtilTest, IsFormatSupportedForInput_BlobFormatUnsupportedWhenFlagDisabled,
-    REQUIRES_FLAGS_DISABLED(ACONFIG_FLAG(
-        android::companion::virtualdevice::flags, virtual_camera_direct_blob_transfer))) {
-  EXPECT_FALSE(isFormatSupportedForInput(800, 600, Format::JPEG, 30));
-  EXPECT_FALSE(isFormatSupportedForInput(1024, 768, Format::HEIC, 30));
 }
 
 TEST_F(

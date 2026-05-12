@@ -16,7 +16,6 @@
 
 #include "Util.h"
 
-#include <android_companion_virtualdevice_flags.h>
 #include <unistd.h>
 
 #include <cstdint>
@@ -30,8 +29,6 @@
 namespace android {
 namespace companion {
 namespace virtualcamera {
-
-namespace flags = ::android::companion::virtualdevice::flags;
 
 using ::aidl::android::companion::virtualcamera::Format;
 using ::aidl::android::companion::virtualcamera::SupportedStreamConfiguration;
@@ -140,18 +137,8 @@ sp<Fence> importFence(const NativeHandle& aidlHandle) {
 bool isImageFormatSupportedForInput(const Format format) {
   switch (format) {
     case Format::JPEG:
-      [[fallthrough]];
     case Format::HEIC:
-      if (!flags::virtual_camera_direct_blob_transfer()) {
-        ALOGV(
-            "%s: Rejecting blob type 0x%x since direct transfer feature is "
-            "disabled",
-            __func__, static_cast<int>(format));
-        return false;
-      }
-      [[fallthrough]];
     case Format::YUV_420_888:
-      [[fallthrough]];
     case Format::RGBA_8888:
       return true;
     case Format::UNKNOWN:

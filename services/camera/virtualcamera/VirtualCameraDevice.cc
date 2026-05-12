@@ -818,22 +818,6 @@ bool VirtualCameraDevice::isStreamCombinationSupported(
     ALOGE("%s: Querying empty configuration", __func__);
     return false;
   }
-  if (!flags::virtual_camera_direct_blob_transfer()) {
-    bool containsBlobInput =
-        std::any_of(mSupportedInputConfigurations.begin(),
-                    mSupportedInputConfigurations.end(),
-                    [](const SupportedStreamConfiguration& inputConfig) {
-                      return isBlobFormat(inputConfig.imageFormat);
-                    });
-    if (containsBlobInput) {
-      ALOGE(
-          "%s: input configurations contains BLOB format. This is "
-          "not allowed since flags::virtual_camera_direct_blob_transfer "
-          "is disabled",
-          __func__);
-      return false;
-    }
-  }
 
   const std::vector<Stream>& streams = streamConfiguration.streams;
 
