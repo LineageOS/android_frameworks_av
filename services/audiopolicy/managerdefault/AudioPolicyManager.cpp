@@ -93,6 +93,7 @@ status_t AudioPolicyManager::setDeviceConnectionState(audio_policy_dev_state_t s
         const android::media::audio::common::AudioPort& port, audio_format_t encodedFormat,
         bool deviceSwitch) {
     status_t status = setDeviceConnectionStateInt(state, port, encodedFormat, deviceSwitch);
+    nextAudioPortGeneration();
     return status;
 }
 
@@ -161,11 +162,7 @@ status_t AudioPolicyManager::setDeviceConnectionStateInt(
     if (state == AUDIO_POLICY_DEVICE_STATE_AVAILABLE) {
         device->setExtraAudioDescriptors(port.extraAudioDescriptors);
     }
-    status_t status = setDeviceConnectionStateInt(device, state, deviceSwitch);
-    if (status == NO_ERROR) {
-        mAudioDevicePortGeneration = mAudioPatchGeneration = nextAudioPortGeneration();
-    }
-    return status;
+    return setDeviceConnectionStateInt(device, state, deviceSwitch);
 }
 
 status_t AudioPolicyManager::setDeviceConnectionStateInt(audio_devices_t deviceType,
@@ -450,7 +447,7 @@ status_t AudioPolicyManager::setDeviceConnectionStateInt(const sp<DeviceDescript
 
         checkLeBroadcastRoutes(wasLeUnicastActive, nullptr, 0);
 
-        mpClientInterface->onAudioPortListUpdate(AUDIO_PORT_TYPE_DEVICE);
+        mpClientInterface->onAudioPortListUpdate();
         ALOGV("%s() completed for device: %s", __func__, device->toString().c_str());
         return NO_ERROR;
     }  // end if is output device
@@ -550,7 +547,7 @@ status_t AudioPolicyManager::setDeviceConnectionStateInt(const sp<DeviceDescript
             }
         }
 
-        mpClientInterface->onAudioPortListUpdate(AUDIO_PORT_TYPE_DEVICE);
+        mpClientInterface->onAudioPortListUpdate();
         ALOGV("%s() completed for device: %s", __func__, device->toString().c_str());
         return NO_ERROR;
     } // end if is input device
@@ -1859,7 +1856,7 @@ status_t AudioPolicyManager::openDirectOutput(audio_stream_type_t stream,
     }
     mPreviousOutputs = mOutputs;
     ALOGV("%s returns new direct output %d", __func__, *output);
-    mpClientInterface->onAudioPortListUpdate(AUDIO_PORT_TYPE_MIX);
+    mpClientInterface->onAudioPortListUpdate();
     *flags = directFlags;
     return NO_ERROR;
 }
@@ -3093,7 +3090,7 @@ bool AudioPolicyManager::releaseOutput(audio_port_handle_t portId)
         }
         if (--outputDesc->mDirectOpenCount == 0) {
             closeOutput(outputDesc->mIoHandle);
-            mpClientInterface->onAudioPortListUpdate(AUDIO_PORT_TYPE_MIX);
+            mpClientInterface->onAudioPortListUpdate();
         }
     }
 
@@ -3140,7 +3137,7 @@ status_t AudioPolicyManager::forceReleaseDirectOutput(audio_io_handle_t output) 
 
     outputDesc->mDirectOpenCount = 0;
     closeOutput(outputDesc->mIoHandle);
-    mpClientInterface->onAudioPortListUpdate(AUDIO_PORT_TYPE_MIX);
+    mpClientInterface->onAudioPortListUpdate();
     return OK;
 }
 
@@ -3572,7 +3569,7 @@ audio_io_handle_t AudioPolicyManager::getInputForDevice(const sp<DeviceDescripto
     inputDesc->mPolicyMix = policyMix;
 
     addInput(input, inputDesc);
-    mpClientInterface->onAudioPortListUpdate(AUDIO_PORT_TYPE_MIX);
+    mpClientInterface->onAudioPortListUpdate();
 
     return input;
 }
@@ -3766,7 +3763,7 @@ void AudioPolicyManager::releaseInput(audio_port_handle_t portId)
     }
 
     closeInput(input);
-    mpClientInterface->onAudioPortListUpdate(AUDIO_PORT_TYPE_MIX);
+    mpClientInterface->onAudioPortListUpdate();
     ALOGV("%s exit", __FUNCTION__);
 }
 
@@ -5635,9 +5632,7 @@ status_t AudioPolicyManager::listAudioPorts(audio_port_role_t role,
         }
     }
 
-    *generation = (type == AUDIO_PORT_TYPE_DEVICE) ? mAudioDevicePortGeneration :
-            ((type == AUDIO_PORT_TYPE_MIX) ? mAudioMixPortGeneration :
-             std::max(mAudioDevicePortGeneration, mAudioMixPortGeneration));
+    *generation = curAudioPortGeneration();
     ALOGVV("%s got %zu ports generation %u", __func__, ports.size(), *generation);
     return NO_ERROR;
 }
@@ -6175,7 +6170,7 @@ status_t AudioPolicyManager::releaseAudioPatchInternal(audio_patch_handle_t hand
             ALOGV("%s patch panel returned %d patchHandle %d",
                   __func__, status, patchDesc->getAfHandle());
             removeAudioPatch(patchDesc->getHandle());
-            mAudioPatchGeneration = nextAudioPortGeneration();
+            nextAudioPortGeneration();
             mpClientInterface->onAudioPatchListUpdate();
             // SW or HW Bridge
             sp<SwAudioOutputDescriptor> outputDesc = nullptr;
@@ -6225,7 +6220,7 @@ status_t AudioPolicyManager::listAudioPatches(std::vector<struct audio_patch>& p
     if (generation == nullptr) {
         return BAD_VALUE;
     }
-    *generation = mAudioPatchGeneration;
+    *generation = curAudioPortGeneration();
     status_t status = mAudioPatches.listAudioPatches(patches);
     ALOGVV("%s num patches %zu, generation %u", __func__, patches.size(), *generation);
     return status;
@@ -7141,7 +7136,7 @@ status_t AudioPolicyManager::getSpatializerOutput(const audio_config_base_t *mix
 
     if (outputsChanged) {
         mPreviousOutputs = mOutputs;
-        mpClientInterface->onAudioPortListUpdate(AUDIO_PORT_TYPE_MIX);
+        mpClientInterface->onAudioPortListUpdate();
     }
 
     if (mSpatializerOutput == nullptr) {
@@ -7265,8 +7260,8 @@ void AudioPolicyManager::onNewAudioModulesAvailable()
     DeviceVector newDevices;
     onNewAudioModulesAvailableInt(&newDevices);
     if (!newDevices.empty()) {
-        mAudioDevicePortGeneration = mAudioPatchGeneration = nextAudioPortGeneration();
-        mpClientInterface->onAudioPortListUpdate(AUDIO_PORT_TYPE_DEVICE);
+        nextAudioPortGeneration();
+        mpClientInterface->onAudioPortListUpdate();
     }
 }
 
@@ -7451,7 +7446,7 @@ void AudioPolicyManager::onNewAudioModulesAvailableInt(DeviceVector *newDevices)
         if ((desc->mFlags & AUDIO_OUTPUT_FLAG_SPATIALIZER) != 0
                 && !isOutputOnlyAvailableRouteToSomeDevice(desc)) {
             outputsClosed.push_back(desc->mIoHandle);
-            mAudioPatchGeneration = nextAudioPortGeneration();
+            nextAudioPortGeneration();
             ssize_t index = mAudioPatches.indexOfKey(desc->getPatchHandle());
             if (index >= 0) {
                 sp<AudioPatch> patchDesc = mAudioPatches.valueAt(index);
@@ -7475,7 +7470,7 @@ void AudioPolicyManager::addOutput(audio_io_handle_t output,
     applyStreamVolumes(outputDesc, DeviceTypeSet(), 0 /* delayMs */, true /* force */);
     updateMono(output); // update mono status when adding to output list
     selectOutputForMusicEffects();
-    mAudioMixPortGeneration = mAudioPatchGeneration = nextAudioPortGeneration();
+    nextAudioPortGeneration();
 }
 
 void AudioPolicyManager::removeOutput(audio_io_handle_t output)
@@ -7492,7 +7487,7 @@ void AudioPolicyManager::addInput(audio_io_handle_t input,
                                   const sp<AudioInputDescriptor>& inputDesc)
 {
     mInputs.add(input, inputDesc);
-    mAudioMixPortGeneration = mAudioPatchGeneration = nextAudioPortGeneration();
+    nextAudioPortGeneration();
 }
 
 status_t AudioPolicyManager::checkOutputsForDevice(const sp<DeviceDescriptor>& device,
@@ -7847,7 +7842,7 @@ void AudioPolicyManager::closeOutput(audio_io_handle_t output)
         }
     }
 
-    mAudioMixPortGeneration = mAudioPatchGeneration = nextAudioPortGeneration();
+    nextAudioPortGeneration();
 
     ssize_t index = mAudioPatches.indexOfKey(closingOutput->getPatchHandle());
     if (index >= 0) {
@@ -7910,7 +7905,7 @@ void AudioPolicyManager::closeInput(audio_io_handle_t input)
         return;
     }
 
-    mAudioMixPortGeneration = mAudioPatchGeneration = nextAudioPortGeneration();
+    nextAudioPortGeneration();
 
     sp<DeviceDescriptor> device = inputDesc->getDevice();
     ssize_t index = mAudioPatches.indexOfKey(inputDesc->getPatchHandle());
@@ -8856,7 +8851,7 @@ status_t AudioPolicyManager::resetOutputDevice(const sp<AudioOutputDescriptor>& 
     ALOGV("resetOutputDevice() releaseAudioPatch returned %d", status);
     outputDesc->setPatchHandle(AUDIO_PATCH_HANDLE_NONE);
     removeAudioPatch(patchDesc->getHandle());
-    mAudioPatchGeneration = nextAudioPortGeneration();
+    nextAudioPortGeneration();
     mpClientInterface->onAudioPatchListUpdate();
     return status;
 }
@@ -8925,7 +8920,7 @@ status_t AudioPolicyManager::resetInputDevice(audio_io_handle_t input,
     ALOGV("resetInputDevice() releaseAudioPatch returned %d", status);
     inputDesc->setPatchHandle(AUDIO_PATCH_HANDLE_NONE);
     removeAudioPatch(patchDesc->getHandle());
-    mAudioPatchGeneration = nextAudioPortGeneration();
+    nextAudioPortGeneration();
     mpClientInterface->onAudioPatchListUpdate();
     return status;
 }
@@ -9725,7 +9720,7 @@ status_t AudioPolicyManager::installPatch(const char *caller,
         if (patchHandle) {
             *patchHandle = patchDesc->getHandle();
         }
-        mAudioPatchGeneration = nextAudioPortGeneration();
+        nextAudioPortGeneration();
         mpClientInterface->onAudioPatchListUpdate();
     }
     if (patchDescPtr) *patchDescPtr = patchDesc;
@@ -9875,7 +9870,7 @@ sp<SwAudioOutputDescriptor> AudioPolicyManager::openOutputWithProfileAndDevice(
                   mPrimaryOutput->mIoHandle, output);
             desc->close();
             removeOutput(output);
-            mAudioMixPortGeneration = mAudioPatchGeneration = nextAudioPortGeneration();
+            nextAudioPortGeneration();
             return nullptr;
         }
     }

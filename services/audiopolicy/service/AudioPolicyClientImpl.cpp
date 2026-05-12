@@ -257,9 +257,9 @@ status_t AudioPolicyService::AudioPolicyClient::setAudioPortConfig(
     return mAudioPolicyService->clientSetAudioPortConfig(config, delayMs);
 }
 
-void AudioPolicyService::AudioPolicyClient::onAudioPortListUpdate(audio_port_type_t type)
+void AudioPolicyService::AudioPolicyClient::onAudioPortListUpdate()
 {
-    mAudioPolicyService->onAudioPortListUpdate(type);
+    mAudioPolicyService->onAudioPortListUpdate();
 }
 
 void AudioPolicyService::AudioPolicyClient::onAudioPatchListUpdate()
