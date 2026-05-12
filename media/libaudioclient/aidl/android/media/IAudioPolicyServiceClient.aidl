@@ -16,6 +16,7 @@
 
 package android.media;
 
+import android.media.AudioPortType;
 import android.media.EffectDescriptor;
 import android.media.RecordClientInfo;
 import android.media.audio.common.AudioConfigBase;
@@ -29,7 +30,7 @@ oneway interface IAudioPolicyServiceClient {
     void onAudioVolumeGroupChanged(int /* volume_group_t */ group,
                                    int flags);
     /** Notifies a change of audio port configuration. */
-    void onAudioPortListUpdate();
+    void onAudioPortListUpdate(AudioPortType type);
     /** Notifies a change of audio patch configuration. */
     void onAudioPatchListUpdate();
     /** Notifies a change in the mixing state of a specific mix in a dynamic audio policy. */

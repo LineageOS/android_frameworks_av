@@ -159,7 +159,7 @@ public:
         return NO_ERROR;
     }
 
-    void onAudioPortListUpdate() override {
+    void onAudioPortListUpdate(audio_port_type_t) override {
         ++mAudioPortListUpdateCount;
     }
 

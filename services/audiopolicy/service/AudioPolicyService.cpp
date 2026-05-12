@@ -465,16 +465,16 @@ void AudioPolicyService::removeNotificationClient(uid_t uid, pid_t pid)
     }
 }
 
-void AudioPolicyService::onAudioPortListUpdate()
+void AudioPolicyService::onAudioPortListUpdate(audio_port_type_t type)
 {
-    mOutputCommandThread->updateAudioPortListCommand();
+    mOutputCommandThread->updateAudioPortListCommand(type);
 }
 
-void AudioPolicyService::doOnAudioPortListUpdate()
+void AudioPolicyService::doOnAudioPortListUpdate(audio_port_type_t type)
 {
     audio_utils::lock_guard _l(mNotificationClientsMutex);
     for (size_t i = 0; i < mNotificationClients.size(); i++) {
-        mNotificationClients.valueAt(i)->onAudioPortListUpdate();
+        mNotificationClients.valueAt(i)->onAudioPortListUpdate(type);
     }
 }
 
@@ -719,10 +719,12 @@ void AudioPolicyService::NotificationClient::binderDied(const wp<IBinder>& who _
     }
 }
 
-void AudioPolicyService::NotificationClient::onAudioPortListUpdate()
+void AudioPolicyService::NotificationClient::onAudioPortListUpdate(audio_port_type_t type)
 {
     if (mAudioPolicyServiceClient != 0 && mAudioPortCallbacksEnabled) {
-        mAudioPolicyServiceClient->onAudioPortListUpdate();
+        media::AudioPortType typeAidl = VALUE_OR_FATAL(
+                legacy2aidl_audio_port_type_t_AudioPortType(type));
+        mAudioPolicyServiceClient->onAudioPortListUpdate(typeAidl);
     }
 }
 
@@ -1959,12 +1961,14 @@ bool AudioPolicyService::AudioCommandThread::threadLoop()
                     } break;
                 case UPDATE_AUDIOPORT_LIST: {
                     ALOGV("AudioCommandThread() processing update audio port list");
+                    AudioPortListData *data =
+                            static_cast<AudioPortListData *>(command->mParam.get());
                     svc = mService.promote();
                     if (svc == 0) {
                         break;
                     }
                     ul.unlock();
-                    svc->doOnAudioPortListUpdate();
+                    svc->doOnAudioPortListUpdate(data->mType);
                     ul.lock();
                     }break;
                 case UPDATE_AUDIOPATCH_LIST: {
@@ -2315,9 +2319,11 @@ status_t AudioPolicyService::AudioCommandThread::releaseAudioPatchCommand(audio_
     return sendCommand(command, delayMs);
 }
 
-void AudioPolicyService::AudioCommandThread::updateAudioPortListCommand()
+void AudioPolicyService::AudioCommandThread::updateAudioPortListCommand(audio_port_type_t type)
 {
-    auto command = sp<AudioCommand>::make(UPDATE_AUDIOPORT_LIST, false, nullptr);
+    auto data = sp<AudioPortListData>::make();
+    data->mType = type;
+    auto command = sp<AudioCommand>::make(UPDATE_AUDIOPORT_LIST, false, data);
     ALOGV("AudioCommandThread() adding update audio port list");
     sendCommand(command);
 }

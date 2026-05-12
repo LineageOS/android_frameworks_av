@@ -420,8 +420,8 @@ public:
                                               int delayMs);
 
     void removeNotificationClient(uid_t uid, pid_t pid);
-    void onAudioPortListUpdate();
-    void doOnAudioPortListUpdate();
+    void onAudioPortListUpdate(audio_port_type_t type);
+    void doOnAudioPortListUpdate(audio_port_type_t type);
     void onAudioPatchListUpdate();
     void doOnAudioPatchListUpdate();
 
@@ -674,7 +674,7 @@ private:
                                                         int delayMs);
                     status_t    releaseAudioPatchCommand(audio_patch_handle_t handle,
                                                          int delayMs);
-                    void        updateAudioPortListCommand();
+                    void        updateAudioPortListCommand(audio_port_type_t type);
                     void        updateAudioPatchListCommand();
                     void        changeAudioVolumeGroupCommand(volume_group_t group, int flags);
                     status_t    setAudioPortConfigCommand(const struct audio_port_config *config,
@@ -826,6 +826,11 @@ private:
             bool mSuspended;
         };
 
+        class AudioPortListData : public AudioCommandData {
+        public:
+            audio_port_type_t mType;
+        };
+
         mutable audio_utils::mutex mMutex{audio_utils::MutexOrder::kCommandThread_Mutex};
         audio_utils::condition_variable mWaitWorkCV;
         Vector < sp<AudioCommand> > mAudioCommands; // list of pending commands
@@ -941,7 +946,7 @@ private:
         /* Set audio port configuration */
         virtual status_t setAudioPortConfig(const struct audio_port_config *config, int delayMs);
 
-        virtual void onAudioPortListUpdate();
+        virtual void onAudioPortListUpdate(audio_port_type_t type);
         virtual void onAudioPatchListUpdate();
         virtual void onDynamicPolicyMixStateUpdate(String8 regId, int32_t state);
         virtual void onRecordingConfigurationUpdate(int event,
@@ -1004,7 +1009,7 @@ private:
                                                 uid_t uid, pid_t pid);
         virtual             ~NotificationClient();
 
-                            void      onAudioPortListUpdate();
+                            void      onAudioPortListUpdate(audio_port_type_t type);
                             void      onAudioPatchListUpdate();
                             void      onDynamicPolicyMixStateUpdate(const String8& regId,
                                                                     int32_t state);
