@@ -259,9 +259,6 @@ std::optional<SupportedStreamConfiguration> getExactMatchingBlobStreamConfigurat
     ALOGE("%s: supported input configs is empty!", __func__);
     return std::nullopt;
   }
-  if (!flags::virtual_camera_direct_blob_transfer()) {
-    return std::nullopt;
-  }
 
   // Multiple output streams are only possible with direct blob transfer if the
   // ImageFormat and resolutions are the same

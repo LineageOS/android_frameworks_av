@@ -602,10 +602,7 @@ TEST_F(VirtualCameraSessionInputChoiceTest,
           .isOk());
 }
 
-TEST_F_WITH_FLAGS(
-    VirtualCameraSessionInputChoiceTest, heicBasicSingleInputSelection,
-    REQUIRES_FLAGS_ENABLED(ACONFIG_FLAG(android::companion::virtualdevice::flags,
-                                        virtual_camera_direct_blob_transfer))) {
+TEST_F(VirtualCameraSessionInputChoiceTest, heicBasicSingleInputSelection) {
   auto virtualCameraSession =
       createSession({SupportedStreamConfiguration{.width = kSvgaWidth,
                                                   .height = kSvgaHeight,
@@ -623,30 +620,7 @@ TEST_F_WITH_FLAGS(
           .isOk());
 }
 
-TEST_F_WITH_FLAGS(VirtualCameraSessionInputChoiceTest,
-                  heicBasicSingleInputSelectionFailWithoutFlagEnabled,
-                  REQUIRES_FLAGS_DISABLED(
-                      ACONFIG_FLAG(android::companion::virtualdevice::flags,
-                                   virtual_camera_direct_blob_transfer))) {
-  auto virtualCameraSession =
-      createSession({SupportedStreamConfiguration{.width = kSvgaWidth,
-                                                  .height = kSvgaHeight,
-                                                  .imageFormat = Format::HEIC,
-                                                  .maxFps = kMaxFps}});
-  std::vector<HalStream> halStreams;
-  StreamConfiguration streamConfiguration;
-  streamConfiguration.streams = {
-      createHeicStream(kOutputStreamId, kSvgaWidth, kSvgaHeight)};
-  EXPECT_THAT(
-      virtualCameraSession->configureStreams(streamConfiguration, &halStreams)
-          .getServiceSpecificError(),
-      Eq(static_cast<int32_t>(Status::ILLEGAL_ARGUMENT)));
-}
-
-TEST_F_WITH_FLAGS(
-    VirtualCameraSessionInputChoiceTest, heicMultipleInputSelectionSuccess,
-    REQUIRES_FLAGS_ENABLED(ACONFIG_FLAG(android::companion::virtualdevice::flags,
-                                        virtual_camera_direct_blob_transfer))) {
+TEST_F(VirtualCameraSessionInputChoiceTest, heicMultipleInputSelectionSuccess) {
   auto virtualCameraSession = createSession(
       {SupportedStreamConfiguration{.width = kSvgaWidth,
                                     .height = kSvgaHeight,
@@ -671,10 +645,8 @@ TEST_F_WITH_FLAGS(
           .isOk());
 }
 
-TEST_F_WITH_FLAGS(
-    VirtualCameraSessionInputChoiceTest, heicMultipleHeicInputSelectionFailure,
-    REQUIRES_FLAGS_ENABLED(ACONFIG_FLAG(android::companion::virtualdevice::flags,
-                                        virtual_camera_direct_blob_transfer))) {
+TEST_F(VirtualCameraSessionInputChoiceTest,
+       heicMultipleHeicInputSelectionFailure) {
   auto virtualCameraSession = createSession(
       {SupportedStreamConfiguration{.width = kSvgaWidth,
                                     .height = kSvgaHeight,
@@ -695,10 +667,7 @@ TEST_F_WITH_FLAGS(
       Eq(static_cast<int32_t>(Status::ILLEGAL_ARGUMENT)));
 }
 
-TEST_F_WITH_FLAGS(
-    VirtualCameraSessionInputChoiceTest, heicMultipleHeicInputSelection,
-    REQUIRES_FLAGS_ENABLED(ACONFIG_FLAG(android::companion::virtualdevice::flags,
-                                        virtual_camera_direct_blob_transfer))) {
+TEST_F(VirtualCameraSessionInputChoiceTest, heicMultipleHeicInputSelection) {
   auto virtualCameraSession =
       createSession({SupportedStreamConfiguration{.width = kSvgaWidth,
                                                   .height = kSvgaHeight,
@@ -731,11 +700,8 @@ TEST_F_WITH_FLAGS(
           .isOk());
 }
 
-TEST_F_WITH_FLAGS(VirtualCameraSessionInputChoiceTest,
-                  heicResolutionMismatchInputSelectionFail,
-                  REQUIRES_FLAGS_ENABLED(
-                      ACONFIG_FLAG(android::companion::virtualdevice::flags,
-                                   virtual_camera_direct_blob_transfer))) {
+TEST_F(VirtualCameraSessionInputChoiceTest,
+       heicResolutionMismatchInputSelectionFail) {
   auto virtualCameraSession =
       createSession({SupportedStreamConfiguration{.width = kSvgaWidth,
                                                   .height = kSvgaHeight,
@@ -758,10 +724,8 @@ TEST_F_WITH_FLAGS(VirtualCameraSessionInputChoiceTest,
       Eq(static_cast<int32_t>(Status::ILLEGAL_ARGUMENT)));
 }
 
-TEST_F_WITH_FLAGS(
-    VirtualCameraSessionInputChoiceTest, heicFormatMismatchInputSelectionFail,
-    REQUIRES_FLAGS_ENABLED(ACONFIG_FLAG(android::companion::virtualdevice::flags,
-                                        virtual_camera_direct_blob_transfer))) {
+TEST_F(VirtualCameraSessionInputChoiceTest,
+       heicFormatMismatchInputSelectionFail) {
   auto virtualCameraSession =
       createSession({SupportedStreamConfiguration{.width = kSvgaWidth,
                                                   .height = kSvgaHeight,
@@ -784,10 +748,7 @@ TEST_F_WITH_FLAGS(
       Eq(static_cast<int32_t>(Status::ILLEGAL_ARGUMENT)));
 }
 
-TEST_F_WITH_FLAGS(
-    VirtualCameraSessionInputChoiceTest, jpegBasicSingleInputSelection,
-    REQUIRES_FLAGS_ENABLED(ACONFIG_FLAG(android::companion::virtualdevice::flags,
-                                        virtual_camera_direct_blob_transfer))) {
+TEST_F(VirtualCameraSessionInputChoiceTest, jpegBasicSingleInputSelection) {
   auto virtualCameraSession =
       createSession({SupportedStreamConfiguration{.width = kSvgaWidth,
                                                   .height = kSvgaHeight,
@@ -806,30 +767,7 @@ TEST_F_WITH_FLAGS(
           .isOk());
 }
 
-TEST_F_WITH_FLAGS(VirtualCameraSessionInputChoiceTest,
-                  jpegBasicSingleInputSelectionFailWithoutFlagEnabled,
-                  REQUIRES_FLAGS_DISABLED(
-                      ACONFIG_FLAG(android::companion::virtualdevice::flags,
-                                   virtual_camera_direct_blob_transfer))) {
-  auto virtualCameraSession =
-      createSession({SupportedStreamConfiguration{.width = kSvgaWidth,
-                                                  .height = kSvgaHeight,
-                                                  .imageFormat = Format::JPEG,
-                                                  .maxFps = kMaxFps}});
-  std::vector<HalStream> halStreams;
-  StreamConfiguration streamConfiguration;
-  streamConfiguration.streams = {
-      createJpegStream(kOutputStreamId, kSvgaWidth, kSvgaHeight)};
-  EXPECT_THAT(
-      virtualCameraSession->configureStreams(streamConfiguration, &halStreams)
-          .getServiceSpecificError(),
-      Eq(static_cast<int32_t>(Status::ILLEGAL_ARGUMENT)));
-}
-
-TEST_F_WITH_FLAGS(
-    VirtualCameraSessionInputChoiceTest, jpegMultipleInputSelectionSuccess,
-    REQUIRES_FLAGS_ENABLED(ACONFIG_FLAG(android::companion::virtualdevice::flags,
-                                        virtual_camera_direct_blob_transfer))) {
+TEST_F(VirtualCameraSessionInputChoiceTest, jpegMultipleInputSelectionSuccess) {
   auto virtualCameraSession = createSession(
       {SupportedStreamConfiguration{.width = kSvgaWidth,
                                     .height = kSvgaHeight,
@@ -853,10 +791,7 @@ TEST_F_WITH_FLAGS(
           .isOk());
 }
 
-TEST_F_WITH_FLAGS(
-    VirtualCameraSessionInputChoiceTest, jpegMultipleJpegInputSelection,
-    REQUIRES_FLAGS_ENABLED(ACONFIG_FLAG(android::companion::virtualdevice::flags,
-                                        virtual_camera_direct_blob_transfer))) {
+TEST_F(VirtualCameraSessionInputChoiceTest, jpegMultipleJpegInputSelection) {
   auto virtualCameraSession =
       createSession({SupportedStreamConfiguration{.width = kSvgaWidth,
                                                   .height = kSvgaHeight,
@@ -889,11 +824,8 @@ TEST_F_WITH_FLAGS(
           .isOk());
 }
 
-TEST_F_WITH_FLAGS(VirtualCameraSessionInputChoiceTest,
-                  jpegResolutionMismatchInputSelectionFail,
-                  REQUIRES_FLAGS_ENABLED(
-                      ACONFIG_FLAG(android::companion::virtualdevice::flags,
-                                   virtual_camera_direct_blob_transfer))) {
+TEST_F(VirtualCameraSessionInputChoiceTest,
+       jpegResolutionMismatchInputSelectionFail) {
   auto virtualCameraSession =
       createSession({SupportedStreamConfiguration{.width = kSvgaWidth,
                                                   .height = kSvgaHeight,
@@ -916,10 +848,8 @@ TEST_F_WITH_FLAGS(VirtualCameraSessionInputChoiceTest,
       Eq(static_cast<int32_t>(Status::ILLEGAL_ARGUMENT)));
 }
 
-TEST_F_WITH_FLAGS(
-    VirtualCameraSessionInputChoiceTest, jpegFormatMismatchInputSelectionFail,
-    REQUIRES_FLAGS_ENABLED(ACONFIG_FLAG(android::companion::virtualdevice::flags,
-                                        virtual_camera_direct_blob_transfer))) {
+TEST_F(VirtualCameraSessionInputChoiceTest,
+       jpegFormatMismatchInputSelectionFail) {
   auto virtualCameraSession =
       createSession({SupportedStreamConfiguration{.width = kSvgaWidth,
                                                   .height = kSvgaHeight,
@@ -942,10 +872,7 @@ TEST_F_WITH_FLAGS(
       Eq(static_cast<int32_t>(Status::ILLEGAL_ARGUMENT)));
 }
 
-TEST_F_WITH_FLAGS(
-    VirtualCameraSessionInputChoiceTest, blobHeterogeneousInputSelection,
-    REQUIRES_FLAGS_ENABLED(ACONFIG_FLAG(android::companion::virtualdevice::flags,
-                                        virtual_camera_direct_blob_transfer))) {
+TEST_F(VirtualCameraSessionInputChoiceTest, blobHeterogeneousInputSelection) {
   int heicStreamId = 0;
   int jpegStreamId = 1;
   auto virtualCameraSession =
