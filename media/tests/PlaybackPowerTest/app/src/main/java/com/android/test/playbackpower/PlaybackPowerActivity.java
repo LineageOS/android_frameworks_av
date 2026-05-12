@@ -33,6 +33,7 @@ import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsCompat;
 import androidx.core.view.WindowInsetsControllerCompat;
 import androidx.media3.common.AudioAttributes;
+import androidx.media3.common.DeviceInfo;
 import androidx.media3.common.MediaItem;
 import androidx.media3.common.PlaybackException;
 import androidx.media3.common.Player;
@@ -62,6 +63,9 @@ public final class PlaybackPowerActivity extends Activity {
     private static final String EXTRA_DRM_LICENSE_URI = "drm_license_uri";
     private static final String EXTRA_DURATION_SEC = "duration_sec";
     private static final String EXTRA_LOG_FILE_NAME = "log_file_name";
+    // Ranges from 0.0f (volume off) to 1.0f (full volume).  Out of range values
+    // are silently ignored.
+    private static final String EXTRA_VOLUME_PERCENTAGE = "volume_percentage";
 
     private Handler mHandler;
 
@@ -79,6 +83,8 @@ public final class PlaybackPowerActivity extends Activity {
     private Runnable mSampleBatteryRunnable;
     private TestResultLogger mTestResultLogger;
     private boolean mLoggedBatteryCycleCount;
+
+    private int mOriginalVolume = -1;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -150,12 +156,33 @@ public final class PlaybackPowerActivity extends Activity {
                             .setLicenseUri(intent.getStringExtra(EXTRA_DRM_LICENSE_URI))
                             .build());
         }
-        mPlayer = new ExoPlayer.Builder(/* context= */ this).build();
+        mPlayer = new ExoPlayer.Builder(/* context= */ this)
+            .setDeviceVolumeControlEnabled(true)
+            .build();
         mPlayerView.setPlayer(mPlayer);
         mPlayer.addListener(new Player.Listener() {
             @Override
             public void onPlayerError(PlaybackException error) {
                 handleFailure("Player error: " + error.toBundle().toString());
+            }
+
+            @Override
+            public void onDeviceInfoChanged(DeviceInfo deviceInfo) {
+                if (mOriginalVolume >= 0) {
+                    // We've already set the volume for the test
+                    return;
+                }
+                float requestedVolume = getIntent().getFloatExtra(EXTRA_VOLUME_PERCENTAGE, -1.f);
+                if (requestedVolume < 0.f || requestedVolume > 1.f) {
+                    return;
+                }
+                int minVolume = deviceInfo.minVolume;
+                int volumeRange = deviceInfo.maxVolume - minVolume;
+                int newVolume = minVolume + Math.round(requestedVolume * volumeRange);
+                // We'll attempt to restore the device volume, although this is
+                // best effort and not robust to all failure conditions.
+                mOriginalVolume = mPlayer.getDeviceVolume();
+                mPlayer.setDeviceVolume(newVolume);
             }
         });
         // Keep playback stats for one playback, requested on-demand at the end of the test.
@@ -321,6 +348,9 @@ public final class PlaybackPowerActivity extends Activity {
     private void releasePlayer() {
         mPlayerView.setPlayer(null);
         if (mPlayer != null) {
+            if (mOriginalVolume >= 0) {
+                mPlayer.setDeviceVolume(mOriginalVolume);
+            }
             mPlayer.release();
             mPlayer = null;
         }
