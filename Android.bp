@@ -63,5 +63,10 @@ cc_library_headers {
         darwin: {
             enabled: false,
         },
+        vendor: {
+            exclude_static_libs: [
+                "av-types-aidl-cpp",
+            ],
+        },
     },
 }
