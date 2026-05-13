@@ -3105,12 +3105,10 @@ int AudioSystem::AudioPolicyServiceClient::removeAudioPortCallback(
     return mAudioPortCallbacks.erase(callback) > 0 ? mAudioPortCallbacks.size() : -1;
 }
 
-Status AudioSystem::AudioPolicyServiceClient::onAudioPortListUpdate(media::AudioPortType typeAidl) {
+Status AudioSystem::AudioPolicyServiceClient::onAudioPortListUpdate() {
     std::lock_guard _l(mMutex);
-    audio_port_type_t type = VALUE_OR_RETURN_BINDER_STATUS(
-            aidl2legacy_AudioPortType_audio_port_type_t(typeAidl));
     for (const auto& callback : mAudioPortCallbacks) {
-        callback->onAudioPortListUpdate(type);
+        callback->onAudioPortListUpdate();
     }
     return Status::ok();
 }

@@ -683,7 +683,7 @@ public:
     /* Set audio port configuration */
     virtual status_t setAudioPortConfig(const struct audio_port_config *config, int delayMs) = 0;
 
-    virtual void onAudioPortListUpdate(audio_port_type_t type) = 0;
+    virtual void onAudioPortListUpdate() = 0;
 
     virtual void onAudioPatchListUpdate() = 0;
 

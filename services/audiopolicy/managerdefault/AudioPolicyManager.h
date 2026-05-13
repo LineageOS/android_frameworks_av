@@ -1114,18 +1114,7 @@ protected:
         EffectDescriptorCollection mEffects;  // list of registered audio effects
         HwModuleCollection mHwModules; // contains modules that have been loaded successfully
 
-        // latest generation count for audio mix ports, audio device ports or audio patches
         std::atomic<uint32_t> mAudioPortGeneration;
-        // latest generation count for audio mixes: increased when input or output mixes are opened
-        // or closed
-        uint32_t mAudioMixPortGeneration = 1;
-        // latest generation count for audio devices: increased when audio devices are connected or
-        // disconnected
-        uint32_t mAudioDevicePortGeneration = 1;
-        // latest generation count for audio patches: increased when audio patches are created or
-        // released, when audio mixes are opened or closed or when devices are connected or
-        // disconnected.
-        uint32_t mAudioPatchGeneration = 1;
 
         AudioPatchCollection mAudioPatches;
 
