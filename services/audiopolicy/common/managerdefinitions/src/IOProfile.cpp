@@ -289,6 +289,13 @@ void IOProfile::dump(String8 *dst, int spaces) const
     dst->append(portStr.c_str());
 
     mSupportedDevices.dump(dst, String8("- Supported"), spaces - 2, false);
+    auto devicesRoutableNotSupported = mRoutableDevices.filter(
+            [this](const sp<DeviceDescriptor> &device) {
+        return !mSupportedDevices.contains(device);
+    });
+    if (!devicesRoutableNotSupported.empty()) {
+        devicesRoutableNotSupported.dump(dst, String8("- Extra Routable"), spaces - 2, false);
+    }
     dst->appendFormat("%*s- maxOpenCount: %u; curOpenCount: %u\n",
             spaces - 2, "", maxOpenCount, curOpenCount);
     dst->appendFormat("%*s- maxActiveCount: %u; curActiveCount: %u\n",
