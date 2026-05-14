@@ -1463,18 +1463,28 @@ void CCodecBufferChannel::feedInputBufferIfAvailableInternal() {
         }
         return false;
     }();
-    Mutexed<InputSurface>::Locked inputSurface(mInputSurface);
-    if (inputSurface->surface) {
-        if (inputSurface->numProcessingBuffersBalance <= numOutputSlots) {
-            ++inputSurface->numProcessingBuffersBalance;
-            ALOGV("[%s] feedInputBufferIfAvailableInternal: numProcessingBuffersBalance = %lld",
-                  mName, static_cast<long long>(inputSurface->numProcessingBuffersBalance));
-            inputSurface->surface->onInputBufferEmptied();
+    if (android::media::codec::provider_->input_surface_throttle_fix()) {
+        if (outputFull) {
+            return;
         }
     }
-    if (outputFull) {
-        return;
+    {
+        Mutexed<InputSurface>::Locked inputSurface(mInputSurface);
+        if (inputSurface->surface) {
+            if (inputSurface->numProcessingBuffersBalance <= numOutputSlots) {
+                ++inputSurface->numProcessingBuffersBalance;
+                ALOGV("[%s] feedInputBufferIfAvailableInternal: numProcessingBuffersBalance = %lld",
+                      mName, static_cast<long long>(inputSurface->numProcessingBuffersBalance));
+                inputSurface->surface->onInputBufferEmptied();
+            }
+        }
     }
+    if (!android::media::codec::provider_->input_surface_throttle_fix()) {
+        if (outputFull) {
+            return;
+        }
+    }
+
     size_t numActiveSlots = 0;
     while (!mPipelineWatcher.lock()->pipelineFull()) {
         sp<MediaCodecBuffer> inBuffer;
