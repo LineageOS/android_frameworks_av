@@ -116,7 +116,12 @@
             <Limit name="bitrate" range="13000" />
             <Attribute name="software-codec" />
         </MediaCodec>
-        <MediaCodec name="c2.android.iamf.decoder" type="audio/iamf" minsdk="36">
+        <MediaCodec name="c2.android.iamf.decoder" type="audio/iamf" minsdk="37">
+            <!-- This CAN be enabled back to sdk=36 if the extractor plugins have not been
+                 overridden by the OEM. To do so requires an entry in the
+                 device's /vendor/etc/media_codecs_c2.xml file of the form
+                 ..MediaCodec name="c2.android.iamf.decoder" update="true" minsdk="36" ..
+                 (replace the .. sequences with appropriate xml delimters) -->
             <!-- IAMF v1.0 (Simple and Base profiles) support up to 18 input channels.
                  See https://aomediacodec.github.io/iamf/v1.0.0-errata.html#syntax-layout. -->
             <Limit name="channel-count" max="18" />
