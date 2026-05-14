@@ -150,6 +150,16 @@ flag {
 }
 
 flag {
+  name: "input_surface_throttle_fix"
+  namespace: "codec_fwk"
+  description: "Bugfix flag for input surface throttling when array mode is bypassed"
+  bug: "513236861"
+  metadata {
+    purpose: PURPOSE_BUGFIX
+  }
+}
+
+flag {
   name: "internal_block_pool"
   namespace: "codec_fwk"
   description: "Feature flag for internal block pool support"
