@@ -65,7 +65,7 @@ class Codec2ComponentHidlTestBase : public ::testing::Test {
         getParams();
         mDisableTest = false;
         mEos = false;
-        mSdkLevel = ::android::base::GetIntProperty("ro.build.version.sdk", -1);
+        mBoardApiLevel = ::android::base::GetIntProperty("ro.board.api_level", 10000);
         mClient = android::Codec2Client::CreateFromService(mInstanceName.c_str());
         ASSERT_NE(mClient, nullptr);
         mListener.reset(new CodecListener([this](std::list<std::unique_ptr<C2Work>>& workItems) {
@@ -131,11 +131,16 @@ class Codec2ComponentHidlTestBase : public ::testing::Test {
         ASSERT_EQ(failures.size(), 0u);
     }
 
+    bool isDolbyAudioDecoderComponent(const std::string& name) {
+        return (name.find("c2.dolby.ac3.decoder") != std::string::npos ||
+                name.find("c2.dolby.eac3.decoder") != std::string::npos ||
+                name.find("c2.dolby.ac4.decoder") != std::string::npos);
+    }
     std::string mInstanceName;
     std::string mComponentName;
     bool mEos;
     bool mDisableTest;
-    int mSdkLevel;
+    int mBoardApiLevel;
     std::mutex mQueueLock;
     std::condition_variable mQueueCondition;
     std::list<std::unique_ptr<C2Work>> mWorkQueue;
@@ -219,7 +224,9 @@ TEST_P(Codec2ComponentHidlTest, Config) {
 
 // Test create -> reset -> config
 TEST_P(Codec2ComponentHidlTest, CreateResetConfig) {
-    if (mSdkLevel <= 36) GTEST_SKIP() << "Test is disabled";
+    if (isDolbyAudioDecoderComponent(mComponent->getName()) && mBoardApiLevel <= 202504) {
+        GTEST_SKIP() << "Test is disabled for Dolby components on board api level <= 202504";
+    }
     ALOGV("Create reset config Test");
     mComponent->reset();
     ASSERT_NO_FATAL_FAILURE(configureComponent());
@@ -227,7 +234,9 @@ TEST_P(Codec2ComponentHidlTest, CreateResetConfig) {
 
 // Test create -> stop -> config
 TEST_P(Codec2ComponentHidlTest, CreateStopConfig) {
-    if (mSdkLevel <= 36) GTEST_SKIP() << "Test is disabled";
+    if (isDolbyAudioDecoderComponent(mComponent->getName()) && mBoardApiLevel <= 202504) {
+        GTEST_SKIP() << "Test is disabled for Dolby components on board api level <= 202504";
+    }
     ALOGV("Create stop config Test");
     mComponent->stop();
     ASSERT_NO_FATAL_FAILURE(configureComponent());
