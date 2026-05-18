@@ -474,7 +474,9 @@ class Camera3OutputStream :
     bool    mFixedFps = false;
     nsecs_t mMinExpectedDuration = 0;
     bool mSyncToDisplay = false;
-    DisplayEventReceiver mDisplayEventReceiver;
+    // DisplayEventReceiver is initialized synchronously in configureConsumerQueueLocked
+    // if display synchronization is enabled.
+    std::shared_ptr<DisplayEventReceiver> mDisplayEventReceiver = nullptr;
     nsecs_t mLastCaptureTime = 0;
     nsecs_t mLastPresentTime = 0;
     nsecs_t mCaptureToPresentOffset = 0;
