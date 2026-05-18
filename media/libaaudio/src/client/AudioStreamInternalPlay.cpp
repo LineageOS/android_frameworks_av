@@ -298,7 +298,8 @@ aaudio_result_t AudioStreamInternalPlay::write(const void *buffer, int32_t numFr
         // It should be fine to access it without locking.
         result = processData((void *) buffer, numFrames, timeoutNanoseconds);
     }
-    if (isDataCallbackSet() && result != numFrames) {
+    if (result != numFrames && ((mUseDataAvailableCallback && result < 0) ||
+                                (!mUseDataAvailableCallback && isDataCallbackSet()))) {
         // For callback case, it must always be able to write all data
         if (result >= 0) {
             // Only wrote some of the frames requested. The stream can be disconnected
