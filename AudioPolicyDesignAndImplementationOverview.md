@@ -2,7 +2,7 @@
 
 # Introduction
 
-This document is a high level introduction to Android audio policy design and implementation. It covers key design principles like the separation between the audio policy service, the audio policy manager and the audio policy engine. It also describes key data structures used to represent the audio policy configuration, the current state of the system and how they are used to make routing and volume control decisions.
+This document is a high level introduction to Android audio policy design and implementation. It covers key design principles like the separation between the [audio policy service](https://cs.android.com/android/platform/superproject/+/android-latest-release:frameworks/av/services/audiopolicy/service/AudioPolicyService.h), the [audio policy manager](https://cs.android.com/android/platform/superproject/+/android-latest-release:frameworks/av/services/audiopolicy/managerdefault/AudioPolicyManager.h) and the [audio policy engine](https://cs.android.com/android/platform/superproject/+/android-latest-release:frameworks/av/services/audiopolicy/engine/interface/EngineInterface.h). It also describes key data structures used to represent the audio policy configuration, the current state of the system and how they are used to make routing and volume control decisions.
 Important sequences like audio playback/capture start and stop, audio device connection/disconnection or call routing updates are also described with diagrams.
 
 The intended audience are software engineers with some pre-existing knowledge of Android OS and the audio framework in particular needing to get a better understanding of the audio policy service to maintain or improve it.
@@ -11,19 +11,19 @@ The intended audience are software engineers with some pre-existing knowledge of
 
 The Android audio policy subsystem is responsible for all actions requiring policy decisions, including use case volume management (e.g. different volume for media and calls), input/output device selection, and audio routing. It abstracts the complexity of diverse hardware platforms (e.g., Qualcomm, MediaTek) while exposing advanced controls for specialized domains like Android Auto, TV, Desktop and Wearables.
 
-In the overall Android audio framework, the audio policy system shares the responsibility of routing and volume management with the Java AudioService. The split between functions is driven by the following constraints.
+In the overall Android audio framework, the audio policy system shares the responsibility of routing and volume management with the Java [AudioService](https://cs.android.com/android/platform/superproject/+/android-latest-release:frameworks/base/services/core/java/com/android/server/audio/AudioService.java). The split between functions is driven by the following constraints.
 
-* **Interfacing with other Java services**: most interactions with other system services (Bluetooth, Telecom, Permission…) happen via Java system APIs implemented by AudioService (via AudioManager). When needed, the AudioService will interact with the native audio policy service via private binder calls over a dedicated AIDL interface
+* **Interfacing with other Java services**: most interactions with other system services (Bluetooth, Telecom, Permission…) happen via Java system APIs implemented by AudioService (via [AudioManager](https://cs.android.com/android/platform/superproject/+/android-latest-release:frameworks/base/media/java/android/media/AudioManager.java)). When needed, the AudioService will interact with the native audio policy service via private binder calls over a dedicated AIDL interface
 * **Persistence of the audio state**: the Java AudioService whose lifecycle is tied to the system server process is less likely to restart than the native audioserver process which can be restarted when a watchdog occurs (e.g. in case of unresponsive audio hardware). In this case the audio state (connected devices, current volumes…) can be restored to the new instance of the native audio policy service.
-* **Performance**: Given the audio playback and capture graph is implemented in native language and runs in the so-called native audio server process, the audio policy service is also implemented in native language and collocated in the same process. This guarantees a fast response time (latency) for frequent interactions between audio flinger (audio graph) and audio policy (decision center) which happen when audio playback or capture starts and stops, devices are connected/disconnected, volume is updated…
+* **Performance**: Given the audio playback and capture graph is implemented in native language and runs in the so-called native audio server process, the audio policy service is also implemented in native language and collocated in the same process. This guarantees a fast response time (latency) for frequent interactions between [audio flinger](https://cs.android.com/android/platform/superproject/+/android-latest-release:frameworks/av/services/audioflinger/AudioFlinger.h) (audio graph) and audio policy (decision center) which happen when audio playback or capture starts and stops, devices are connected/disconnected, volume is updated…
 
 ## Key components of audio policy
 
 The audio policy system is primarily composed of three parts:
 
-* **Audio Policy Service (APS)**: A native service that acts as a policy builder. It manages locking, threading, and interfaces with other Android system services
-* **Audio Policy Manager (APM)**: The central component that executes the actual management work and implements generic, common behaviors.
-* **Audio Policy Engine**: The customizable logic for routing and device selection. It can be "default" (hard-coded) or "configurable" (via a parameter framework).
+* **[Audio Policy Service](https://cs.android.com/android/platform/superproject/+/android-latest-release:frameworks/av/services/audiopolicy/service/) (APS)**: A native service that acts as a policy builder. It manages locking, threading, and interfaces with other Android system services
+* **[Audio Policy Manager](https://cs.android.com/android/platform/superproject/+/android-latest-release:frameworks/av/services/audiopolicy/managerdefault/) (APM)**: The central component that executes the actual management work and implements generic, common behaviors.
+* **[Audio Policy Engine](https://cs.android.com/android/platform/superproject/+/android-latest-release:frameworks/av/services/audiopolicy/engine/interface/EngineInterface.h)**: The customizable logic for routing and device selection. It can be "default" (hard-coded) or "configurable" (via a parameter framework).
 
 The audio policy service and audio policy manager have been separated by design and a clear interface has been defined between the service and the manager mainly for two reasons:
 
@@ -32,7 +32,7 @@ The audio policy service and audio policy manager have been separated by design 
 
 ### Audio Policy Service
 
-This is the **Binder service** (`media.audio_policy`) that serves as the entry point for the rest of the system (e.g., the Java `AudioService`, apps using `AudioTrack` or `AudioRecord`):
+This is the **Binder service** (`media.audio_policy`) that serves as the entry point for the rest of the system (e.g., the Java [`AudioService`](https://cs.android.com/android/platform/superproject/+/android-latest-release:frameworks/base/services/core/java/com/android/server/audio/AudioService.java), apps using [`AudioTrack`](https://cs.android.com/android/platform/superproject/+/android-latest-release:frameworks/base/media/java/android/media/AudioTrack.java) or [`AudioRecord`](https://cs.android.com/android/platform/superproject/+/android-latest-release:frameworks/base/media/java/android/media/AudioRecord.java)):
 
 - **Permissions**: It validates that callers have the necessary permissions for audio operations (like recording or accessing certain devices).
 - **Client Management**: It tracks all active audio clients and their requests for permission checking , concurrent capture policy, automatic audio effect enablement and spatializer/headtracking control.
@@ -58,7 +58,7 @@ A pluggable component used by the Manager to encapsulate the **routing and volum
 
 ## Overview
 
-Beyond forwarding calls to the `AudioPolicyManager`, the `AudioPolicyService` serves as the "System Integrator." It bridges the high-level policy logic with other Android system services, security frameworks, and specialized hardware features.
+Beyond forwarding calls to the `AudioPolicyManager`, the [`AudioPolicyService`](https://cs.android.com/android/platform/superproject/+/android-latest-release:frameworks/av/services/audiopolicy/service/AudioPolicyService.cpp) serves as the "System Integrator." It bridges the high-level policy logic with other Android system services, security frameworks, and specialized hardware features.
 In particular, it fulfills the following functions:
 
 * Audio Policy Manager initialization and configuration loading from the audio HAL
@@ -77,39 +77,38 @@ The initialization of the audio policy system involves a multi-stage process tha
 
 ### Service Creation
 
-* **Constructor**: APS initializes its core components, including the `AudioCommandThread` instances, the `Spatializer`, and the `NativePermissionController`.
-* **`onFirstRef()`**: This is the real entry point. It calls `loadAudioPolicyManager()` and then instantiates the APM.
+* **Constructor**: APS initializes its core components, including the [`AudioCommandThread`](https://cs.android.com/android/platform/superproject/+/android-latest-release:frameworks/av/services/audiopolicy/service/AudioPolicyService.h) instances, the [`Spatializer`](https://cs.android.com/android/platform/superproject/+/android-latest-release:frameworks/av/services/audiopolicy/service/Spatializer.cpp), and the [`NativePermissionController`](https://cs.android.com/android/platform/superproject/+/android-latest-release:frameworks/av/media/libaudiopermission/include/media/NativePermissionController.h).
+* **[`onFirstRef()`](https://cs.android.com/android/platform/superproject/+/android-latest-release:frameworks/av/services/audiopolicy/service/AudioPolicyService.cpp;q=onFirstRef)**: This is the real entry point. It calls `loadAudioPolicyManager()` and then instantiates the APM.
 
 ### Loading the Engine and Manager
 
-* **`loadAudioPolicyManager()`**: APS attempts to find a vendor-specific manager library (`libaudiopolicymanagercustom.so`). If not found, it falls back to the default `createAudioPolicyManager` factory.
+* **[`loadAudioPolicyManager()`](https://cs.android.com/android/platform/superproject/+/android-latest-release:frameworks/av/services/audiopolicy/service/AudioPolicyService.cpp;q=loadAudioPolicyManager)**: APS attempts to find a vendor-specific manager library (`libaudiopolicymanagercustom.so`). If not found, it falls back to the default `createAudioPolicyManager` factory.
 * **Engine Selection**: The factory reads the system configuration and loads the appropriate engine library (`libaudiopolicyenginedefault.so` or `libaudiopolicyengineconfigurable.so`).
-* **Manager Instantiation**: The `AudioPolicyManager` is created, receiving pointers to the selected Engine and the `AudioPolicyClientInterface`.
+* **Manager Instantiation**: The `AudioPolicyManager` is created, receiving pointers to the selected Engine and the [**`AudioPolicyClientInterface`**](https://cs.android.com/android/platform/superproject/+/android-latest-release:frameworks/av/services/audiopolicy/AudioPolicyInterface.h;q=AudioPolicyClientInterface).
 
 ### APM Initialization
 
-The `initialize()` method in APM performs the final setup:
+The [`initialize()`](https://cs.android.com/android/platform/superproject/+/android-latest-release:frameworks/av/services/audiopolicy/managerdefault/AudioPolicyManager.cpp;q=initialize) method in APM performs the final setup:
 
 * **Engine Init**: Links the APM as the observer for the Engine.
-* **Hardware Discovery (`onNewAudioModulesAvailableInt`)**: APM iterates through all declared `HwModules` (HALs).
+* **Hardware Discovery ([`onNewAudioModulesAvailableInt`](https://cs.android.com/android/platform/superproject/+/android-latest-release:frameworks/av/services/audiopolicy/managerdefault/AudioPolicyManager.cpp;q=onNewAudioModulesAvailableInt))**: APM iterates through all declared hardware modules (HALs).
 * **Interface Validation**: For each HAL, APM opens "temporary" output and input streams to confirm the HAL is reachable and to populate dynamic capabilities (like HDMI supported formats).
-* **Primary Output Selection**: APM identifies the "Primary" output thread (usually the one with `AUDIO_OUTPUT_FLAG_PRIMARY`) and caches it.
+* **Primary Output Selection**: APM identifies the "Primary" output thread (usually the one with [`AUDIO_OUTPUT_FLAG_PRIMARY`](https://cs.android.com/android/platform/superproject/+/android-latest-release:system/media/audio/include/system/audio-hal-enums.h?q=AUDIO_OUTPUT_FLAG_PRIMARY)) and caches it.
 * **State Sync**: Finally, it updates its internal routing caches and notifies the system that the audio topology is ready.
 
 ## Locking Scheme and Deadlock Prevention
 
-The APS manages complex concurrency across multiple threads and process boundaries. To ensure stability and prevent deadlocks, it uses a strict locking hierarchy enforced by the `audio_utils::mutex` framework.
+The APS manages complex concurrency across multiple threads and process boundaries. To ensure stability and prevent deadlocks, it uses a strict locking hierarchy enforced by the [`audio_utils::mutex`](https://cs.android.com/android/platform/superproject/+/android-latest-release:frameworks/av/include/audio_utils/mutex.h) framework.
 
 ### The Core Mutexes
 
 The APS relies on several specialized mutexes, each protecting a specific subset of the system state:
 
-* **`mMutex` (`kAudioPolicyService_Mutex`)**: The primary service lock. It protects the `AudioPolicyManager` (APM) instance and core service state. Most Binder calls (`getOutputForAttr`, `setDeviceConnectionState`) are executed under this lock.
-* **`mNotificationClientsMutex` (`kAudioPolicyService_NotificationClientsMutex`)**: Protects the list of registered notification clients (`mNotificationClients`). This is separated from the main lock to avoid blocking the main policy logic while performing Binder calls to external listeners.
+* **[`mMutex` (`kAudioPolicyService_Mutex`)](https://cs.android.com/android/platform/superproject/+/android-latest-release:frameworks/av/services/audiopolicy/service/AudioPolicyService.h;l=1133)**: The primary service lock. It protects the `AudioPolicyManager` (APM) instance and core service state. Most Binder calls ([`getOutputForAttr`](https://cs.android.com/android/platform/superproject/+/android-latest-release:frameworks/av/services/audiopolicy/service/AudioPolicyInterfaceImpl.cpp;q=getOutputForAttr), [`setDeviceConnectionState`](https://cs.android.com/android/platform/superproject/+/android-latest-release:frameworks/av/services/audiopolicy/service/AudioPolicyInterfaceImpl.cpp;q=setDeviceConnectionState)) are executed under this lock.
+* **[`mNotificationClientsMutex`](https://cs.android.com/android/platform/superproject/+/android-latest-release:frameworks/av/services/audiopolicy/service/AudioPolicyService.h;q=mNotificationClientsMutex) (`kAudioPolicyService_NotificationClientsMutex`)**: Protects the list of registered notification clients (`mNotificationClients`). This is separated from the main lock to avoid blocking the main policy logic while performing Binder calls to external listeners.
 * **`AudioCommandThread::mMutex` (`kCommandThread_Mutex`)**: Protects the command queue within the APS background threads.
-* **`UidPolicy::mMutex` (`kUidPolicy_Mutex`)**: Protects the app state cache (Foreground/Background) and UID-to-permission mappings.
-* **`AudioPolicyEffects::mMutex` (`kAudioPolicyEffects_Mutex`)**: Protects the maps of automatic pre-post-processing effects.
-* **`UidPolicy::mMutex` (`kUidPolicy_Mutex`)**: Protects the cache of app states (Foreground/Background) and permissions.
+* **[`UidPolicy::mMutex`](https://cs.android.com/android/platform/superproject/+/android-latest-release:frameworks/av/services/audiopolicy/service/AudioPolicyService.h;q=UidPolicy::mMutex) (`kUidPolicy_Mutex`)**: Protects the app state cache (Foreground/Background) and UID-to-permission mappings.
+* **[`AudioPolicyEffects::mMutex`](https://cs.android.com/android/platform/superproject/+/android-latest-release:frameworks/av/services/audiopolicy/service/AudioPolicyEffects.h;q=mMutex) (`kAudioPolicyEffects_Mutex`)**: Protects the maps of automatic pre-post-processing effects.
 
 ### The Deadlock Prevention Hierarchy
 
@@ -125,8 +124,8 @@ Android audio follows a strict "Locking Order." Mutexes must always be acquired 
 
 ### Lock Scoping and Responsiveness
 
-* **AutoCallerClear**: A helper class (`AutoCallerClear`) is used within locked blocks to clear the Binder calling identity. This ensures that the code executed under the lock (especially in the Manager) runs with the high privileges of the `audioserver` process, regardless of which app triggered the call.
-* **Release Before Wait**: The `AudioCommandThread` always unlocks its mutex before calling into `AudioSystem` or `IAudioFlinger` and re-locks it afterward. This "gap" in locking allows other commands to be queued while a slow HAL operation is in progress.
+* **[`AutoCallerClear`](https://cs.android.com/android/platform/superproject/+/android-latest-release:frameworks/av/services/audiopolicy/service/AudioPolicyService.h;q=AutoCallerClear)**: A helper class (`AutoCallerClear`) is used within locked blocks to clear the Binder calling identity. This ensures that the code executed under the lock (especially in the Manager) runs with the high privileges of the `audioserver` process, regardless of which app triggered the call.
+* **Release Before Wait**: The `AudioCommandThread` always unlocks its mutex before calling into [`AudioSystem`](https://cs.android.com/android/platform/superproject/+/android-latest-release:frameworks/av/media/libaudioclient/include/media/AudioSystem.h) or [`IAudioFlinger`](https://cs.android.com/android/platform/superproject/+/android-latest-release:frameworks/av/media/libaudioclient/include/media/IAudioFlinger.h) and re-locks it afterward. This "gap" in locking allows other commands to be queued while a slow HAL operation is in progress.
 
 ## Audio Policy Service Command Threads
 
@@ -140,21 +139,21 @@ The interaction between the Audio Policy Manager (APM) and AudioFlinger (via the
 
 These methods are executed immediately on the caller's thread (usually the Binder thread handling an app request).
 
-* **`getOutputForAttr()` / `startOutput()`**: These call `AudioPolicyManager` directly and need to block until the necessary actions are performed and return a result.
-* **`getInputForAttr()` / `startInput()` / `stopInput()` / `releaseInput()`**: These call `AudioPolicyManager` directly and need to block until the necessary actions are performed and return a result. They do not present any risk of cross deadlock between APM and AF.
-* **`openOutput()` / `openInput()`**: These call `AudioFlinger` directly to create mixer/record threads. APM needs the resulting handle *immediately* to continue its logic.
-* **`loadHwModule()`**: Required during initialization to build the system topology.
-* **`getAudioPort()`**: Simple state queries.
-* **`checkPermissionForInput()`**: Security checks must happen before any resource is allocated.
+* **[`getOutputForAttr()`](https://cs.android.com/android/platform/superproject/+/android-latest-release:frameworks/av/services/audiopolicy/service/AudioPolicyInterfaceImpl.cpp;q=getOutputForAttr)** / **[`startOutput()`](https://cs.android.com/android/platform/superproject/+/android-latest-release:frameworks/av/services/audiopolicy/service/AudioPolicyInterfaceImpl.cpp;q=startOutput)**: These call `AudioPolicyManager` directly and need to block until the necessary actions are performed and return a result.
+* **[`getInputForAttr()`](https://cs.android.com/android/platform/superproject/+/android-latest-release:frameworks/av/services/audiopolicy/service/AudioPolicyInterfaceImpl.cpp;q=getInputForAttr)** / **[`startInput()`](https://cs.android.com/android/platform/superproject/+/android-latest-release:frameworks/av/services/audiopolicy/service/AudioPolicyInterfaceImpl.cpp;q=startInput)** / **[`stopInput()`](https://cs.android.com/android/platform/superproject/+/android-latest-release:frameworks/av/services/audiopolicy/service/AudioPolicyInterfaceImpl.cpp;q=stopInput)** / **[`releaseInput()`](https://cs.android.com/android/platform/superproject/+/android-latest-release:frameworks/av/services/audiopolicy/service/AudioPolicyInterfaceImpl.cpp;q=releaseInput)**: These call `AudioPolicyManager` directly and need to block until the necessary actions are performed and return a result. They do not present any risk of cross deadlock between APM and AF.
+* **[`openOutput()`](https://cs.android.com/android/platform/superproject/+/android-latest-release:frameworks/av/services/audiopolicy/service/AudioPolicyClientImpl.cpp;q=openOutput)** / **[`openInput()`](https://cs.android.com/android/platform/superproject/+/android-latest-release:frameworks/av/services/audiopolicy/service/AudioPolicyClientImpl.cpp;q=openInput)**: These call `AudioFlinger` directly to create mixer/record threads. APM needs the resulting handle *immediately* to continue its logic.
+* **[`loadHwModule()`](https://cs.android.com/android/platform/superproject/+/android-latest-release:frameworks/av/services/audiopolicy/service/AudioPolicyClientImpl.cpp;q=loadHwModule)**: Required during initialization to build the system topology.
+* **[`getAudioPort()`](https://cs.android.com/android/platform/superproject/+/android-latest-release:frameworks/av/services/audiopolicy/service/AudioPolicyClientImpl.cpp;q=getAudioPort)**: Simple state queries.
+* **[`checkPermissionForInput()`](https://cs.android.com/android/platform/superproject/+/android-latest-release:frameworks/av/services/audiopolicy/service/AudioPolicyService.cpp;q=checkPermissionForInput)**: Security checks must happen before any resource is allocated.
 
 #### **Asynchronous APIs (Via Command Thread)**
 
 These methods return immediately to the APM, but the actual work is queued and executed later.
 
-* **`stopOutput()` / `releaseOutput()`**: These present a risk of cross deadlock between APM and AF and AF does not expect a synchronous result.
-* **`createAudioPatch()` / `releaseAudioPatch()`**: Queued to prevent policy logic from blocking on HAL hardware configuration.
-* **`setPortVolume()`**: Volume can be delayed and processed asynchronously to ensure smooth transitions without stalling the policy manager.
-* **`invalidateTracks()`**: The signal to clients to re-create tracks is sent via the command thread to decouple the policy update from the client's recovery logic.
+* **[`stopOutput()`](https://cs.android.com/android/platform/superproject/+/android-latest-release:frameworks/av/services/audiopolicy/service/AudioPolicyClientImpl.cpp;q=stopOutput)** / **[`releaseOutput()`](https://cs.android.com/android/platform/superproject/+/android-latest-release:frameworks/av/services/audiopolicy/service/AudioPolicyClientImpl.cpp;q=releaseOutput)**: These present a risk of cross deadlock between APM and AF and AF does not expect a synchronous result.
+* **[`createAudioPatch()`](https://cs.android.com/android/platform/superproject/+/android-latest-release:frameworks/av/services/audiopolicy/service/AudioPolicyClientImpl.cpp;q=createAudioPatch)** / **[`releaseAudioPatch()`](https://cs.android.com/android/platform/superproject/+/android-latest-release:frameworks/av/services/audiopolicy/service/AudioPolicyClientImpl.cpp;q=releaseAudioPatch)**: Queued to prevent policy logic from blocking on HAL hardware configuration.
+* **[`setPortVolume()`](https://cs.android.com/android/platform/superproject/+/android-latest-release:frameworks/av/services/audiopolicy/service/AudioPolicyClientImpl.cpp;q=setPortVolume)**: Volume can be delayed and processed asynchronously to ensure smooth transitions without stalling the policy manager.
+* **[`invalidateTracks()`](https://cs.android.com/android/platform/superproject/+/android-latest-release:frameworks/av/services/audiopolicy/service/AudioPolicyClientImpl.cpp;q=invalidateTracks)**: The signal to clients to re-create tracks is sent via the command thread to decouple the policy update from the client's recovery logic.
 
 ### Why use Command Threads?
 
@@ -168,7 +167,7 @@ APS maintains two separate instances of AudioCommandThread:
 
 * **`mAudioCommandThread` ("ApmAudio")**:
   * **Role**: Handles standard configuration commands that affect routing and volume.
-  * **Commands**: `SET_VOLUME`, `SET_PARAMETERS`, `SET_VOICE_VOLUME`, `CREATE_AUDIO_PATCH`, `RELEASE_AUDIO_PATCH`…
+  * **[Commands](https://cs.android.com/android/platform/superproject/+/android-latest-release:frameworks/av/services/audiopolicy/service/AudioPolicyService.h;l=620)**: `SET_VOLUME`, `SET_PARAMETERS`, `SET_VOICE_VOLUME`, `CREATE_AUDIO_PATCH`, `RELEASE_AUDIO_PATCH`…
 * **`mOutputCommandThread` ("ApmOutput")**:
   * **Role**: Specifically handles the **stopping and releasing** of output streams as well as all asynchronous callbacks to AudioService.
   * **Commands**: `STOP_OUTPUT`, `RELEASE_OUTPUT`, `UPDATE_AUDIOPORT_LIST`, `UPDATE_AUDIOPATCH_LIST`…
@@ -181,7 +180,7 @@ drop the command because the closed output is not in the thread list anymore.
 
 ### Advanced Command Queue Management. Intelligent Filtering
 
-The `AudioCommandThread` does more than just queueing; it implements intelligent filtering in `insertCommand_l` to prevent redundant work and ensure consistency.
+The `AudioCommandThread` does more than just queueing; it implements intelligent filtering in [`insertCommand_l`](https://cs.android.com/android/platform/superproject/+/android-latest-release:frameworks/av/services/audiopolicy/service/AudioPolicyService.cpp;l=2462) to prevent redundant work and ensure consistency.
 To prevent redundant work and IPC overhead, the command thread filters the queue:
 
 * **Parameters**: If two commands set the same parameter key for the same output, the older command is removed.
@@ -214,11 +213,11 @@ The APS implements all permission checks needed before accepting an audio captur
 
 Permission checks happen mainly in:
 
-* `getInputForAttr` for capture permission
-* `getOutputForAttr` for playback permission
-* `registerPolicyMixes`, `createAudioPatch` for privileged routing permission
+* [`getInputForAttr`](https://cs.android.com/android/platform/superproject/+/android-latest-release:frameworks/av/services/audiopolicy/service/AudioPolicyInterfaceImpl.cpp;l=829) for capture permission
+* [`getOutputForAttr`](https://cs.android.com/android/platform/superproject/+/android-latest-release:frameworks/av/services/audiopolicy/service/AudioPolicyInterfaceImpl.cpp;l=354) for playback permission
+* [`registerPolicyMixes`](https://cs.android.com/android/platform/superproject/+/android-latest-release:frameworks/av/services/audiopolicy/service/AudioPolicyInterfaceImpl.cpp;q=registerPolicyMixes), [`createAudioPatch`](https://cs.android.com/android/platform/superproject/+/android-latest-release:frameworks/av/services/audiopolicy/service/AudioPolicyInterfaceImpl.cpp;q=createAudioPatch) for privileged routing permission
 
-A **Native Cache (`NativePermissionController`)** is used to avoid synchronous Binder deadlocks with the Java system server during high-frequency audio requests.
+A **Native Cache ([`NativePermissionController`](https://cs.android.com/android/platform/superproject/+/android-latest-release:frameworks/av/media/libaudiopermission/include/media/NativePermissionController.h))** is used to avoid synchronous Binder deadlocks with the Java system server during high-frequency audio requests.
 
 **Implementation**:
 
@@ -232,7 +231,7 @@ A **Native Cache (`NativePermissionController`)** is used to avoid synchronous B
 
 ## Concurrent Capture Policy
 
-The **Concurrent Capture Policy** (implemented in `updateUidStates_l`) manages how multiple applications share the microphone. Unlike playback, which is usually mixed, capture is strictly regulated for privacy.
+The **Concurrent Capture Policy** (implemented in [`updateUidStates_l`](https://cs.android.com/android/platform/superproject/+/android-latest-release:frameworks/av/services/audiopolicy/service/AudioPolicyService.cpp;l=872)) manages how multiple applications share the microphone. Unlike playback, which is usually mixed, capture is strictly regulated for privacy.
 
 ### Core Rules for Concurrency:
 
@@ -247,7 +246,7 @@ The **Concurrent Capture Policy** (implemented in `updateUidStates_l`) manages h
 5. **Virtual Sources**: Sources like `REMOTE_SUBMIX` or `VOICE_CALL` uplink/downlink are considered "virtual" and are exempt from standard concurrency silencing (though they have their own privileged permission checks).
 6. **Telephony Priority**: During an active phone call, most background capture is silenced unless the app holds the `BYPASS_CONCURRENT_RECORD_AUDIO_RESTRICTION` permission.
 
-#### Privacy Enforcement (`UidPolicy`)
+#### Privacy Enforcement ([**`UidPolicy`**](https://cs.android.com/android/platform/superproject/+/android-latest-release:frameworks/av/services/audiopolicy/service/AudioPolicyService.h;q=UidPolicy))
 
 The `AudioPolicyService` acts as the privacy monitor for all capture sessions:
 
@@ -269,10 +268,10 @@ The `AudioPolicyService` acts as the privacy monitor for all capture sessions:
 * This ensures that if the app regains priority (e.g., the user switches back to it), the audio stream resumes instantly without having to re-initialize the hardware.
 
 
-**`SensorPrivacyPolicy` Implementation**:
+**[`SensorPrivacyPolicy`](https://cs.android.com/android/platform/superproject/+/android-latest-release:frameworks/av/services/audiopolicy/service/AudioPolicyService.h;q=SensorPrivacyPolicy) Implementation**:
 
-* APS implements a **`BnSensorPrivacyListener`** to monitor the global microphone toggle.
-  * When the privacy switch is toggled, `onSensorPrivacyChanged` is triggered.
+* APS implements a [**`BnSensorPrivacyListener`**](https://cs.android.com/android/platform/superproject/+/android-latest-release:frameworks/native/libs/sensorprivacy/include/sensorprivacy/SensorPrivacyManager.h;q=SensorPrivacyListener) to monitor the global microphone toggle.
+  * When the privacy switch is toggled, [`onSensorPrivacyChanged`](https://cs.android.com/android/platform/superproject/+/android-latest-release:frameworks/av/services/audiopolicy/service/AudioPolicyService.cpp;q=onSensorPrivacyChanged) is triggered.
   * **Enforcement**: Similar to UidPolicy, APS triggers a re-evaluation of all capture clients, forcing them into a silenced state if the mic is globally disabled.
 
 ### Client Tracking
@@ -286,7 +285,7 @@ The APS maintains a list of descriptors for active playback and capture clients 
   * **Silencing Logic**: They store the "silenced" state used by the `UidPolicy`. Since silencing is a service-level security feature (replacing data with zeros), it is tracked here.
   * **Effect Coordination**: They bridge the client session to the `AudioPolicyEffects` system.
 
-## Spatial Audio Control (`service/Spatializer.*`)
+## Spatial Audio Control ([`service/Spatializer.*`](https://cs.android.com/android/platform/superproject/+/android-latest-release:frameworks/av/services/audiopolicy/service/Spatializer.h))
 
 This class handles **Spatial Audio** (3D sound) features.
 
@@ -295,29 +294,29 @@ This class handles **Spatial Audio** (3D sound) features.
 
 **Lifecycle Management**: APS creates the `Spatializer` singleton in its `onFirstRef()` method.
 
-The Spatializer class is a singleton because current spatial audio design exposes a single spatializer instance at the system SDK API.
+The [`Spatializer`](https://cs.android.com/android/platform/superproject/+/android-latest-release:frameworks/av/services/audiopolicy/service/Spatializer.h) class is a singleton because current spatial audio design exposes a single spatializer instance at the system SDK API.
 The UI only allows for global spatial audio controls targeting a single spatializer effect.
 
 **Integration with APM**:
 
-* `Spatializer` implements a **`SpatializerPolicyCallback`**.
+* `Spatializer` implements a [**`SpatializerPolicyCallback`**](https://cs.android.com/android/platform/superproject/+/android-latest-release:frameworks/av/services/audiopolicy/service/Spatializer.h;q=SpatializerPolicyCallback).
   * When it needs to start 3D rendering, it calls APS, which sends a `CHECK_SPATIALIZER_OUTPUT` command to the `mOutputCommandThread`.
   * This thread eventually calls `AudioPolicyManager::getSpatializerOutput()`, which ensures a specialized "Spatializer Mixer" is opened in AudioFlinger.
 
 ### The SpatializerPoseController
 
-The `Spatializer` class delegates the complex task of sensor data processing and orientation calculation to the **`SpatializerPoseController`**.
+The `Spatializer` class delegates the complex task of sensor data processing and orientation calculation to the [**`SpatializerPoseController`**](https://cs.android.com/android/platform/superproject/+/android-latest-release:frameworks/av/services/audiopolicy/service/SpatializerPoseController.h).
 
 * **Role**: It acts as the bridge between the Android **Sensor Subsystem** and the audio virtualization engine.
 * **Threaded Processing**: It maintains its own internal thread to handle high-frequency sensor updates (quaternions) without blocking the main audio service threads.
-* **Sensor Coordination**: It manages the lifecycle of the **`SensorPoseProvider`**, which retrieves data from IMUs (Inertial Measurement Units) located in the user's head (headphones) and optionally the screen (phone/tablet).
+* **Sensor Coordination**: It manages the lifecycle of the [**`SensorPoseProvider`**](https://cs.android.com/android/platform/superproject/+/android-latest-release:frameworks/av/media/libheadtracking/include/media/SensorPoseProvider.h), which retrieves data from IMUs (Inertial Measurement Units) located in the user's head (headphones) and optionally the screen (phone/tablet).
 * **Interface**: It publishes results via a `Listener` interface, providing the final **Head-to-Stage** pose to the Spatializer.
 
 ### Interaction with `libheadtracking`
 
 The `SpatializerPoseController` does not implement the math for 3D orientation directly. Instead, it uses **`libheadtracking`**, a specialized mathematical library.
 
-* **Entry Point**: It instantiates and configures a **`HeadTrackingProcessor`**.
+* **Entry Point**: It instantiates and configures a [**`HeadTrackingProcessor`**](https://cs.android.com/android/platform/superproject/+/android-latest-release:frameworks/av/media/libheadtracking/include/media/HeadTrackingProcessor.h).
 * **Input Flow**: The controller feeds the processor with raw head poses, screen poses, and display orientation.
 * **Output Flow**: It calls `calculate()` on the processor and retrieves the aggregated **Stage Pose** (relative to the head).
 
@@ -334,7 +333,7 @@ The `SpatializerPoseController` does not implement the math for 3D orientation d
 * **Orientation Compensation**: Adjusts the coordinate system when the user rotates the device between Portrait and Landscape modes.
 * **Rate Limiting**: Smooths out abrupt jumps in audio caused by mode switches or manual recenter operations, preventing audible clicks or "teleporting" sound sources.
 
-## AudioPolicyEffects (`service/AudioPolicyEffects.*`)
+## AudioPolicyEffects ([`service/AudioPolicyEffects.*`](https://cs.android.com/android/platform/superproject/+/android-latest-release:frameworks/av/services/audiopolicy/service/AudioPolicyEffects.h))
 
 Manages automatic audio effects application based on the active audio use case.
 For example, it automatically enables Acoustic Echo Cancellation (AEC) or Noise Suppression (NS) when a VoIP call starts.
@@ -343,7 +342,7 @@ For example, it automatically enables Acoustic Echo Cancellation (AEC) or Noise 
 * **Data Model**: It builds a map of `audio_source_t` (e.g., `VOICE_COMMUNICATION`) to a list of `EffectDescriptor` objects.
 * **Execution**:
   * When a new record track is created via `getInputForAttr`, APS checks if there are any predefined effects for that source.
-  * It uses an internal **`AudioEffect`** bridge to tell AudioFlinger to instantiate the effect (like AEC or NS) and attach it to the Record Thread's effect chain.
+  * It uses an internal [**`AudioEffect`**](https://cs.android.com/android/platform/superproject/+/android-latest-release:frameworks/av/media/libaudioclient/include/media/AudioEffect.h) bridge to tell AudioFlinger to instantiate the effect (like AEC or NS) and attach it to the Record Thread's effect chain.
   * This ensures that every VoIP app automatically gets echo cancellation without the app developer having to manually manage the effect lifecycle.
 
 # Audio Policy Manager
@@ -366,7 +365,7 @@ This section presents the key concepts used by the audio policy manager to repre
 
 ### Audio Attributes
 
-Audio Attributes (`audio_attributes_t`) describe **why** and **how** audio is being played or captured. This allows for more granular policy decisions.
+**Audio Attributes** ([`audio_attributes_t`](https://cs.android.com/android/platform/superproject/+/android-latest-release:system/media/audio/include/system/audio.h;q=audio_attributes_t)) describe **why** and **how** audio is being played or captured. This allows for more granular policy decisions.
 Audio Attributes provide the following information:
 **Usage**: The intent of the audio (most important field). E.g:  `USAGE_MEDIA`, `USAGE_VOICE_COMMUNICATION`, `USAGE_ALARM`.
 **Content Type**: The nature of the sound. E.g: `CONTENT_TYPE_MUSIC`, `CONTENT_TYPE_SPEECH`, `CONTENT_TYPE_SONIFICATION`.
@@ -375,7 +374,7 @@ Audio Attributes provide the following information:
 
 ### Audio Volume Groups
 
-Volume Groups (`volume_group_t`)  handle Gain Control. Multiple audio usages can share the same Volume Group (e.g., `USAGE_MEDIA` and `USAGE_GAME` usually share the "Music" volume slider). The Volume Group provides the math (curves) to translate a UI volume index (0-100) into a specific decibel (dB) attenuation applied in the HAL or AudioFlinger.
+**Volume Groups** ([`volume_group_t`](https://cs.android.com/android/platform/superproject/+/android-latest-release:system/media/audio/include/system/audio.h;q=volume_group_t))  handle Gain Control. Multiple audio usages can share the same Volume Group (e.g., `USAGE_MEDIA` and `USAGE_GAME` usually share the "Music" volume slider). The Volume Group provides the math (curves) to translate a UI volume index (0-100) into a specific decibel (dB) attenuation applied in the HAL or AudioFlinger.
 
 #### Volume streams
 
@@ -383,7 +382,7 @@ Volume streams are legacy concepts used for volume management. They are still us
 
 ### Product Strategies
 
-Audio Product Strategy (`product_strategy_t`) is a logical mapping that groups related Audio Attributes together. It represents a "Category of Audio" from the system's perspective. All use cases within this category will follow the same route given the same playback context.
+**Audio Product Strategy** ([`product_strategy_t`](https://cs.android.com/android/platform/superproject/+/android-latest-release:system/media/audio/include/system/audio.h;q=product_strategy_t)) is a logical mapping that groups related Audio Attributes together. It represents a "Category of Audio" from the system's perspective. All use cases within this category will follow the same route given the same playback context.
 The audio policy engine, which contains the basic routing rules, uses the product strategies as the main criteria to decide which sink device to choose.
 
 Within a given strategy, audio attributes are organized in Attributes Groups mapping to a given volume group. So use cases belonging to the same routing strategy can be driven by different UI volume controls. Also, the same volume group can be present in different routing strategies.
@@ -394,18 +393,18 @@ By using these abstractions, the Android Framework can support diverse hardware 
 
 Audio Ports are the fundamental abstractions used by the Audio Policy Manager (APM) to represent every source and sink of audio in the system.
 
-An **Audio Port** (`audio_port` / `PolicyAudioPort`) is a logical entity that can either produce or consume audio. It defines its capabilities through **Audio Profiles** (combinations of sample rates, channel masks, and formats).
+An **Audio Port** ([`audio_port`](https://cs.android.com/android/platform/superproject/+/android-latest-release:system/media/audio/include/system/audio.h;q=audio_port) / [`PolicyAudioPort`](https://cs.android.com/android/platform/superproject/+/android-latest-release:frameworks/av/services/audiopolicy/common/managerdefinitions/include/PolicyAudioPort.h)) is a logical entity that can either produce or consume audio. It defines its capabilities through **Audio Profiles** (combinations of sample rates, channel masks, and formats).
 
 #### Variants of Audio Ports
 
 There are two main variants of audio ports in the Android framework:
 
-1. **Device Ports (`DeviceDescriptor`)**: Represent physical hardware entities like speakers, microphones, Bluetooth headsets, or USB devices. They are either "Sinks" (outputs) or "Sources" (inputs).
-2. **Mix Ports (`IOProfile`)**: Represent the interface between AudioFlinger and the Audio HAL. These are essentially the "streams" that AudioFlinger can open.
+1. **Device Ports** ([`DeviceDescriptor`](https://cs.android.com/android/platform/superproject/+/android-latest-release:frameworks/av/services/audiopolicy/common/managerdefinitions/include/DeviceDescriptor.h)): Represent physical hardware entities like speakers, microphones, Bluetooth headsets, or USB devices. They are either "Sinks" (outputs) or "Sources" (inputs).
+2. **Mix Ports** ([`IOProfile`](https://cs.android.com/android/platform/superproject/+/android-latest-release:frameworks/av/services/audiopolicy/common/managerdefinitions/include/IOProfile.h)): Represent the interface between AudioFlinger and the Audio HAL. These are essentially the "streams" that AudioFlinger can open.
    * An **Output Mix Port** is a source for the HAL (AudioFlinger writes to it).
    * An **Input Mix Port** is a sink for the HAL (AudioFlinger reads from it).
 
-#### Audio Port Configurations (`audio_port_config`)
+#### Audio Port Configurations ([`audio_port_config`](https://cs.android.com/android/platform/superproject/+/android-latest-release:system/media/audio/include/system/audio.h;q=audio_port_config))
 
 A **Configuration** is a specific instance of a port with a chosen sample rate, format, and channel mask.
 
@@ -414,7 +413,7 @@ A **Configuration** is a specific instance of a port with a chosen sample rate, 
 
 ### Audio Patches
 
-The "Audio Patch" is the glue that connects a **Mix Port Configuration** (the mixer thread in AudioFlinger) to a **Device Port Configuration** (the physical hardware).
+The "[**Audio Patch**](https://cs.android.com/android/platform/superproject/+/android-latest-release:frameworks/av/services/audiopolicy/common/managerdefinitions/include/AudioPatch.h)" is the glue that connects a **Mix Port Configuration** (the mixer thread in AudioFlinger) to a **Device Port Configuration** (the physical hardware).
 Audio Patches can also directly connect source devices to sink devices if the audio HAL declares a route between them.
 
 #### AudioPatch workflow
@@ -431,13 +430,13 @@ The process starts when **APM** detects a change requiring a routing update (e.g
 
 ##### The Orchestrator: AudioFlinger PatchPanel
 
-**AudioFlinger** receives the request and delegates it to its **`PatchPanel`** component. The `PatchPanel` determines if the patch is a "Hardware Patch" or a "Software Patch."
+**AudioFlinger** receives the request and delegates it to its [**`PatchPanel`**](https://cs.android.com/android/platform/superproject/+/android-latest-release:frameworks/av/services/audioflinger/PatchPanel.h) component. The `PatchPanel` determines if the patch is a "Hardware Patch" or a "Software Patch."
 
 ###### Hardware Patch (Direct HAL connection)
 
 This occurs when the source and sink are on the same hardware module and the HAL supports patching.
 
-* **Flow**: `PatchPanel` \-\> `DeviceHalInterface::createAudioPatch()` \-\> **Audio HAL**.
+* **Flow**: `PatchPanel` \-\> [`DeviceHalInterface::createAudioPatch()`](https://cs.android.com/android/platform/superproject/+/android-latest-release:frameworks/av/media/libaudiohal/include/media/audiohal/DeviceHalInterface.h;q=createAudioPatch) \-\> **Audio HAL**.
 * **Result**: The HAL handles the routing internally (e.g., connecting a hardware input directly to a speaker).
 
 ###### Software Patch (The "Bridge")
@@ -447,7 +446,7 @@ This occurs when the patch crosses different hardware modules (e.g., USB mic to 
 * **Flow**:
   1. `PatchPanel` opens a **Playback Thread** on the sink device.
   2. `PatchPanel` opens a **Capture Thread** on the source device.
-  3. It creates a `PatchTrack` (on the playback side) and a `PatchRecord` (on the capture side) and connects their buffer providers back-to-back to bridge the data.
+  3. It creates a [**`PatchTrack`**](https://cs.android.com/android/platform/superproject/+/android-latest-release:frameworks/av/services/audioflinger/Tracks.cpp;q=PatchTrack) (on the playback side) and a [**`PatchRecord`**](https://cs.android.com/android/platform/superproject/+/android-latest-release:frameworks/av/services/audioflinger/Tracks.cpp;q=PatchRecord) (on the capture side) and connects their buffer providers back-to-back to bridge the data. The common buffer size is computed based on the least common multiplier of the HAL input and output streams period size.
 * **Result**: Audio data is manually copied from the source thread to the sink thread in software.
 
 ##### The Executor: Audio HAL
@@ -498,7 +497,7 @@ The Engine doesn't just look at the requested track; it looks at the state of th
 
 ## Audio Policy Data Structures
 
-The `services/audiopolicy/common/managerdefinitions` directory contains the internal object model used by the Audio Policy Manager (APM) to represent the audio ecosystem. These classes often extend base classes from `libaudiofoundation` to add policy-specific logic.
+The [`services/audiopolicy/common/managerdefinitions`](https://cs.android.com/android/platform/superproject/+/android-latest-release:frameworks/av/services/audiopolicy/common/managerdefinitions/) directory contains the internal object model used by the Audio Policy Manager (APM) to represent the audio ecosystem. These classes often extend base classes from [`libaudiofoundation`](https://cs.android.com/android/platform/superproject/+/android-latest-release:frameworks/av/media/libaudiofoundation/include/media/AudioFoundation.h) to add policy-specific logic.
 
 ### AudioPort and AudioPortConfiguration
 
@@ -514,17 +513,17 @@ The `services/audiopolicy/common/managerdefinitions` directory contains the inte
   * *Responsibility*: Adds "Policy Intelligence" to the base port.
   * *Relationship*: It does not inherit from `AudioPort` in a standard way; instead, classes like `IOProfile` and `DeviceDescriptor` **multiply inherit** from both.
   * *Key Differences*:
-    * **Ownership**: `PolicyAudioPort` tracks which `HwModule` (HAL) it belongs to.
-    * **Routing Awareness**: It maintains a list of `AudioRoute` objects, knowing which other ports it can physically connect to.
+    * **Ownership**: `PolicyAudioPort` tracks which [`HwModule`](https://cs.android.com/android/platform/superproject/+/android-latest-release:frameworks/av/services/audiopolicy/common/managerdefinitions/include/HwModule.h) (HAL) it belongs to.
+    * **Routing Awareness**: It maintains a list of [`AudioRoute`](https://cs.android.com/android/platform/superproject/+/android-latest-release:frameworks/av/services/audiopolicy/common/managerdefinitions/include/AudioRoute.h) objects, knowing which other ports it can physically connect to.
     * **Active Logic**: It contains the methods for **matching and picking** profiles (e.g., `checkExactAudioProfile`, `pickAudioProfile`). While `AudioPort` just *has* the list of profiles, `PolicyAudioPort` knows how to *search* them to satisfy a track request.
     * **Unique ID Management**: It implements `HandleGenerator` to ensure every port in the policy world has a unique `audio_port_handle_t`.
 
 
-* **`PolicyAudioPortConfig`**: Extends `AudioPortConfig`. Represents a port instantiated with a specific, active configuration (gain, format, sampling rate).
+* [**`PolicyAudioPortConfig`**](https://cs.android.com/android/platform/superproject/+/android-latest-release:frameworks/av/services/audiopolicy/common/managerdefinitions/include/PolicyAudioPortConfig.h): Extends [`AudioPortConfig`](https://cs.android.com/android/platform/superproject/+/android-latest-release:frameworks/av/media/libaudiofoundation/include/media/AudioFoundation.h;q=AudioPortConfig). Represents a port instantiated with a specific, active configuration (gain, format, sampling rate).
 
 ### Device and Profile Descriptors
 
-* **`DeviceDescriptor`**: Extends `DeviceDescriptorBase`. Represents a physical device (Speaker, BT, etc.).
+* **`DeviceDescriptor`**: Extends [`DeviceDescriptorBase`](https://cs.android.com/android/platform/superproject/+/android-latest-release:frameworks/av/media/libaudiofoundation/include/media/AudioFoundation.h;q=DeviceDescriptorBase). Represents a physical device (Speaker, BT, etc.).
   * *Role*: Tracks connection state, supported profiles, and preferred attributes. APM uses this to identify where audio can physically go.
 * **`IOProfile`**: Represents a "Mix Port" exposed by the audio HAL.
   * *Role*: Defines the capabilities of a HAL stream (e.g., "this HAL supports 8-channel compressed offload").
@@ -533,29 +532,35 @@ The `services/audiopolicy/common/managerdefinitions` directory contains the inte
 
 ### Relationship with data structures in `libaudiofoundation`
 
-`libaudiofoundation` provides the "Passive" data structures (POJOs) that are shared across the entire audio framework (Client, AudioFlinger, and Policy). `managerdefinitions` provides the "Active" logic:
+In general (with a few exceptions) `libaudiofoundation` provides the "Passive" data structures that are shared across the entire audio framework (Client, AudioFlinger, and Policy). `managerdefinitions` provides the "Active" logic:
 
-* `libaudiofoundation::AudioProfile` defines what a profile *is*.
-* `managerdefinitions::IOProfile` defines how APM *uses* that profile to match a track request.
+For instance:
+* `libaudiofoundation::AudioPort` contains the list of `AudioProfiles` supported by an output or input profile.
+* `managerdefinitions::IOProfile` contains policy specific info like the supported audio devices (routes) or implements behaviors like `getCompatibilityScore` to help select an output for a given AudioTrack client.
+---
 * `libaudiofoundation::DeviceDescriptorBase` stores device types and addresses.
-* `managerdefinitions::DeviceDescriptor` adds the ability to track if that device is currently part of an active policy or has a preferred mixer configuration.
+* `managerdefinitions::DeviceDescriptor` contains the preferred audio configuration when using this device or behaviors like `importAudioPortAndPickAudioProfile'.
+---
+* `libaudiofoundation::AudioPortConfig` stores basic audio properties like format, sampling rate and channel masks.
+* [**`SwAudioOutputDescriptor`**](https://cs.android.com/android/platform/superproject/+/android-latest-release:frameworks/av/services/audiopolicy/common/managerdefinitions/include/AudioOutputDescriptor.h;q=SwAudioOutputDescriptor) contains the list of AudioTrack clients,keeps track of playback activity or implements behaviors like opening or closing the HAL stream.
+---
 
 ### Activity Tracking: The System's Memory
 
-The `ActivityTracking` class and its subclasses provide the mechanism for APM to track not just what is currently playing, but the recent history of audio activity. This is essential for preventing "choppy" transitions and managing complex mute/volume states.
+The [**`ActivityTracking`**](https://cs.android.com/android/platform/superproject/+/android-latest-release:frameworks/av/services/audiopolicy/common/managerdefinitions/include/AudioOutputDescriptor.h;l=41) class and its subclasses provide the mechanism for APM to track not just what is currently playing, but the recent history of audio activity. This is essential for preventing "choppy" transitions and managing complex mute/volume states.
 
 #### The Base Class: `ActivityTracking`
 
 * **Logic**: Uses a reference counter (`mActivityCount`) and a timestamp (`mStopTime`).
 * **The "Recency" Feature**: The `isActive(inPastMs)` method allows APM to treat a stream as "still active" for a short window after it stops.
 
-#### Subclass: `VolumeActivity`
+#### Subclass: [**`VolumeActivity`**](https://cs.android.com/android/platform/superproject/+/android-latest-release:frameworks/av/services/audiopolicy/common/managerdefinitions/include/AudioOutputDescriptor.h;q=VolumeActivity)
 
 * **Role**: Tracks state for a specific **`VolumeSource`** (Volume Group ID) on a mixer thread.
 * **Mute Counter**: Unlike a simple boolean, it uses a `mMuteCount`. Multiple policies (e.g., Do Not Disturb, System Mute, and App-specific mute) can all increment the count. The stream only unmutes when the count reaches zero.
 * **Volume Tracking**: Stores the `mCurVolumeDb` currently applied to that group on that mixer.
 
-#### Subclass: `RoutingActivity`
+#### Subclass: [**`RoutingActivity`**](https://cs.android.com/android/platform/superproject/+/android-latest-release:frameworks/av/services/audiopolicy/common/managerdefinitions/include/AudioOutputDescriptor.h;q=RoutingActivity)
 
 * **Role**: Tracks state for a specific **`ProductStrategy`**.
 * **Device Awareness**: Includes `mIsMutedByDevice`. If a strategy's preferred device becomes unavailable, the system can mute that strategy's contribution to the mixer without affecting other strategies (e.g., muting a notification that shouldn't play on a headset while the music continues).
@@ -569,27 +574,27 @@ The `SwAudioOutputDescriptor` holds maps of these objects. When a track starts:
 * It increments the `VolumeActivity` for that volume source.
 * If the activity count was zero, it may trigger an **Audio Patch** creation or a hardware "power-on" sequence.
 
-* **`AudioOutputDescriptor`**: The base class for all output stream states.
+* [**`AudioOutputDescriptor`**](https://cs.android.com/android/platform/superproject/+/android-latest-release:frameworks/av/services/audiopolicy/common/managerdefinitions/include/AudioOutputDescriptor.h): The base class for all output stream states.
   * *Common Features*: Tracks current volume, devices, and `ActivityTracking` state.
 * **`SwAudioOutputDescriptor`**:
   * *Role*: Represents an **active output stream** driven by a software mixer in AudioFlinger.
   * *Client Tracking*:
-    * Maintains a map of all clients (`TrackClientDescriptor`) attached to this output.
+    * Maintains a map of all clients ([**`TrackClientDescriptor`**](https://cs.android.com/android/platform/superproject/+/android-latest-release:frameworks/av/services/audiopolicy/common/managerdefinitions/include/TrackClientDescriptor.h)) attached to this output.
     * Tracks **Active Clients** in a separate list (`mActiveClients`). A client is added here when it starts playing and removed when it stops.
   * *Activity Tracking*:
     * Uses **`VolumeActivity`** (indexed by `VolumeSource`) to track the combined volume, mute count, and stop time for each volume group.
     * Uses **`RoutingActivity`** (indexed by `product_strategy_t`) to track when a specific strategy is active on this output. This is crucial for managing device-specific muting.
-* **`HwAudioOutputDescriptor`**:
+* [**`HwAudioOutputDescriptor`**](https://cs.android.com/android/platform/superproject/+/android-latest-release:frameworks/av/services/audiopolicy/common/managerdefinitions/include/AudioOutputDescriptor.h;q=HwAudioOutputDescriptor):
   * *Role*: Represents a **hardware-to-hardware** audio path (e.g., FM Radio or an external hardware source routed directly to speakers).
-  * *Purpose*: It is used when a `SourceClientDescriptor` (representing a physical audio source) is connected to a sink device via a hardware patch. Even though there is no software mixer, APM needs this descriptor to track the activity and manage the volume of the hardware link.
+  * *Purpose*: It is used when a [**`SourceClientDescriptor`**](https://cs.android.com/android/platform/superproject/+/android-latest-release:frameworks/av/services/audiopolicy/common/managerdefinitions/include/TrackClientDescriptor.h;q=SourceClientDescriptor) (representing a physical audio source) is connected to a sink device via a hardware patch. Even though there is no software mixer, APM needs this descriptor to track the activity and manage the volume of the hardware link.
 
 **NOTE: The HwAudioOutputDescriptor is not currently used and could be removed**
 
-* **`AudioInputDescriptor`**: Similar to the output descriptor but for capture streams.
+* [**`AudioInputDescriptor`**](https://cs.android.com/android/platform/superproject/+/android-latest-release:frameworks/av/services/audiopolicy/common/managerdefinitions/include/AudioInputDescriptor.h): Similar to the output descriptor but for capture streams.
 
 ### Client Descriptors
 
-TrackClientDescriptor / RecordClientDescriptor correspond to AudioTrack or AudioRecord objects created by applications. These descriptors are maintained within the APM object model (via managerdefinitions).
+`TrackClientDescriptor` / [**`RecordClientDescriptor`**](https://cs.android.com/android/platform/superproject/+/android-latest-release:frameworks/av/services/audiopolicy/common/managerdefinitions/include/AudioInputDescriptor.h;q=RecordClientDescriptor) correspond to `AudioTrack` or `AudioRecord` objects created by applications. These descriptors are maintained within the APM object model (via `managerdefinitions`).
 
 * **Maintenance**: Lifecycle is managed by the APM's internal collections (`mOutputs`, `mInputs`).
 * **Role**: **Routing and Volume Policy Logic**.
@@ -755,9 +760,9 @@ Dynamic Audio Policies allow applications (typically system apps or those with s
 
 ### Audio Mixes and Mixing Rules
 
-A **Dynamic Policy** consists of one or more **Audio Mixes** (`AudioMix`). Each mix is defined by:
+A **Dynamic Policy** consists of one or more [**Audio Mixes**](https://cs.android.com/android/platform/superproject/+/android-latest-release:frameworks/av/media/libaudioclient/include/media/AudioPolicy.h;q=AudioMix) (`AudioMix`). Each mix is defined by:
 
-* **Mixing Rules** (`AudioMixMatchCriterion`): A set of criteria used to "intercept" audio. Rules can be:
+* [**Mixing Rules**](https://cs.android.com/android/platform/superproject/+/android-latest-release:frameworks/av/media/libaudioclient/include/media/AudioPolicy.h;q=AudioMixMatchCriterion) (`AudioMixMatchCriterion`): A set of criteria used to "intercept" audio. Rules can be:
   * **MATCH**: Intercept audio that matches a specific `UID`, `Usage` (e.g., Media), or `SessionID`.
   * **EXCLUDE**: Specifically do *not* intercept audio matching these criteria.
 * **Mix Type**:
@@ -849,7 +854,7 @@ The flow described here is for a playback interception mix (`MIX_TYPE_PLAYERS` a
 #### Implementation of the Loopback
 
 * **Shared Memory**: The `r_submix` HAL implementation (at the library level) uses a shared buffer (often a `MonoPipe` or similar structure) to move data between the playback and capture sides.
-* **Synchronization**: The HAL ensures that if the playback side is faster than the capture side, the data is buffered (up to a limit), and if the capture side is faster, it receives silence or waits.
+* **Synchronization**: The HAL ensures that if the playback side is faster than the capture side, the data is buffered (up to a limit), and if the capture side is faster, it receives silence (the implementation will however wait for an acceptable amount of time for the underrun to clear before returning silence).
 
 ## Hardware Audio Sources
 
@@ -863,7 +868,7 @@ Hardware sources allow the `AudioPolicyManager` (APM) to manage "physical" audio
 * **Collection**: APM tracks all active hardware sources in the `mAudioSources` map.
 * **Activity**: Even though no app is "writing" data, the system treats these as active clients to prevent the CPU from sleeping and to apply routing/volume rules.
 
-### Control APIs (`startAudioSource` / `stopAudioSource`)
+### Control APIs ([`startAudioSource`](https://cs.android.com/android/platform/superproject/+/android-latest-release:frameworks/av/services/audiopolicy/service/AudioPolicyInterfaceImpl.cpp;q=startAudioSource) / [`stopAudioSource`](https://cs.android.com/android/platform/superproject/+/android-latest-release:frameworks/av/services/audiopolicy/service/AudioPolicyInterfaceImpl.cpp;q=stopAudioSource))
 
 Applications with the `MODIFY_AUDIO_SETTINGS` permission can manually trigger these hardware flows.
 
@@ -974,7 +979,7 @@ Android uses "Audio Patches" to connect sources (like a stream) to sinks (like a
 
 The engine implements “static” audio routing and volume rules. The relationship between the **Audio Policy Manager (APM)** and the **Engine** is a strict separation between **State Management** and **Decision Logic**.
 When given a set of playback or capture attributes, the engine role is to return the sink or source device that should be used for this particular set of attributes and in the current context.
-The context is pushed by the APM via the EngineInterface and pulled from the APM via the AudioPolicyManagerObserver. The context consists mainly of:
+The context is pushed by the APM via the [**`EngineInterface`**](https://cs.android.com/android/platform/superproject/+/android-latest-release:frameworks/av/services/audiopolicy/engine/interface/EngineInterface.h) and pulled from the APM via the [**`AudioPolicyManagerObserver`**](https://cs.android.com/android/platform/superproject/+/android-latest-release:frameworks/av/services/audiopolicy/engine/interface/AudioPolicyManagerObserver.h). The context consists mainly of:
 
 - Connected devices
 - Available output and input streams
@@ -996,7 +1001,7 @@ Separating these allow OEMs to have different routing policies for the same volu
 
 ### Product Strategies (`ProductStrategy`)
 
-A **Product Strategy** defines a routing policy for a set of audio attributes.
+A [**Product Strategy**](https://cs.android.com/android/platform/superproject/+/android-latest-release:frameworks/av/services/audiopolicy/engine/common/include/ProductStrategy.h) defines a routing policy for a set of audio attributes.
 
 * **Loaded from AIDL config** in AudioHalProductStrategy or **hardcoded** in EngineDefaultConfig.h
 * **Composition**: Each `<ProductStrategy>` contains one or more `<AttributesGroup>` elements.
@@ -1007,9 +1012,9 @@ A **Product Strategy** defines a routing policy for a set of audio attributes.
 
 ### Volume Groups (`VolumeGroup`)
 
-A **Volume Group** defines the volume constraints and curves for a set of strategies.
+A [**Volume Group**](https://cs.android.com/android/platform/superproject/+/android-latest-release:frameworks/av/services/audiopolicy/engine/common/include/VolumeGroup.h) defines the volume constraints and curves for a set of strategies.
 
-* **Loaded from AIDL config** AudioHalVolumeGroup.
+* **Loaded from AIDL config** `AudioHalVolumeGroup`.
 * **Composition**:
   * **Index Range**: Defines `indexMin` and `indexMax` (e.g., 0-25 for music, 1-7 for voice calls).
   * **Volume Curves**: A set of `<volume>` elements, each defining a curve for a specific **Device Category** (e.g., `DEVICE_CATEGORY_SPEAKER`, `DEVICE_CATEGORY_HEADSET`).
@@ -1164,7 +1169,9 @@ A "Dynamic" profile is one where the hardware capabilities are not fixed but dep
 
 * **Initialization**: At boot, the HAL may declare ports with "empty" or "full dynamic" profiles.
 * **Discovery**: When a device is connected, APM calls `IDevice::getAudioPort`.
-* **Population**: The HAL returns the actual supported `AudioProfile` list for that specific peripheral. APM then uses `DeviceDescriptor::importAudioPortAndPickAudioProfile()` to update its internal knowledge of what the hardware can actually do.
+* **Population**: The HAL returns the actual supported `AudioProfile` list for that specific peripheral. APM then uses `AudioPort::importAudioPort()` to update the `DeviceDescriptor` with the actual hardware capabilities.
+* **Usage**: when an output or input with at least a partial or fully dynamic `AudioProfile` is opened and routed to this device, `updateAudioProfiles` is called
+* to update the corresponding `IOProfile`.
 
 ### How this data is used by APM
 
@@ -1184,14 +1191,14 @@ The configuration is built on a nested hierarchy that maps "what the app wants" 
 
 | Structure                      | Key Fields                                       | Purpose |
 |:-------------------------------|:-------------------------------------------------| :---- |
-| **`AudioHalEngineConfig`**     | `productStrategies[]`, `volumeGroups[]`          | The root container for all engine logic. |
-| **`AudioHalProductStrategy`**  | `id`, `attributesGroups[]`                       | Defines a single routing strategy (e.g., MEDIA, PHONE, SYSTEM). |
-| **`AudioHalAttributesGroup`**  | `streamType`, `volumeGroupName`, `attributes[]`  | Groups specific `AudioAttributes` and links them to a Volume Group and Legacy Stream Type. |
-| **`AudioHalVolumeGroup`**      | `name`, `indexMin`, `indexMax`, `volumeCurves[]` | Defines the volume range and dB attenuation curves for a group of attributes. |
+| [**`AudioHalEngineConfig`**](https://cs.android.com/android/platform/superproject/+/android-latest-release:hardware/interfaces/audio/aidl/android/hardware/audio/common/AudioHalEngineConfig.aidl)     | `productStrategies[]`, `volumeGroups[]`          | The root container for all engine logic. |
+| [**`AudioHalProductStrategy`**](https://cs.android.com/android/platform/superproject/+/android-latest-release:hardware/interfaces/audio/aidl/android/hardware/audio/common/AudioHalProductStrategy.aidl)  | `id`, `attributesGroups[]`                       | Defines a single routing strategy (e.g., MEDIA, PHONE, SYSTEM). |
+| [**`AudioHalAttributesGroup`**](https://cs.android.com/android/platform/superproject/+/android-latest-release:hardware/interfaces/audio/aidl/android/hardware/audio/common/AudioHalAttributesGroup.aidl)  | `streamType`, `volumeGroupName`, `attributes[]`  | Groups specific `AudioAttributes` and links them to a Volume Group and Legacy Stream Type. |
+| [**`AudioHalVolumeGroup`**](https://cs.android.com/android/platform/superproject/+/android-latest-release:hardware/interfaces/audio/aidl/android/hardware/audio/common/AudioHalVolumeGroup.aidl)      | `name`, `indexMin`, `indexMax`, `volumeCurves[]` | Defines the volume range and dB attenuation curves for a group of attributes. |
 
 ### Volume Curve Definition
 
-Instead of fixed tables, the HAL provides dynamic points for volume curves via `AudioHalVolumeCurve`.
+Instead of fixed tables, the HAL provides dynamic points for volume curves via [**`AudioHalVolumeCurve`**](https://cs.android.com/android/platform/superproject/+/android-latest-release:hardware/interfaces/audio/aidl/android/hardware/audio/common/AudioHalVolumeCurve.aidl).
 
 * **Device Categories**: Curves are defined per category (e.g., \`SPEAKER\`, \`HEADSET\`, \`EARPIECE\`).
 * **Curve Points**: Each curve is a list of \`(index, attenuationMb)\` pairs.
@@ -1213,19 +1220,19 @@ The following diagrams illustrate the interactions between the Client, AudioFlin
 ### Track Creation
 
 The creation of an `AudioTrack` involves a complex negotiation between the application, the AudioFlinger service, and the Audio Policy Manager to ensure the audio is routed to the correct hardware with optimal settings.
-Step 1: Client Initialization (`AudioTrack.cpp`)
+Step 1: Client Initialization ([`AudioTrack.cpp`](https://cs.android.com/android/platform/superproject/+/android-latest-release:frameworks/av/media/libaudioclient/AudioTrack.cpp))
 
 * The application creates an `AudioTrack` object, providing `AudioAttributes`, `AudioConfig` (format, rate, etc.), and `flags`.
-* `AudioTrack::set()` is called, which internally calls `createTrack_l()`.
+* [`AudioTrack::set()`](https://cs.android.com/android/platform/superproject/+/android-latest-release:frameworks/av/media/libaudioclient/AudioTrack.cpp;q=AudioTrack::set) is called, which internally calls [`createTrack_l()`](https://cs.android.com/android/platform/superproject/+/android-latest-release:frameworks/av/media/libaudioclient/AudioTrack.cpp;q=createTrack_l).
 * The client sends a Binder request to **AudioFlinger** to create the track.
 
-Step 2: AudioFlinger Request (`AudioFlinger.cpp`)
+Step 2: AudioFlinger Request ([`AudioFlinger.cpp`](https://cs.android.com/android/platform/superproject/+/android-latest-release:frameworks/av/services/audioflinger/AudioFlinger.cpp))
 
-* `AudioFlinger::createTrack()` receives the request.
+* [`AudioFlinger::createTrack()`](https://cs.android.com/android/platform/superproject/+/android-latest-release:frameworks/av/services/audioflinger/AudioFlinger.cpp;q=createTrack) receives the request.
 * Before creating the mixer track, it must know *which* mixer thread to use. It calls **AudioPolicyService::getOutputForAttr()**.
 
-Step 3: Audio Policy Manager Decision (`AudioPolicyManager.cpp`)
-This is where the "intelligence" happens. The APM performs the following logic in `getOutputForAttrInt()` and `getOutputForDevices()`:
+Step 3: Audio Policy Manager Decision ([`AudioPolicyManager.cpp`](https://cs.android.com/android/platform/superproject/+/android-latest-release:frameworks/av/services/audiopolicy/managerdefault/AudioPolicyManager.cpp))
+This is where the "intelligence" happens. The APM performs the following logic in [`getOutputForAttrInt()`](https://cs.android.com/android/platform/superproject/+/android-latest-release:frameworks/av/services/audiopolicy/managerdefault/AudioPolicyManager.cpp;q=getOutputForAttrInt) and [`getOutputForDevices()`](https://cs.android.com/android/platform/superproject/+/android-latest-release:frameworks/av/services/audiopolicy/managerdefault/AudioPolicyManager.cpp;q=getOutputForDevices):
 
 #### Security and system reserved use cases
 
@@ -1280,6 +1287,10 @@ The selection of an `IOProfile` (Mix Port) is based on a **Compatibility Score**
 APM must now find an `audio_io_handle_t` (a mixer thread) that can reach that device.
 
 Note: If Multi-Stream Decoder (MSD) HAL is present, APM may redirect the route to the MSD module for hardware decoding.
+The MSD Audio HAL module is an abstraction allowing TV OEMs to insert the [Dolby's MS12 Multistream Decoder](https://professional.dolby.com/product/home-entertainment/dolby-multistream-decoder-ms12/) in the playback path without custom modification of their vendor audio HAL.
+The MS12 module is designed to provide audio decoding and processing functionality for broadcast and OTT devices (TV,
+STB and DMA) by integrating decoding, mixing, rendering and audio post-processing component technologies in a signal chain which has
+multiple inputs and multiple outputs.
 
 * **Direct Output Check**: If the flags or format require it (e.g., `FLAG_COMPRESS_OFFLOAD` or `FLAG_DIRECT`), APM tries to find an `IOProfile` that supports this device and calls `openDirectOutput()`.
 * **Spatializer Check**: If the content is multichannel and spatialization is possible, it might return the `mSpatializerOutput`.
@@ -1292,7 +1303,7 @@ Note: If Multi-Stream Decoder (MSD) HAL is present, APM may redirect the route t
 
 ##### Selecting the Best Output among Multiple Candidates
 
-If multiple open mixer threads (outputs) can reach the selected device, APM uses a tiered priority system (`selectOutput`) to choose the best one. The selection criteria, from highest to lowest priority, are:
+If multiple open mixer threads (outputs) can reach the selected device, APM uses a tiered priority system ([**`selectOutput`**](https://cs.android.com/android/platform/superproject/+/android-latest-release:frameworks/av/services/audiopolicy/managerdefault/AudioPolicyManager.cpp;q=selectOutput)) to choose the best one. The selection criteria, from highest to lowest priority, are:
 
 * **Haptic Support**: If the session includes haptic data, the engine prefers outputs that support haptic playback.
 * **Functional Flags**: It counts matching flags like `VOIP_RX`, `TTS`, or `INCALL_MUSIC`. It prefers an output that has the most matching requested flags while having the fewest *extra* unwanted functional flags.
@@ -1363,7 +1374,7 @@ sequenceDiagram
     HAL-->>AF: patch handle
 ```
 
-The APS also checks if post-processing must be applied (as requested by the audio policy configuration) by calling AudioPolicyEffects::addOutputSessionEffects.
+The APS also checks if post-processing must be applied (as requested by the audio policy configuration) by calling [`AudioPolicyEffects::addOutputSessionEffects`](https://cs.android.com/android/platform/superproject/+/android-latest-release:frameworks/av/services/audiopolicy/service/AudioPolicyEffects.cpp;q=addOutputSessionEffects).
 
 ### Routing Changes During Track Lifetime
 
@@ -1393,8 +1404,8 @@ When any of the above triggers occur, APM executes the following:
 | **`checkOutputForStrategy`** | Decides if a track **must move** to a different mixer. |
 | **`selectOutput`** | Picks the **best compatible mixer** from the available pool. |
 | **`invalidateTracks`** | Forces the app to **re-create** its `AudioTrack` (the "Nuclear" re-route). |
-| **`setOutputDevices`** | Performs a **seamless re-route** by updating the HAL patch. |
-| **`updateCallRouting`** | Manages the high-priority **Telephony** audio path. |
+| **[`setOutputDevices`](https://cs.android.com/android/platform/superproject/+/android-latest-release:frameworks/av/services/audiopolicy/managerdefault/AudioPolicyManager.cpp;q=setOutputDevices)** | Performs a **seamless re-route** by updating the HAL patch. |
+| **[`updateCallRouting`](https://cs.android.com/android/platform/superproject/+/android-latest-release:frameworks/av/services/audiopolicy/managerdefault/AudioPolicyManager.cpp;q=updateCallRouting)** | Manages the high-priority **Telephony** audio path. |
 
 #### The Invalidation and Recovery Process
 
@@ -1439,7 +1450,7 @@ sequenceDiagram
     AF->>HAL: DeviceHalInterface::releaseAudioPatch()
 ```
 
-The APS also checks if post-processing must be applied (as requested by the audio policy configuration) by calling AudioPolicyEffects::releaseOutputSessionEffects.
+The APS also checks if post-processing must be applied (as requested by the audio policy configuration) by calling [`AudioPolicyEffects::releaseOutputSessionEffects`](https://cs.android.com/android/platform/superproject/+/android-latest-release:frameworks/av/services/audiopolicy/service/AudioPolicyEffects.cpp;q=releaseOutputSessionEffects).
 
 ### AudioTrack destruction
 
@@ -1621,23 +1632,23 @@ When `checkOutputForStrategy` is executed during a connection change:
 #### Trigger and State Update
 
 * **`setDeviceConnectionState()`**: The entry point. It updates the `mAvailableOutputDevices` list.
-* **`setEngineDeviceConnectionState()`**: Notifies the Engine so it can update its internal routing tables and clear caches.
+* [**`setEngineDeviceConnectionState()`**](https://cs.android.com/android/platform/superproject/+/android-latest-release:frameworks/av/services/audiopolicy/managerdefault/AudioPolicyManager.cpp;q=setEngineDeviceConnectionState): Notifies the Engine so it can update its internal routing tables and clear caches.
 
-#### Structural Analysis (`checkForDeviceAndOutputChanges`)
+#### Structural Analysis ([**`checkForDeviceAndOutputChanges`**](https://cs.android.com/android/platform/superproject/+/android-latest-release:frameworks/av/services/audiopolicy/managerdefault/AudioPolicyManager.cpp;q=checkForDeviceAndOutputChanges))
 
-* **`checkOutputForAllStrategies()`**: Loops through every defined Product Strategy.
+* [**`checkOutputForAllStrategies()`**](https://cs.android.com/android/platform/superproject/+/android-latest-release:frameworks/av/services/audiopolicy/managerdefault/AudioPolicyManager.cpp;q=checkOutputForAllStrategies): Loops through every defined Product Strategy.
 * **`checkOutputForStrategy(strategy)`**: The core decision logic for a specific strategy.
   * Calls **`mEngine->getOutputDevicesForStrategy()`** to get the *new* best device.
   * Compares the *new* device with the *old* device (from `mPreviousOutputs`).
   * Determines if the current mixer thread (output) can still reach the new device.
 * **`selectOutput()`**: If the current mixer is incompatible, this method is called to find a better, already-opened mixer thread.
-* **`invalidateStreams()`**: If a better mixer is found (or a new one must be opened), APM calls this to signal the client. This leads to **`AudioPolicyClient::invalidateTracks()`**.
+* [**`invalidateStreams()`**](https://cs.android.com/android/platform/superproject/+/android-latest-release:frameworks/av/services/audiopolicy/managerdefault/AudioPolicyManager.cpp;q=invalidateStreams): If a better mixer is found (or a new one must be opened), APM calls this to signal the client. This leads to **`AudioPolicyClient::invalidateTracks()`**.
 
 #### Patch Updates (`setOutputDevices`)
 
 For tracks that *don't* need a mixer change but just need to move to a new physical port on the same HAL:
 
-* **`getNewOutputDevices(desc)`**: Calculates the combined device set for all active strategies on a specific output.
+* [**`getNewOutputDevices`**](https://cs.android.com/android/platform/superproject/+/android-latest-release:frameworks/av/services/audiopolicy/managerdefault/AudioPolicyManager.cpp;q=getNewOutputDevices): Calculates the combined device set for all active strategies on a specific output.
 * **`setOutputDevices(desc, newDevices)`**: The command to change hardware routing.
 * **`createAudioPatch()`**: Sent to AudioFlinger to physically re-route the mixer's output in the HAL.
 
@@ -1759,8 +1770,8 @@ There are two main ways the system handles the audio bridge between the modem an
 
 * **`Telephony_RX` (Input Device)**: Represents the audio stream coming *from* the cellular modem.
 * **`Telephony_TX` (Output Device)**: Represents the destination for the user's voice going *to* the cellular modem.
-* **`updateCallRoutingInternal`**: The heart of the logic. It calculates whether the current hardware supports "Hardware Patching" (direct port-to-port connection) or if it must rely on legacy "Primary Output" routing.
-* **`setStrategyMute`**: Automatically triggered during call transitions to ensure that media or notifications (which might have been playing on speakers) do not "leak" into the earpiece at the start of a call.
+* [**`updateCallRoutingInternal`**](https://cs.android.com/android/platform/superproject/+/android-latest-release:frameworks/av/services/audiopolicy/managerdefault/AudioPolicyManager.cpp;q=updateCallRoutingInternal): The heart of the logic. It calculates whether the current hardware supports "Hardware Patching" (direct port-to-port connection) or if it must rely on legacy "Primary Output" routing.
+* [**`setStrategyMute`**](https://cs.android.com/android/platform/superproject/+/android-latest-release:frameworks/av/services/audiopolicy/managerdefault/AudioPolicyManager.cpp;q=setStrategyMute): Automatically triggered during call transitions to ensure that media or notifications (which might have been playing on speakers) do not "leak" into the earpiece at the start of a call.
 
 ### Entering a Call (`MODE_IN_CALL`)
 
@@ -1845,18 +1856,18 @@ APS maintains the communication link between the native audio framework and the 
 * **Listener Registry**: It manages a list of `NotificationClient` objects (usually the Java `AudioService`).
 * **Dynamic Updates**: Whenever the routing, volume groups, or device list changes, APS packages these updates and sends them via Binder to the system UI and other observers.
 
-## The Callback Interface: `IAudioPolicyServiceClient`
+## The Callback Interface: [`IAudioPolicyServiceClient`](https://cs.android.com/android/platform/superproject/+/android-latest-release:frameworks/base/media/java/android/media/IAudioPolicyServiceClient.aidl)
 
 This is a `oneway` AIDL interface defined in `android.media`. It ensures that notifications are sent asynchronously and do not block the audio service if a client is slow to respond.
 
 **Key Callbacks:**
 
 * **`onAudioPortListUpdate()`**: Triggered when the available audio hardware topology changes (e.g., HDMI plugged in).
-* **`onAudioPatchListUpdate()`**: Triggered when the routing between mixers and devices changes.
-* **`onAudioVolumeGroupChanged()`**: Notifies that a volume index or range has changed for a specific group.
-* **`onRecordingConfigurationUpdate()`**: Essential for system privacy; it notifies when an app starts/stops recording and provides the exact configuration (format, effects).
-* **`onRoutingUpdated()`**: A general-purpose notification that a re-evaluation of routing has completed.
-* **`onDynamicPolicyMixStateUpdate()`**: Notifies if a virtual loopback mix (like screen capture) has become active or inactive.
+* **[`onAudioPatchListUpdate()`](https://cs.android.com/android/platform/superproject/+/android-latest-release:frameworks/av/services/audiopolicy/service/AudioPolicyClientImpl.cpp;q=onAudioPatchListUpdate)**: Triggered when the routing between mixers and devices changes.
+* **[`onAudioVolumeGroupChanged()`](https://cs.android.com/android/platform/superproject/+/android-latest-release:frameworks/av/services/audiopolicy/service/AudioPolicyClientImpl.cpp;q=onAudioVolumeGroupChanged)**: Notifies that a volume index or range has changed for a specific group.
+* **[`onRecordingConfigurationUpdate()`](https://cs.android.com/android/platform/superproject/+/android-latest-release:frameworks/av/services/audiopolicy/service/AudioPolicyClientImpl.cpp;q=onRecordingConfigurationUpdate)**: Essential for system privacy; it notifies when an app starts/stops recording and provides the exact configuration (format, effects).
+* **[`onRoutingUpdated()`](https://cs.android.com/android/platform/superproject/+/android-latest-release:frameworks/av/services/audiopolicy/service/AudioPolicyClientImpl.cpp;q=onRoutingUpdated)**: A general-purpose notification that a re-evaluation of routing has completed.
+* **[`onDynamicPolicyMixStateUpdate()`](https://cs.android.com/android/platform/superproject/+/android-latest-release:frameworks/av/services/audiopolicy/service/AudioPolicyClientImpl.cpp;q=onDynamicPolicyMixStateUpdate)**: Notifies if a virtual loopback mix (like screen capture) has become active or inactive.
 
 ## Client Management
 
@@ -1865,7 +1876,7 @@ APS maintains a registry of all processes interested in these notifications.
 * **Registration**: A client process (like the Java `AudioService` or a specialized system app) calls **`AudioPolicyService::registerClient()`**, passing its `IAudioPolicyServiceClient` Binder object.
 * **Data Structure**: APS uses a `DefaultKeyedVector<int64_t, sp<NotificationClient>>` named **`mNotificationClients`**.
   * The key is a **token** generated from the client's UID and PID.
-  * **`NotificationClient`**: A wrapper class that implements `IBinder::DeathRecipient`. If the client process crashes, the `binderDied` callback is triggered, and APS automatically removes it from the list to prevent memory leaks.
+  * [**`NotificationClient`**](https://cs.android.com/android/platform/superproject/+/android-latest-release:frameworks/av/services/audiopolicy/service/AudioPolicyService.h;q=NotificationClient): A wrapper class that implements `IBinder::DeathRecipient`. If the client process crashes, the `binderDied` callback is triggered, and APS automatically removes it from the list to prevent memory leaks.
 * **Locking**: This list is protected by the **`mNotificationClientsMutex`**, which is separate from the main policy mutex to prevent deadlocks during cross-process broadcasts.
 
 ## Callback Propagation Workflow
