@@ -726,7 +726,8 @@ aaudio_result_t AudioStreamInternalPlay::flushFromFrame_l(
             return res;
         }
         processCommands();
-        const int64_t safePosition = getFramesRead() + mOffloadFlushFromSafeMarginInFrames;
+        const int64_t safePosition = getFramesRead() +
+                (isActive() ? mOffloadFlushFromSafeMarginInFrames : 0);
         if (safePosition > framesWritten) {
             ALOGE("%s() do not have enough data, safePosition=%jd, frameWritten=%jd",
                   __func__, safePosition, framesWritten);
