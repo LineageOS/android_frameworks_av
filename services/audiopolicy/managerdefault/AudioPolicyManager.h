@@ -1547,6 +1547,8 @@ private:
 
         status_t updateMmapPolicyInfos(media::audio::common::AudioMMapPolicyType policyType);
 
+        void updateTelephonyRxOutputDevice(uint32_t delayMs);
+
         // Contains for devices that support absolute volume the audio attributes
         // corresponding to the streams that are driving the volume changes
         std::unordered_map<audio_devices_t, audio_attributes_t> mAbsoluteVolumeDrivingStreams;
