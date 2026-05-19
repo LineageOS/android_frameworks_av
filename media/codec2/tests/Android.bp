@@ -50,15 +50,18 @@ cc_test {
 
     static_libs: [
         "libgmock",
+        "android.media.codec-aconfig-cc",
     ],
 
     shared_libs: [
         "libcodec2",
         "libcodec2_vndk",
         "libcutils",
+        "libbase",
         "liblog",
         "libui",
         "libutils",
+        "libaconfig_storage_read_api_cc",
     ],
 }
 

@@ -17,7 +17,6 @@
 #ifndef STAGEFRIGHT_CODEC2_ALLOCATOR_BUF_H_
 #define STAGEFRIGHT_CODEC2_ALLOCATOR_BUF_H_
 
-#include <BufferAllocator/BufferAllocator.h>
 #include <C2AllocatorCommon.h>
 #include <C2Buffer.h>
 #include <sys/stat.h>  // stat
@@ -99,7 +98,6 @@ class C2DmaBufAllocator : public C2Allocator {
 
    private:
     c2_status_t mInit;
-    BufferAllocator mBufferAllocator;
 
     c2_status_t mapUsage(C2MemoryUsage usage, size_t size,
                          /* => */ C2String* heap_name, unsigned* flags);

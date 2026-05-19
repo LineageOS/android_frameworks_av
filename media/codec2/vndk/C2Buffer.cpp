@@ -1263,7 +1263,10 @@ C2Acquirable<C2ReadView> _C2Block1DImpl::mapReadView(
         std::shared_ptr<ReadViewBuddy::Impl> rvi = std::shared_ptr<ReadViewBuddy::Impl>(
                 new ReadViewBuddy::Impl(*this, (uint8_t *)base, offset, len),
                 [base, len](ReadViewBuddy::Impl *i) {
-                    (void)i->getAllocation()->unmap(base, len, nullptr);
+                    std::shared_ptr<C2LinearAllocation> alloc = i->getAllocation();
+                    if (alloc) {
+                        (void)alloc->unmap(base, len, nullptr);
+                    }
                     delete i;
                 });
         return AcquirableReadViewBuddy(error, C2Fence(), ReadViewBuddy(rvi, 0, len));
@@ -1291,7 +1294,10 @@ C2Acquirable<C2WriteView> _C2Block1DImpl::mapWriteView(
         std::shared_ptr<WriteViewBuddy::Impl> wvi = std::shared_ptr<WriteViewBuddy::Impl>(
                 new WriteViewBuddy::Impl(*this, (uint8_t *)base, 0, len),
                 [base, len](WriteViewBuddy::Impl *i) {
-                    (void)i->getAllocation()->unmap(base, len, nullptr);
+                    std::shared_ptr<C2LinearAllocation> alloc = i->getAllocation();
+                    if (alloc) {
+                        (void)alloc->unmap(base, len, nullptr);
+                    }
                     delete i;
                 });
         return AcquirableWriteViewBuddy(error, C2Fence(), WriteViewBuddy(wvi));
