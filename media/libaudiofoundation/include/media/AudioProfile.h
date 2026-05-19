@@ -17,14 +17,19 @@
 #pragma once
 
 #include <string>
-#include <utility>
 #include <vector>
 
-#include <android/media/AudioProfileSys.h>
-#include <media/AidlConversion.h>
+#include <android/media/audio/common/AudioProfile.h>
 #include <media/AudioContainers.h>
 #include <system/audio.h>
 #include <utils/RefBase.h>
+
+#ifndef AUDIO_NO_SYSTEM_DECLARATIONS
+#include <android/media/AudioProfileSys.h>
+#include <media/AidlConversion.h>
+#else
+#include <media/AidlConversionUtil.h>
+#endif  // AUDIO_NO_SYSTEM_DECLARATIONS
 
 namespace android {
 
@@ -80,10 +85,12 @@ public:
 
     bool equals(const sp<AudioProfile>& other, bool ignoreDynamicFlags = false) const;
 
+#ifndef AUDIO_NO_SYSTEM_DECLARATIONS
     using Aidl = std::pair<media::audio::common::AudioProfile, media::AudioProfileSys>;
     ConversionResult<Aidl> toParcelable(bool isInput) const;
     static ConversionResult<sp<AudioProfile>> fromParcelable(
             const Aidl& aidl, bool isInput);
+#endif  // AUDIO_NO_SYSTEM_DECLARATIONS
 
     ConversionResult<media::audio::common::AudioProfile>
             toCommonParcelable(bool isInput) const;
@@ -107,16 +114,6 @@ private:
     AudioProfile& operator=(const AudioProfile& other);
 };
 
-// Conversion routines, according to AidlConversion.h conventions.
-ConversionResult<sp<AudioProfile>>
-aidl2legacy_AudioProfile(const AudioProfile::Aidl& aidl, bool isInput);
-ConversionResult<AudioProfile::Aidl>
-legacy2aidl_AudioProfile(const sp<AudioProfile>& legacy, bool isInput);
-
-ConversionResult<sp<AudioProfile>>
-aidl2legacy_AudioProfile_common(const media::audio::common::AudioProfile& aidl, bool isInput);
-ConversionResult<media::audio::common::AudioProfile>
-legacy2aidl_AudioProfile_common(const sp<AudioProfile>& legacy, bool isInput);
 
 class AudioProfileVector : public std::vector<sp<AudioProfile>>
 {
@@ -151,20 +148,35 @@ public:
 
     ChannelMaskSet getSupportedChannelMasks() const;
 
+#ifndef AUDIO_NO_SYSTEM_DECLARATIONS
     using Aidl = std::pair<
             std::vector<media::audio::common::AudioProfile>,
             std::vector<media::AudioProfileSys>>;
+#endif  // AUDIO_NO_SYSTEM_DECLARATIONS
 };
 
 bool operator == (const AudioProfile &left, const AudioProfile &right);
 
+AudioProfileVector intersectAudioProfiles(const AudioProfileVector& profiles1,
+                                          const AudioProfileVector& profiles2);
+
+#ifndef AUDIO_NO_SYSTEM_DECLARATIONS
 // Conversion routines, according to AidlConversion.h conventions.
+ConversionResult<sp<AudioProfile>>
+aidl2legacy_AudioProfile(const AudioProfile::Aidl& aidl, bool isInput);
+ConversionResult<AudioProfile::Aidl>
+legacy2aidl_AudioProfile(const sp<AudioProfile>& legacy, bool isInput);
+
 ConversionResult<AudioProfileVector>
 aidl2legacy_AudioProfileVector(const AudioProfileVector::Aidl& aidl, bool isInput);
 ConversionResult<AudioProfileVector::Aidl>
 legacy2aidl_AudioProfileVector(const AudioProfileVector& legacy, bool isInput);
+#endif  // AUDIO_NO_SYSTEM_DECLARATIONS
 
-AudioProfileVector intersectAudioProfiles(const AudioProfileVector& profiles1,
-                                          const AudioProfileVector& profiles2);
+ConversionResult<sp<AudioProfile>>
+aidl2legacy_AudioProfile_common(const media::audio::common::AudioProfile& aidl, bool isInput);
+ConversionResult<media::audio::common::AudioProfile>
+legacy2aidl_AudioProfile_common(const sp<AudioProfile>& legacy, bool isInput);
+
 
 } // namespace android

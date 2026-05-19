@@ -19,17 +19,23 @@
 #include <string>
 #include <type_traits>
 
-#include <android/media/AudioPortFw.h>
-#include <android/media/AudioPortConfigFw.h>
+#include <android/media/audio/common/AudioPortConfig.h>
+#include <android/media/audio/common/AudioGainConfig.h>
 #include <android/media/audio/common/ExtraAudioDescriptor.h>
+#include <android/media/audio/common/Int.h>
 #include <binder/Parcel.h>
 #include <binder/Parcelable.h>
+#include <cutils/config_utils.h>
 #include <media/AudioGain.h>
 #include <media/AudioProfile.h>
+#include <system/audio.h>
 #include <utils/Errors.h>
 #include <utils/RefBase.h>
-#include <system/audio.h>
-#include <cutils/config_utils.h>
+
+#ifndef AUDIO_NO_SYSTEM_DECLARATIONS
+#include <android/media/AudioPortFw.h>
+#include <android/media/AudioPortConfigFw.h>
+#endif  // AUDIO_NO_SYSTEM_DECLARATIONS
 
 namespace android {
 
@@ -124,8 +130,10 @@ public:
 
     bool equals(const sp<AudioPort>& other) const;
 
+#ifndef AUDIO_NO_SYSTEM_DECLARATIONS
     status_t writeToParcelable(media::AudioPortFw* parcelable) const;
     status_t readFromParcelable(const media::AudioPortFw& parcelable);
+#endif  // AUDIO_NO_SYSTEM_DECLARATIONS
 
     AudioGains mGains; // gain controllers
     // Maximum number of input or output streams that can be simultaneously

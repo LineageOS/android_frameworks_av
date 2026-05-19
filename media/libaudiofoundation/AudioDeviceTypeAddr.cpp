@@ -22,7 +22,7 @@
 #include <sstream>
 #include <string_view>
 
-#include <media/AidlConversion.h>
+#include <media/AidlConversionCppNdk.h>
 
 namespace android {
 

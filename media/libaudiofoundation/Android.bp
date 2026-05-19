@@ -41,6 +41,11 @@ cc_library_headers {
         darwin: {
             enabled: false,
         },
+        vendor: {
+            exclude_static_libs: [
+                "audioclient-types-aidl-cpp",
+            ],
+        },
     },
 }
 
@@ -87,4 +92,16 @@ cc_library {
     export_header_lib_headers: [
         "libaudiofoundation_headers",
     ],
+
+    target: {
+        vendor: {
+            exclude_shared_libs: [
+                "audioclient-types-aidl-cpp",
+                "libaudioclient_aidl_conversion",
+            ],
+            shared_libs: [
+                "libaudio_aidl_conversion_common_cpp",
+            ],
+        },
+    },
 }
