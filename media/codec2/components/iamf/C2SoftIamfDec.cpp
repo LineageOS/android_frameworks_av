@@ -263,6 +263,9 @@ IamfDecoderFactory::Settings C2SoftIamfDec::getIamfDecoderSettings() {
                             ::iamf_tools::api::ProfileVersion::kIamfBaseProfile,
                     },
             .requested_output_sample_type = ::iamf_tools::api::OutputSampleType::kInt16LittleEndian,
+            // To avoid trimming audio multiple times, we disable trimming in the decoder and let
+            // other layers handle it.
+            .trimming_settings = {.trim_beginning = false, .trim_end = false},
     };
 }
 
