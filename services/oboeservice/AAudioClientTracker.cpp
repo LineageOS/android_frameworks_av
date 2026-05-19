@@ -24,7 +24,6 @@
 #include <audio_utils/threads.h>
 #include <binder/IPCThreadState.h>
 #include <chrono>
-#include <com_android_media_audioserver.h>
 #include <iomanip>
 #include <iostream>
 #include <map>
@@ -88,11 +87,9 @@ aaudio_result_t AAudioClientTracker::registerClient(pid_t pid,
 
         status = binder->linkToDeath(notificationClient);
         ALOGW_IF(status != NO_ERROR, "registerClient() linkToDeath = %d\n", status);
-        if (com::android::media::audioserver::mmap_freezer_awareness()) {
-            status = binder->addFrozenStateChangeCallback(notificationClient);
-            ALOGW_IF(status != NO_ERROR, "registerClient() addFrozenStateChangeCallback = %d\n",
-                     status);
-        }
+        status = binder->addFrozenStateChangeCallback(notificationClient);
+        ALOGW_IF(status != NO_ERROR, "registerClient() addFrozenStateChangeCallback = %d\n",
+                 status);
         return AAudioConvert_androidToAAudioResult(status);
     } else {
         ALOGW("registerClient(%d) already registered!", pid);
@@ -103,12 +100,10 @@ aaudio_result_t AAudioClientTracker::registerClient(pid_t pid,
             if (status != NO_ERROR) {
                 ALOGE("registerClient() linkToDeath status = %d\n", status);
             } else {
-                if (com::android::media::audioserver::mmap_freezer_awareness()) {
-                    status = binder->addFrozenStateChangeCallback(notificationClient);
-                    if (status != NO_ERROR) {
-                        ALOGE("registerClient() addFrozenStateChangeCallback status = %d\n",
-                              status);
-                    }
+                status = binder->addFrozenStateChangeCallback(notificationClient);
+                if (status != NO_ERROR) {
+                    ALOGE("registerClient() addFrozenStateChangeCallback status = %d\n",
+                          status);
                 }
                 notificationClient->setBinder(binder);
             }

@@ -38,8 +38,6 @@
 #include "AAudioServiceStreamMMAP.h"
 #include "AAudioServiceStreamShared.h"
 
-#include <com_android_media_audioserver.h>
-
 using namespace android;
 using namespace aaudio;
 

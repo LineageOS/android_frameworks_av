@@ -40,16 +40,6 @@ flag {
 }
 
 flag {
-    name: "mmap_freezer_awareness"
-    namespace: "media_audio"
-    description: "MMAP freezer awareness"
-    bug: "477685932"
-    metadata {
-        purpose: PURPOSE_BUGFIX
-    }
-}
-
-flag {
     name: "remove_stream_suspend"
     namespace: "media_audio"
     description: "Remove the output stream suspend state and control mechanism"
