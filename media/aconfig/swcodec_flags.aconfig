@@ -52,6 +52,14 @@ flag {
 }
 
 flag {
+  name: "flac_inproc_software_decoder"
+  is_exported: false
+  namespace: "codec_fwk"
+  description: "Enable in-process flac software decoder"
+  bug: "512878882"
+}
+
+flag {
   name: "hevc_400"
   is_exported: false
   namespace: "codec_fwk"
@@ -66,6 +74,14 @@ flag {
   namespace: "codec_fwk"
   description: "Feature flag for IAMF Software C2 decoder"
   bug: "388336285"
+}
+
+flag {
+  name: "mp3_inproc_software_decoder"
+  is_exported: false
+  namespace: "codec_fwk"
+  description: "Enable in-process mp3 software decoder"
+  bug: "512878882"
 }
 
 flag {
