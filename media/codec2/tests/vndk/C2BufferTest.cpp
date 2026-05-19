@@ -22,8 +22,11 @@
 #include <C2Config.h>
 #include <C2ParamDef.h>
 #include <C2PlatformSupport.h>
+#include <C2LinearBufferMapperRegistry.h>
+#include <C2BlockInternal.h>
 
 #include <system/graphics.h>
+#include <sys/mman.h>
 
 namespace android {
 
@@ -819,6 +822,69 @@ TEST_F(C2BufferTest, InfoBufferTest) {
     // handles must actually be identical after sharing into an info buffer
     ASSERT_EQ(linearBlock->handle(), portInfo.data().linearBlocks()[0].handle());
     ASSERT_EQ(linearPool->getAllocatorId(), portInfo.data().linearBlocks()[0].getAllocatorId());
+}
+
+static int gMockMapCalls = 0;
+static int gMockUnmapCalls = 0;
+
+void* MockMap(void* addr, size_t length, int prot, int flags, int fd, off_t offset) {
+    gMockMapCalls++;
+    return ::mmap(addr, length, prot, flags, fd, offset);
+}
+
+int MockUnmap(void* addr, size_t length) {
+    gMockUnmapCalls++;
+    return ::munmap(addr, length);
+}
+
+TEST_F(C2BufferTest, MappingTagRegistryTest) {
+    gMockMapCalls = 0;
+    gMockUnmapCalls = 0;
+
+    // 1. Register custom mapping routines
+    uint32_t tag = C2LinearBufferMapperRegistry::GetInstance()
+            .RegisterMappingRoutines(MockMap, MockUnmap);
+    ASSERT_NE(0u, tag);
+
+    // 2. Fetch a linear block
+    std::shared_ptr<C2BlockPool> pool(makeLinearBlockPool());
+    constexpr size_t kCapacity = 1024u;
+    std::shared_ptr<C2LinearBlock> block;
+    ASSERT_EQ(C2_OK, pool->fetchLinearBlock(
+            kCapacity,
+            { C2MemoryUsage::CPU_READ, C2MemoryUsage::CPU_WRITE },
+            &block));
+
+    // 3. Map using standard block->map() (should NOT execute custom mapper)
+    {
+        C2Acquirable<C2WriteView> wView = block->map();
+        ASSERT_TRUE(wView.get().error() == C2_OK);
+        EXPECT_EQ(0, gMockMapCalls);
+    }
+
+    // 4. Map using custom tag mapper helper (should execute custom mapper!)
+    {
+        C2Acquirable<C2WriteView> wViewCustom = _C2BlockFactory::MapLinearWithMapper(block, tag);
+        ASSERT_TRUE(wViewCustom.get().error() == C2_OK);
+        EXPECT_EQ(1, gMockMapCalls);
+    }
+
+    // 5. Verify that an unregistered tag fails map
+    {
+        uint32_t invalidTag = 99999u;
+        C2Acquirable<C2WriteView> wViewInvalid =
+                _C2BlockFactory::MapLinearWithMapper(block, invalidTag);
+        EXPECT_NE(C2_OK, wViewInvalid.get().error());
+    }
+
+    // Destroy block and block pool to force allocation teardown and custom unmapper execution!
+    block.reset();
+    pool.reset();
+
+    EXPECT_EQ(1, gMockUnmapCalls);
+
+    // Clean up registry
+    C2LinearBufferMapperRegistry::GetInstance().UnregisterMappingRoutines(tag);
 }
 
 } // namespace android
