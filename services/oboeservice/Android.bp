@@ -89,7 +89,6 @@ cc_defaults {
         "aaudio-aidl-cpp",
         "android.media.audio-aconfig-cc",
         "com.android.media.aaudio-aconfig-cc",
-        "com.android.media.audioserver-aconfig-cc",
         "framework-permission-aidl-cpp",
         "libaaudio_internal_core",
         "libaaudio_internal_fifo",
