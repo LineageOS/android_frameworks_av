@@ -22,7 +22,6 @@
 #include <thread>
 
 #include <audio_utils/clock.h>
-#include <media/AidlConversion.h>
 #include <media/AidlConversionCore.h>
 #include <media/AidlConversionCppNdk.h>
 #include <media/AidlConversionNdk.h>
@@ -1527,7 +1526,7 @@ status_t StreamInHalAidl::getCapturePosition(int64_t *frames, int64_t *time) {
     return getObservablePosition(frames, time);
 }
 
-status_t StreamInHalAidl::getActiveMicrophones(std::vector<media::MicrophoneInfoFw> *microphones) {
+status_t StreamInHalAidl::getActiveMicrophones(std::vector<MicrophoneInfoHal> *microphones) {
     if (!microphones) {
         return BAD_VALUE;
     }
@@ -1540,7 +1539,7 @@ status_t StreamInHalAidl::getActiveMicrophones(std::vector<media::MicrophoneInfo
     std::vector<MicrophoneDynamicInfo> dynamicInfo;
     RETURN_STATUS_IF_ERROR(statusTFromBinderStatus(
             serializeCall(mStream, &Stream::getActiveMicrophones, &dynamicInfo)));
-    std::vector<media::MicrophoneInfoFw> result;
+    std::vector<MicrophoneInfoHal> result;
     result.reserve(dynamicInfo.size());
     for (const auto& d : dynamicInfo) {
         const auto staticInfoIt = std::find_if(staticInfo->begin(), staticInfo->end(),
@@ -1550,10 +1549,10 @@ status_t StreamInHalAidl::getActiveMicrophones(std::vector<media::MicrophoneInfo
             audio_microphone_characteristic_t legacy = VALUE_OR_RETURN_STATUS(
                     ::aidl::android::aidl2legacy_MicrophoneInfos_audio_microphone_characteristic_t(
                             *staticInfoIt, d));
-            media::MicrophoneInfoFw info = VALUE_OR_RETURN_STATUS(
-                    ::android::legacy2aidl_audio_microphone_characteristic_t_MicrophoneInfoFw(
-                            legacy));
-            // Note: info.portId is not filled because it's a bit of framework info.
+            MicrophoneInfoHal info;
+            RETURN_STATUS_IF_ERROR(
+                    ::android::legacy2aidl_audio_microphone_characteristic_t_MicrophoneInfos(
+                            legacy, &info.info, &info.dynamic));
             result.push_back(std::move(info));
         } else {
             AUGMENT_LOG(E, "no static info for active microphone with id '%s'", d.id.c_str());

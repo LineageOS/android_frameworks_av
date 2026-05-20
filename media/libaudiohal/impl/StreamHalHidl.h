@@ -273,7 +273,7 @@ class StreamInHalHidl : public StreamInHalInterface, public StreamHalHidl {
     virtual status_t getCapturePosition(int64_t *frames, int64_t *time);
 
     // Get active microphones
-    status_t getActiveMicrophones(std::vector<media::MicrophoneInfoFw> *microphones) override;
+    status_t getActiveMicrophones(std::vector<MicrophoneInfoHal> *microphones) override;
 
     // Set microphone direction (for processing)
     virtual status_t setPreferredMicrophoneDirection(

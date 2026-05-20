@@ -9617,7 +9617,19 @@ status_t RecordThread::getActiveMicrophones(
     if (!isStreamInitialized_l()) {
         return NO_INIT;
     }
-    status_t status = mInput->stream->getActiveMicrophones(activeMicrophones);
+    std::vector<MicrophoneInfoHal> halMicrophones;
+    status_t status = mInput->stream->getActiveMicrophones(&halMicrophones);
+    if (status == NO_ERROR) {
+        activeMicrophones->clear();
+        activeMicrophones->reserve(halMicrophones.size());
+        for (const auto& halMic : halMicrophones) {
+            media::MicrophoneInfoFw frameworkMic;
+            frameworkMic.info = halMic.info;
+            frameworkMic.dynamic = halMic.dynamic;
+            frameworkMic.portId = 0;
+            activeMicrophones->push_back(std::move(frameworkMic));
+        }
+    }
     return status;
 }
 
