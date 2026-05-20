@@ -492,6 +492,11 @@ class Camera3StreamInterface : public virtual RefBase {
      */
     virtual void     dump(int fd, const Vector<String16> &args) = 0;
 
+    /**
+     * Log the stream's active/idle state.
+     */
+    virtual void     logActiveIdleState() = 0;
+
     virtual void     addBufferListener(
             wp<Camera3StreamBufferListener> listener) = 0;
     virtual void     removeBufferListener(

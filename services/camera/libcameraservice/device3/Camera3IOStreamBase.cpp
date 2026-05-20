@@ -113,6 +113,15 @@ void Camera3IOStreamBase::dump(int fd, [[maybe_unused]] const Vector<String16> &
     Camera3Stream::dump(fd, args);
 }
 
+void Camera3IOStreamBase::logActiveIdleState() {
+    Mutex::Autolock l(mLock);
+    nsecs_t signalTime = mCombinedFence->getSignalTime();
+    ALOGI("Stream %d: type %d, state %d, handout total buffers %zu, handout output buffers %zu, "
+          "cached output buffers %zu, combined fence signal time %" PRId64,
+          mId, camera_stream::stream_type, static_cast<int>(mState), mHandoutTotalBufferCount,
+          mHandoutOutputBufferCount, mCachedOutputBufferCount, signalTime);
+}
+
 status_t Camera3IOStreamBase::configureQueueLocked() {
     status_t res;
 

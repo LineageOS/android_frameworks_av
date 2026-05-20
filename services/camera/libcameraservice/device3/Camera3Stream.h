@@ -435,6 +435,11 @@ class Camera3Stream :
     virtual void     dump(int fd, const Vector<String16> &args);
 
     /**
+     * Log the stream's active/idle state.
+     */
+    virtual void     logActiveIdleState() override {};
+
+    /**
      * Add a camera3 buffer listener. Adding the same listener twice has
      * no effect.
      */
