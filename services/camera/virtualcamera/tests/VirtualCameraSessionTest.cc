@@ -465,6 +465,150 @@ TEST_F(VirtualCameraSessionTest, CloseTriggersClientTerminateCallback) {
   ASSERT_TRUE(mVirtualCameraSession->close().isOk());
 }
 
+TEST_F(VirtualCameraSessionTest, DoubleCloseDoesNotCrash) {
+  // First, configure a stream.
+  PixelFormat format = PixelFormat::YCBCR_420_888;
+  StreamConfiguration streamConfiguration;
+  streamConfiguration.streams = {
+      createStream(kOutputStreamId, kVgaWidth, kVgaHeight, format)};
+  std::vector<HalStream> halStreams;
+  ASSERT_TRUE(
+      mVirtualCameraSession->configureStreams(streamConfiguration, &halStreams)
+          .isOk());
+
+  // First close triggers the stream close callback.
+  EXPECT_CALL(*mMockVirtualCameraClientCallback,
+              onStreamClosed(kVgaInputStreamId))
+      .Times(1);
+  ASSERT_TRUE(mVirtualCameraSession->close().isOk());
+
+  // Second close should NOT trigger it again (already closed),
+  // and should complete successfully.
+  ASSERT_TRUE(mVirtualCameraSession->close().isOk());
+}
+
+TEST_F(VirtualCameraSessionTest, CloseAfterSessionErrorDoesNotCrash) {
+  // First, configure a stream.
+  PixelFormat format = PixelFormat::YCBCR_420_888;
+  StreamConfiguration streamConfiguration;
+  streamConfiguration.streams = {
+      createStream(kOutputStreamId, kVgaWidth, kVgaHeight, format)};
+  std::vector<HalStream> halStreams;
+  ASSERT_TRUE(
+      mVirtualCameraSession->configureStreams(streamConfiguration, &halStreams)
+          .isOk());
+
+  // Session error triggers stream close callback.
+  EXPECT_CALL(*mMockVirtualCameraClientCallback,
+              onStreamClosed(kVgaInputStreamId))
+      .Times(1);
+  mVirtualCameraSession->onSessionError();
+
+  // Subsequent close should NOT trigger it again,
+  // and must complete successfully without crashing.
+  ASSERT_TRUE(mVirtualCameraSession->close().isOk());
+}
+
+TEST_F(VirtualCameraSessionTest, SessionErrorTriggersClientTerminateCallback) {
+  // First, configure a stream.
+  PixelFormat format = PixelFormat::YCBCR_420_888;
+  StreamConfiguration streamConfiguration;
+  streamConfiguration.streams = {
+      createStream(kOutputStreamId, kVgaWidth, kVgaHeight, format)};
+  std::vector<HalStream> halStreams;
+  ASSERT_TRUE(
+      mVirtualCameraSession->configureStreams(streamConfiguration, &halStreams)
+          .isOk());
+
+  EXPECT_CALL(*mMockVirtualCameraClientCallback,
+              onStreamClosed(kVgaInputStreamId));
+
+  mVirtualCameraSession->onSessionError();
+}
+
+TEST_F_WITH_FLAGS(VirtualCameraMultiStreamSessionTest,
+                  SessionErrorTriggersClientTerminateCallbackForMultiStream,
+                  REQUIRES_FLAGS_ENABLED(
+                      ACONFIG_FLAG(android::companion::virtualdevice::flags,
+                                   camera_multiple_input_streams))) {
+  // Configure multiple streams.
+  PixelFormat format = PixelFormat::YCBCR_420_888;
+  StreamConfiguration streamConfiguration;
+  streamConfiguration.streams = {
+      createStream(kOutputStreamId, kVgaWidth, kVgaHeight, format),
+      createStream(kSecondOutputStreamId, kSvgaWidth, kSvgaHeight, format)};
+  std::vector<HalStream> halStreams;
+  ASSERT_TRUE(
+      mVirtualCameraSession->configureStreams(streamConfiguration, &halStreams)
+          .isOk());
+
+  EXPECT_CALL(*mMockVirtualCameraClientCallback,
+              onStreamClosed(kVgaInputStreamId));
+  EXPECT_CALL(*mMockVirtualCameraClientCallback,
+              onStreamClosed(kSvgaInputStreamId));
+
+  mVirtualCameraSession->onSessionError();
+}
+
+TEST_F_WITH_FLAGS(
+    VirtualCameraMultiStreamSessionTest, DoubleCloseDoesNotCrashForMultiStream,
+    REQUIRES_FLAGS_ENABLED(ACONFIG_FLAG(android::companion::virtualdevice::flags,
+                                        camera_multiple_input_streams))) {
+  // Configure multiple streams.
+  PixelFormat format = PixelFormat::YCBCR_420_888;
+  StreamConfiguration streamConfiguration;
+  streamConfiguration.streams = {
+      createStream(kOutputStreamId, kVgaWidth, kVgaHeight, format),
+      createStream(kSecondOutputStreamId, kSvgaWidth, kSvgaHeight, format)};
+  std::vector<HalStream> halStreams;
+  ASSERT_TRUE(
+      mVirtualCameraSession->configureStreams(streamConfiguration, &halStreams)
+          .isOk());
+
+  // First close triggers onStreamClosed for all streams.
+  EXPECT_CALL(*mMockVirtualCameraClientCallback,
+              onStreamClosed(kVgaInputStreamId))
+      .Times(1);
+  EXPECT_CALL(*mMockVirtualCameraClientCallback,
+              onStreamClosed(kSvgaInputStreamId))
+      .Times(1);
+  ASSERT_TRUE(mVirtualCameraSession->close().isOk());
+
+  // Second close should NOT trigger them again,
+  // and must complete successfully without crashing.
+  ASSERT_TRUE(mVirtualCameraSession->close().isOk());
+}
+
+TEST_F_WITH_FLAGS(VirtualCameraMultiStreamSessionTest,
+                  CloseAfterSessionErrorDoesNotCrashForMultiStream,
+                  REQUIRES_FLAGS_ENABLED(
+                      ACONFIG_FLAG(android::companion::virtualdevice::flags,
+                                   camera_multiple_input_streams))) {
+  // Configure multiple streams.
+  PixelFormat format = PixelFormat::YCBCR_420_888;
+  StreamConfiguration streamConfiguration;
+  streamConfiguration.streams = {
+      createStream(kOutputStreamId, kVgaWidth, kVgaHeight, format),
+      createStream(kSecondOutputStreamId, kSvgaWidth, kSvgaHeight, format)};
+  std::vector<HalStream> halStreams;
+  ASSERT_TRUE(
+      mVirtualCameraSession->configureStreams(streamConfiguration, &halStreams)
+          .isOk());
+
+  // Session error triggers onStreamClosed for all streams.
+  EXPECT_CALL(*mMockVirtualCameraClientCallback,
+              onStreamClosed(kVgaInputStreamId))
+      .Times(1);
+  EXPECT_CALL(*mMockVirtualCameraClientCallback,
+              onStreamClosed(kSvgaInputStreamId))
+      .Times(1);
+  mVirtualCameraSession->onSessionError();
+
+  // Subsequent close should NOT trigger them again,
+  // and must complete successfully without crashing.
+  ASSERT_TRUE(mVirtualCameraSession->close().isOk());
+}
+
 TEST_F(VirtualCameraSessionTest, FlushBeforeConfigure) {
   // Flush request coming before the configure request finished
   // (so potentially the thread is not yet running) should be
@@ -600,6 +744,31 @@ TEST_F(VirtualCameraSessionInputChoiceTest,
   EXPECT_TRUE(
       virtualCameraSession->configureStreams(streamConfiguration, &halStreams)
           .isOk());
+}
+
+TEST_F(VirtualCameraSessionInputChoiceTest,
+       HeicSessionErrorTriggersClientTerminateCallback) {
+  auto virtualCameraSession =
+      createSession({SupportedStreamConfiguration{.width = kSvgaWidth,
+                                                  .height = kSvgaHeight,
+                                                  .imageFormat = Format::HEIC,
+                                                  .maxFps = kMaxFps,
+                                                  .index = kSvgaInputStreamId}});
+  std::vector<HalStream> halStreams;
+  StreamConfiguration streamConfiguration;
+  streamConfiguration.streams = {
+      createHeicStream(kOutputStreamId, kSvgaWidth, kSvgaHeight)};
+  EXPECT_CALL(*mMockVirtualCameraClientCallback,
+              onStreamConfigured(kSvgaInputStreamId, _, kSvgaWidth, kSvgaHeight,
+                                 Format::HEIC));
+  ASSERT_TRUE(
+      virtualCameraSession->configureStreams(streamConfiguration, &halStreams)
+          .isOk());
+
+  EXPECT_CALL(*mMockVirtualCameraClientCallback,
+              onStreamClosed(kSvgaInputStreamId));
+
+  virtualCameraSession->onSessionError();
 }
 
 TEST_F(VirtualCameraSessionInputChoiceTest, heicBasicSingleInputSelection) {
