@@ -237,7 +237,8 @@ status_t pushBlankBuffersToNativeWindow(ANativeWindow *nativeWindow /* nonnull *
     // no frames get dropped by SurfaceFlinger assuming that these are video
     // frames.
     err = nativeWindowDisconnect(nativeWindow, "pushBlankBuffersToNativeWindow");
-    if (err != NO_ERROR) {
+    // Allow NO_INIT for when the window was already disconnected
+    if (err != NO_ERROR && err != NO_INIT) {
         ALOGE("error pushing blank frames: api_disconnect failed: %s (%d)", strerror(-err), -err);
         return err;
     }
