@@ -1055,6 +1055,10 @@ status_t AudioTrack::flushFromFrame(
         FlushFromFrameAccuracy accuracy,
         int64_t requestedPosition,
         int64_t* actualFlushedPosition) {
+    if (requestedPosition < 0) {
+        ALOGE("%s, position(%lld) is invalid", __func__, (long long)requestedPosition);
+        return BAD_VALUE;
+    }
     std::unique_lock ul_entry(mTransferEntryMutex);
     std::unique_lock ul(mTransferMutex, std::defer_lock);
 
@@ -1086,9 +1090,9 @@ status_t AudioTrack::flushFromFrame(
     }
 
     const auto clampedRequestedPosition =
-            std::clamp(requestedPosition, (int64_t)0, mStreamingFramesWritten);
+            std::min(requestedPosition, mStreamingFramesWritten);
     if (requestedPosition != clampedRequestedPosition
-            && accuracy == FlushFromFrameAccuracy::EXACT) return BAD_VALUE;
+            && accuracy == FlushFromFrameAccuracy::EXACT) return NOT_ENOUGH_DATA;
 
     /* STATE_ACTIVE, STATE_STOPPED, STATE_PAUSED, STATE_PAUSED_STOPPING,
        STATE_FLUSHED, STATE_STOPPING, all permitted at this time. */
@@ -1123,6 +1127,11 @@ status_t AudioTrack::flushFromFrame(
             *actualFlushedPosition = mStreamingFramesWritten;
         }
         return OK;
+    }
+    if (aidlReturn == BAD_VALUE && accuracy == FlushFromFrameAccuracy::EXACT) {
+        // If the server returns BAD_VALUE, it indicates the requested position is not flushable.
+        // In that case, returns NOT_ENOUGH_DATA for throwing IllegalStateException from JNI.
+        aidlReturn = NOT_ENOUGH_DATA;
     }
     return status != OK ? status : (status_t)aidlReturn;
 }
