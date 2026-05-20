@@ -67,7 +67,8 @@ EglFrameBuffer::EglFrameBuffer(EGLDisplay display,
   EGLClientBuffer clientBuffer = eglGetNativeClientBufferANDROID(hwBuffer.get());
   mEglImageKhr = eglCreateImageKHR(display, EGL_NO_CONTEXT,
                                    EGL_NATIVE_BUFFER_ANDROID, clientBuffer, 0);
-  if (checkEglError("eglCreateImageKHR")) {
+  if (mEglImageKhr == EGL_NO_IMAGE_KHR) {
+    ALOGE("failed to create EGLImage: 0x%x", eglGetError());
     return;
   }
 
