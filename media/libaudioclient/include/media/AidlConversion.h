@@ -171,6 +171,7 @@ ConversionResult<media::TrackSecondaryOutputInfo>
 legacy2aidl_TrackSecondaryOutputInfoPair_TrackSecondaryOutputInfo(
         const TrackSecondaryOutputInfoPair& legacy);
 
+#ifndef AUDIO_NO_SYSTEM_DECLARATIONS
 ConversionResult<audio_direct_mode_t>
 aidl2legacy_AudioDirectMode_audio_direct_mode_t(media::AudioDirectMode aidl);
 ConversionResult<media::AudioDirectMode>
@@ -178,6 +179,7 @@ legacy2aidl_audio_direct_mode_t_AudioDirectMode(audio_direct_mode_t legacy);
 
 ConversionResult<audio_direct_mode_t> aidl2legacy_int32_t_audio_direct_mode_t_mask(int32_t aidl);
 ConversionResult<int32_t> legacy2aidl_audio_direct_mode_t_int32_t_mask(audio_direct_mode_t legacy);
+#endif  // AUDIO_NO_SYSTEM_DECLARATIONS
 
 ConversionResult<audio_microphone_characteristic_t>
 aidl2legacy_MicrophoneInfoFw_audio_microphone_characteristic_t(

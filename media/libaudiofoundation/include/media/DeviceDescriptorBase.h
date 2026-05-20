@@ -95,8 +95,10 @@ private:
         toAudioPortConfig(&port->active_config);
         port->id = mId;
         port->ext.device.type = mDeviceTypeAddr.mType;
+#ifndef AUDIO_NO_SYSTEM_DECLARATIONS
         port->ext.device.encapsulation_modes = mEncapsulationModes;
         port->ext.device.encapsulation_metadata_types = mEncapsulationMetadataTypes;
+#endif  // AUDIO_NO_SYSTEM_DECLARATIONS
         (void)audio_utils_strlcpy_zerofill(port->ext.device.address, mDeviceTypeAddr.getAddress());
     }
 };
