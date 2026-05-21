@@ -16,6 +16,9 @@
           "include-filter": "android.hardware.camera2.cts.StaticMetadataTest"
         }
       ]
+    },
+    {
+      "name": "ACameraNdkVendorTest"
     }
   ],
   "postsubmit": [
