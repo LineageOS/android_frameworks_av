@@ -1906,6 +1906,7 @@ aidl2legacy_AudioUsage_audio_usage_t(AudioUsage aidl) {
             return AUDIO_USAGE_ANNOUNCEMENT;
         case AudioUsage::SPEAKER_CLEANUP:
             return AUDIO_USAGE_SPEAKER_CLEANUP;
+        // TODO(b/514410586): Cleanup vibration usage types
         case AudioUsage::NOTIFICATION_VIBRATION:
             return AUDIO_USAGE_NOTIFICATION_VIBRATION;
         case AudioUsage::RINGTONE_VIBRATION:
@@ -1963,6 +1964,7 @@ legacy2aidl_audio_usage_t_AudioUsage(audio_usage_t legacy) {
             return AudioUsage::ANNOUNCEMENT;
         case AUDIO_USAGE_SPEAKER_CLEANUP:
             return AudioUsage::SPEAKER_CLEANUP;
+        // TODO(b/514410586): Cleanup vibration usage types
         case AUDIO_USAGE_NOTIFICATION_VIBRATION:
             return AudioUsage::NOTIFICATION_VIBRATION;
         case AUDIO_USAGE_RINGTONE_VIBRATION:
