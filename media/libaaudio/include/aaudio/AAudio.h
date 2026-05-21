@@ -2820,10 +2820,10 @@ typedef enum AAudio_FlushFromAccuracy : int32_t {
  * @return AAUDIO_OK if the stream is successfully flushed.
  *         AAUDIO_ERROR_UNIMPLEMENTED if it is not supported by the device.
  *         AAUDIO_ERROR_ILLEGAL_ARGUMENT if the stream is not an output offload stream or the
- *         accuracy is not one of valid AAudio_FlushFromAccuracy values.
- *         AAUDIO_ERROR_OUT_OF_RANGE if the provided position is negative or is greater than the
- *         frames written or the stream cannot flush from the requested position and
- *         AAUDIO_FLUSH_FROM_FRAME_ACCURATE is requested.
+ *         accuracy is not one of valid AAudio_FlushFromAccuracy values or the requested position
+ *         is negative.
+ *         AAUDIO_ERROR_OUT_OF_RANGE if AAUDIO_FLUSH_FROM_FRAME_ACCURATE is requested and it is
+ *         not able to flush from the requested position exactly.
  *         AAUDIO_ERROR_DISCONNECTED if aaudio service is dead or the stream is disconnected.
  */
 AAUDIO_API aaudio_result_t AAudioStream_flushFromFrame(
