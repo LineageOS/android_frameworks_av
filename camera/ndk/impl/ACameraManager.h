@@ -147,6 +147,9 @@ class CameraManagerGlobal final : public RefBase {
         virtual binder::Status onCameraClosed(const std::string&, int32_t) {
             return binder::Status::ok();
         }
+        virtual binder::Status onStatusChangedBatched(
+            [[maybe_unused]] const std::vector<hardware::CameraStatus>& cameraStatuses,
+            [[maybe_unused]] const std::vector<hardware::TorchStatus>& torchStatuses);
 
       private:
         const wp<CameraManagerGlobal> mCameraManager;
@@ -259,7 +262,13 @@ class CameraManagerGlobal final : public RefBase {
                          const std::string& physicalCameraId);
     void onStatusChangedLocked(int32_t status, int deviceId, const std::string& cameraId,
                                const std::string& physicalCameraId);
-    // Utils for status
+    void onStatusChangedBatched(
+            [[maybe_unused]] const std::vector<hardware::CameraStatus>& cameraStatuses,
+            [[maybe_unused]] const std::vector<hardware::TorchStatus>& torchStatuses);
+    void onStatusChangedBatchedLocked(
+            [[maybe_unused]] const std::vector<hardware::CameraStatus>& cameraStatuses,
+            [[maybe_unused]] const std::vector<hardware::TorchStatus>& torchStatuses);
+// Utils for status
     static bool validStatus(int32_t status);
     static bool isStatusAvailable(int32_t status);
 
