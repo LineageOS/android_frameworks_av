@@ -731,11 +731,9 @@ aaudio_result_t AudioStream::flushFromFrame(AAudio_FlushFromAccuracy accuracy, i
     if (getDirection() != AAUDIO_DIRECTION_OUTPUT ||
         getPerformanceMode() != AAUDIO_PERFORMANCE_MODE_POWER_SAVING_OFFLOADED ||
         (accuracy != AAUDIO_FLUSH_FROM_ACCURACY_UNDEFINED &&
-                accuracy != AAUDIO_FLUSH_FROM_FRAME_ACCURATE)) {
+                accuracy != AAUDIO_FLUSH_FROM_FRAME_ACCURATE) ||
+        *position < 0) {
         return AAUDIO_ERROR_ILLEGAL_ARGUMENT;
-    }
-    if (*position < 0) {
-        return AAUDIO_ERROR_OUT_OF_RANGE;
     }
     const int64_t requestedPosition = *position;
     std::lock_guard lock(mStreamMutex);

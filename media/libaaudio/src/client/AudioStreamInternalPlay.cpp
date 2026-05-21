@@ -713,7 +713,8 @@ aaudio_result_t AudioStreamInternalPlay::flushFromFrame_l(
     {
         std::lock_guard _endpointLock(mEndpointMutex);
         int64_t framesWritten = getFramesWritten();
-        if (framesWritten < *position) {
+        const auto clampedRequestedPosition = std::min(*position, framesWritten);
+        if (accuracy == AAUDIO_FLUSH_FROM_FRAME_ACCURATE && *position != clampedRequestedPosition) {
             ALOGE("%s(), the requested position is not yet written", __func__);
             result = AAUDIO_ERROR_OUT_OF_RANGE;
         }
@@ -727,15 +728,13 @@ aaudio_result_t AudioStreamInternalPlay::flushFromFrame_l(
             return res;
         }
         processCommands();
-        const int64_t safePosition = getFramesRead() +
-                (isActive() ? mOffloadFlushFromSafeMarginInFrames : 0);
-        if (safePosition > framesWritten) {
-            ALOGE("%s() do not have enough data, safePosition=%jd, frameWritten=%jd",
-                  __func__, safePosition, framesWritten);
-            return AAUDIO_ERROR_OUT_OF_RANGE;
-        }
-        int64_t actualPosition = std::max(safePosition, *position);
-        if (accuracy == AAUDIO_FLUSH_FROM_FRAME_ACCURATE && actualPosition != *position) {
+        const int64_t safePosition = std::min(getFramesRead() +
+                (isActive() ? mOffloadFlushFromSafeMarginInFrames : 0), framesWritten);
+        int64_t actualPosition = std::max(safePosition, clampedRequestedPosition);
+        if (accuracy == AAUDIO_FLUSH_FROM_FRAME_ACCURATE &&
+            actualPosition != clampedRequestedPosition) {
+            ALOGW("%s() do not have enough to data, safePosition=%jd, requested position=%jd",
+                  __func__, safePosition, clampedRequestedPosition);
             result = AAUDIO_ERROR_OUT_OF_RANGE;
         }
         *position = actualPosition;
