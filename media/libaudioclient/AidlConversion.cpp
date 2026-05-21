@@ -814,6 +814,7 @@ legacy2aidl_TrackSecondaryOutputInfoPair_TrackSecondaryOutputInfo(
     return trackSecondaryOutputInfo;
 }
 
+#ifndef AUDIO_NO_SYSTEM_DECLARATIONS
 ConversionResult<audio_direct_mode_t>
 aidl2legacy_AudioDirectMode_audio_direct_mode_t(media::AudioDirectMode aidl) {
     switch (aidl) {
@@ -862,6 +863,7 @@ ConversionResult<int32_t> legacy2aidl_audio_direct_mode_t_int32_t_mask(audio_dir
             indexToEnum_bitmask<audio_direct_mode_t>,
             enumToMask_index<int32_t, media::AudioDirectMode>);
 }
+#endif  // AUDIO_NO_SYSTEM_DECLARATIONS
 
 ConversionResult<audio_microphone_characteristic_t>
 aidl2legacy_MicrophoneInfoFw_audio_microphone_characteristic_t(

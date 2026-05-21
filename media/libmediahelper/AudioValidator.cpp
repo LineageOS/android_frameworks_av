@@ -146,15 +146,18 @@ status_t AudioValidator::validatePlaybackRateFallbackMode(
         audio_timestretch_fallback_mode_t fallbackMode)
 {
     switch (fallbackMode) {
+#ifndef AUDIO_NO_SYSTEM_DECLARATIONS
         case AUDIO_TIMESTRETCH_FALLBACK_CUT_REPEAT:
             // This is coarse sounding timestretching used for internal debugging,
             // not intended for general use.
             break; // warning if not listed.
         case AUDIO_TIMESTRETCH_FALLBACK_DEFAULT:
+#endif  // AUDIO_NO_SYSTEM_DECLARATIONS
         case AUDIO_TIMESTRETCH_FALLBACK_MUTE:
         case AUDIO_TIMESTRETCH_FALLBACK_FAIL:
             return OK;
     }
+    ALOGW("%s: unknown fallback mode: %d", __func__, fallbackMode);
     return BAD_VALUE;
 }
 
