@@ -65,8 +65,13 @@ using ::aidl::android::hardware::drm::Status;
     }
 
     size_t totalSize = 0;
-    if (__builtin_add_overflow(in_args.source.offset, in_args.offset, &totalSize) ||
-        __builtin_add_overflow(totalSize, in_args.source.size, &totalSize) ||
+    if (in_args.source.offset < 0 || in_args.source.size < 0 || in_args.offset < 0) {
+        detailedError = "negative buffer geometry";
+        return toNdkScopedAStatus(Status::ERROR_DRM_CANNOT_HANDLE, detailedError);
+    }
+    if (__builtin_add_overflow(static_cast<uint64_t>(in_args.source.offset),
+                               static_cast<uint64_t>(in_args.offset), &totalSize) ||
+        __builtin_add_overflow(totalSize, static_cast<uint64_t>(in_args.source.size), &totalSize) ||
         totalSize > src->mSize) {
         android_errorWriteLog(0x534e4554, "176496160");
         detailedError = "invalid buffer size";
@@ -81,7 +86,12 @@ using ::aidl::android::hardware::drm::Status;
     }
 
     totalSize = 0;
-    if (__builtin_add_overflow(destBuffer.offset, destBuffer.size, &totalSize) ||
+    if (destBuffer.offset < 0 || destBuffer.size < 0) {
+        detailedError = "negative buffer geometry";
+        return toNdkScopedAStatus(Status::ERROR_DRM_FRAME_TOO_LARGE, detailedError);
+    }
+    if (__builtin_add_overflow(static_cast<uint64_t>(destBuffer.offset),
+                               static_cast<uint64_t>(destBuffer.size), &totalSize) ||
         totalSize > dest->mSize) {
         android_errorWriteLog(0x534e4554, "176444622");
         detailedError = "invalid buffer size";
@@ -97,13 +107,21 @@ using ::aidl::android::hardware::drm::Status;
     bool haveEncryptedSubsamples = false;
     for (size_t i = 0; i < in_args.subSamples.size(); i++) {
         const SubSample& subSample = in_args.subSamples[i];
-        if (__builtin_add_overflow(destSize, subSample.numBytesOfClearData, &destSize) ||
-            __builtin_add_overflow(srcSize, subSample.numBytesOfClearData, &srcSize)) {
+        if (subSample.numBytesOfClearData < 0 || subSample.numBytesOfEncryptedData < 0) {
+            detailedError = "negative subsample size";
+            return toNdkScopedAStatus(Status::ERROR_DRM_FRAME_TOO_LARGE, detailedError);
+        }
+        if (__builtin_add_overflow(destSize,
+                static_cast<uint32_t>(subSample.numBytesOfClearData), &destSize) ||
+            __builtin_add_overflow(srcSize,
+                static_cast<uint32_t>(subSample.numBytesOfClearData), &srcSize)) {
             detailedError = "subsample clear size overflow";
             return toNdkScopedAStatus(Status::ERROR_DRM_FRAME_TOO_LARGE, detailedError);
         }
-        if (__builtin_add_overflow(destSize, subSample.numBytesOfEncryptedData, &destSize) ||
-            __builtin_add_overflow(srcSize, subSample.numBytesOfEncryptedData, &srcSize)) {
+        if (__builtin_add_overflow(destSize,
+                static_cast<uint32_t>(subSample.numBytesOfEncryptedData), &destSize) ||
+            __builtin_add_overflow(srcSize,
+                static_cast<uint32_t>(subSample.numBytesOfEncryptedData), &srcSize)) {
             detailedError = "subsample encrypted size overflow";
             return toNdkScopedAStatus(Status::ERROR_DRM_FRAME_TOO_LARGE, detailedError);
         }
