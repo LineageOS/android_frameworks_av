@@ -49,12 +49,18 @@ CdmResponseType AesCtrDecryptor::decrypt(const std::vector<uint8_t>& key, const 
 
     for (size_t i = 0; i < clearDataLengths.size(); ++i) {
         int32_t numBytesOfClearData = clearDataLengths[i];
+        if (numBytesOfClearData < 0) {
+            return clearkeydrm::ERROR_DECRYPT;
+        }
         if (numBytesOfClearData > 0) {
             memcpy(destination + offset, source + offset, numBytesOfClearData);
             offset += numBytesOfClearData;
         }
 
         int32_t numBytesOfEncryptedData = encryptedDataLengths[i];
+        if (numBytesOfEncryptedData < 0) {
+            return clearkeydrm::ERROR_DECRYPT;
+        }
         if (numBytesOfEncryptedData > 0) {
             AES_ctr128_encrypt(source + offset, destination + offset,
                                numBytesOfEncryptedData, &opensslKey, opensslIv,
