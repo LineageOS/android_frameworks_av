@@ -48,7 +48,6 @@ cc_defaults {
         "libutils",
         "libbinder",
         "libbinder_ndk",
-        "libactivitymanager_aidl",
         "libpermission",
         "libcutils",
         "libexif",

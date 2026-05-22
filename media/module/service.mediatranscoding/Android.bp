@@ -67,7 +67,6 @@ cc_binary {
         "libbinder_ndk",
         "libutils",
         "liblog",
-        "libbase",
         "libmediatranscoding",
         "libmediatranscodingservice",
     ],
