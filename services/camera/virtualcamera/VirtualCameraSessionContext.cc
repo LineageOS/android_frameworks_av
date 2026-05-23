@@ -58,6 +58,8 @@ void VirtualCameraSessionContext::clearStreams() {
   mStreams.clear();
   mCachedYuvHardwareBuffers.clear();
   mCachedYuvFramebuffers.clear();
+  mOutputToInputStreamMap.clear();
+  mFrameQueue.clear();
 }
 
 bool VirtualCameraSessionContext::importBuffersFromCaptureRequest(

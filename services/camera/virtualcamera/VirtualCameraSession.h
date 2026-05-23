@@ -187,6 +187,8 @@ class VirtualCameraSession
           inputConfig) REQUIRES(mLock);
 
   void closeUnusedRenderThreads() EXCLUDES(mLock);
+
+  void notifyInputStreamClosed(int streamId) EXCLUDES(mLock);
 };
 
 }  // namespace virtualcamera
