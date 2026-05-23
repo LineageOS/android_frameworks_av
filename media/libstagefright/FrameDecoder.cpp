@@ -1418,15 +1418,34 @@ status_t MediaImageDecoder::onOutputReceived(
         return ERROR_MALFORMED;
     }
 
-    int32_t crop_width, crop_height;
-    crop_width = crop_right - crop_left + 1;
-    crop_height = crop_bottom - crop_top + 1;
+    int32_t crop_width = crop_right - crop_left + 1;
+    int32_t crop_height = crop_bottom - crop_top + 1;
 
-    int32_t dstLeft, dstTop, dstRight, dstBottom;
-    dstLeft = mTilesDecoded % mGridCols * crop_width;
-    dstTop = mTilesDecoded / mGridCols * crop_height;
-    dstRight = dstLeft + crop_width - 1;
-    dstBottom = dstTop + crop_height - 1;
+    // Ensure codec crop dimensions are sane.
+    if (crop_width <= 0 || crop_height <= 0) {
+        ALOGE("Invalid codec crop size: %dx%d", crop_width, crop_height);
+        return ERROR_MALFORMED;
+    }
+
+    int32_t dstLeft, dstTop;
+    // Use overflow-safe multiplication for tile placement.
+    if (__builtin_mul_overflow((int32_t)(mTilesDecoded % mGridCols), crop_width, &dstLeft) ||
+        __builtin_mul_overflow((int32_t)(mTilesDecoded / mGridCols), crop_height, &dstTop)) {
+        ALOGE("Tile destination coordinates overflowed");
+        return ERROR_MALFORMED;
+    }
+
+    if (dstLeft >= mWidth || dstTop >= mHeight) {
+        // Tile lies entirely outside the output image — codec crop disagrees
+        // with grid metadata. Skip it.
+        ALOGW("HEIF grid tile %d (left=%d, top=%d) outside image (w=%d, h=%d)",
+              mTilesDecoded, dstLeft, dstTop, mWidth, mHeight);
+        *done = (++mTilesDecoded >= mTargetTiles);
+        return OK;
+    }
+
+    int32_t dstRight = dstLeft + crop_width - 1;
+    int32_t dstBottom = dstTop + crop_height - 1;
 
     // apply crop on bottom-right
     // TODO: need to move this into the color converter itself.

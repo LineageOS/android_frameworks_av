@@ -631,7 +631,10 @@ size_t ColorConverter::BitmapParams::cropHeight() const {
 
 bool ColorConverter::BitmapParams::isValid() const {
     if (!((mStride & 1) == 0  // stride must be even
-        && mStride >= mBpp * cropWidth())) {
+        && mStride >= mBpp * cropWidth()
+        && mCropLeft >= 0 && mCropTop >= 0
+        && mCropBottom >= mCropTop && mCropRight >= mCropLeft
+        && mCropBottom < mHeight   && mCropRight < mWidth)) {
             return false;
     }
     return true;
