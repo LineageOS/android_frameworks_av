@@ -204,6 +204,13 @@ flag {
 }
 
 flag {
+  name: "offload_frame_capture_to_sf"
+  namespace: "codec_fwk"
+  description: "Feature flag for offloading frame capture rendering to SurfaceFlinger"
+  bug: "494820821"
+}
+
+flag {
   name: "p210_format_support"
   is_exported: true
   namespace: "codec_fwk"
