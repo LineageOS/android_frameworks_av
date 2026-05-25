@@ -3765,8 +3765,6 @@ void PassthruPatchRecord::releaseBuffer(
 // ----------------------------------------------------------------------------
 // AfPlaybackCommon
 
-using ::com::android::media::audio::hardening_usage;
-
 static std::pair<AfPlaybackCommon::EnforcementLevel,
                  media::IAudioManagerNative::HardeningExemptionReason>
 getHardeningDecision(audio_usage_t usage, IAfThreadCallback& cb, uid_t uid) {
@@ -3796,19 +3794,10 @@ getHardeningDecision(audio_usage_t usage, IAfThreadCallback& cb, uid_t uid) {
         if (pp.getHighestTargetSdkForUid(uid).value_or(1000) < 37) {
             return {EnforcementLevel::NONE, TARGET_SDK};
         }
-        if (hardening_usage()) {
-            if (usage == AUDIO_USAGE_ALARM) {
-                if (pp.checkPermission(PermissionEnum::SCHEDULE_EXACT_ALARM, uid).value_or(false) ||
-                    pp.checkPermission(PermissionEnum::USE_EXACT_ALARM, uid).value_or(false)) {
-                    return {EnforcementLevel::PARTIAL, ALARM};
-                }
-            }
-        } else {
-            if (usage == AUDIO_USAGE_ALARM) {
+        if (usage == AUDIO_USAGE_ALARM) {
+            if (pp.checkPermission(PermissionEnum::SCHEDULE_EXACT_ALARM, uid).value_or(false) ||
+                pp.checkPermission(PermissionEnum::USE_EXACT_ALARM, uid).value_or(false)) {
                 return {EnforcementLevel::PARTIAL, ALARM};
-            }
-            if (usage == AUDIO_USAGE_ASSISTANCE_ACCESSIBILITY) {
-                return {EnforcementLevel::PARTIAL, SYSTEM_USAGE};
             }
         }
         if (pp.checkPermission(PermissionEnum::BLUETOOTH_CONNECT, uid).value_or(false)) {
