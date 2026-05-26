@@ -454,8 +454,7 @@ sp<AAudioServiceStreamBase> AAudioService::convertHandleToServiceStream(
             aidl2legacy_int32_t_uid_t(mAudioClient.attributionSource.uid));
         const bool callerOwnsIt = callingUserId == ownerUserId;
         const bool serverCalling = callingUserId == clientUid;
-        const bool serverOwnsIt = ownerUserId == clientUid;
-        const bool allowed = callerOwnsIt || serverCalling || serverOwnsIt;
+        const bool allowed = callerOwnsIt || serverCalling;
         if (!allowed) {
             ALOGE("AAudioService: calling uid %d cannot access stream 0x%08X owned by %d",
                   callingUserId, streamHandle, ownerUserId);
