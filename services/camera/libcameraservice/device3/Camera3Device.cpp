@@ -1606,7 +1606,7 @@ status_t Camera3Device::waitUntilDrainedLocked(nsecs_t maxExpectedDuration) {
     status_t res = waitUntilStateThenRelock(/*active*/ false, maxExpectedDuration,
                            /*requestThreadInvocation*/ false);
     if (res != OK) {
-        mStatusTracker->dumpActiveComponents();
+        logInfoForDrainErrorLocked();
         SET_ERR_L(CAMERA_HAL_DEVICE_ERROR,
         "Error waiting for HAL to drain: %s (%d)", strerror(-res),
                 res);
@@ -1635,7 +1635,7 @@ status_t Camera3Device::internalPauseAndWaitLocked(nsecs_t maxExpectedDuration,
     status_t res = waitUntilStateThenRelock(/*active*/ false, maxExpectedDuration,
                            requestThreadInvocation);
     if (res != OK) {
-        mStatusTracker->dumpActiveComponents();
+        logInfoForDrainErrorLocked();
         SET_ERR_L(CAMERA_HAL_DEVICE_ERROR,
         "Can't idle device in %f seconds!",
                 maxExpectedDuration/1e9);
@@ -2507,7 +2507,7 @@ bool Camera3Device::reconfigureCamera(const CameraMetadata& sessionParams, int c
         rc = waitUntilStateThenRelock(/*active*/ false, maxExpectedDuration,
                 /*requestThreadInvocation*/ true);
         if (rc != OK) {
-            mStatusTracker->dumpActiveComponents();
+            logInfoForDrainErrorLocked();
             SET_ERR_L(CAMERA_SERVICE_INTERNAL_ERROR,
             "Can't idle device in %f seconds!",
                 maxExpectedDuration/1e9);
@@ -6187,6 +6187,16 @@ status_t Camera3Device::deriveAndSetTransformLocked(
     }
     stream.setTransform(transform, surfaceId);
     return OK;
+}
+
+void Camera3Device::logInfoForDrainErrorLocked() {
+    mStatusTracker->dumpActiveComponents();
+    for (size_t i = 0; i < mOutputStreams.size(); i++) {
+        mOutputStreams[i]->logActiveIdleState();
+    }
+    if (mInputStream != nullptr) {
+        mInputStream->logActiveIdleState();
+    }
 }
 
 } // namespace android

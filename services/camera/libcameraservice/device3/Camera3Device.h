@@ -1794,6 +1794,7 @@ class Camera3Device :
     status_t deriveAndSetTransformLocked(camera3::Camera3OutputStreamInterface& stream,
                                    int mirrorMode, int surfaceId);
 
+    void logInfoForDrainErrorLocked();
 
 }; // class Camera3Device
 
