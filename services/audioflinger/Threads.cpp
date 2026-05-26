@@ -8582,9 +8582,12 @@ void RecordThread::onClientFrozen(pid_t pid)
 bool RecordThread::threadLoop()
 {
     nsecs_t lastWarning = 0;
+    static const bool kDesktopRecordRealtimePriority =
+            property_get_bool("ro.audio.dras.audioflinger_input_realtime_priority", false);
 
-    if (mType == RECORD && mSampleRate > 0 &&
-            mFrameCount * MILLIS_PER_SECOND / mSampleRate < kNormalPriorityCapturePeriodMs) {
+    if (mType == RECORD && (kDesktopRecordRealtimePriority ||
+            (mSampleRate > 0 && mFrameCount * MILLIS_PER_SECOND / mSampleRate <
+             kNormalPriorityCapturePeriodMs))) {
         boostThreadPriority(kPriorityMinRT);
     }
 
