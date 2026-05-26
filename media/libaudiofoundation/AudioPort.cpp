@@ -20,6 +20,7 @@
 
 #include <android-base/stringprintf.h>
 #include <cutils/memory.h>  // for 'strlcpy' on host
+#include <media/AidlConversionCppNdk.h>
 #include <media/AudioPort.h>
 #include <utils/Log.h>
 
@@ -232,6 +233,7 @@ bool AudioPort::equals(const sp<AudioPort> &other) const
            mExtraAudioDescriptors == other->getExtraAudioDescriptors();
 }
 
+#ifndef AUDIO_NO_SYSTEM_DECLARATIONS
 status_t AudioPort::writeToParcelable(media::AudioPortFw* parcelable) const {
     parcelable->hal.id = mHalId;
     parcelable->hal.name = mName;
@@ -285,6 +287,7 @@ status_t AudioPort::readFromParcelable(const media::AudioPortFw& parcelable) {
     mHalId = parcelable.hal.id;
     return OK;
 }
+#endif  // AUDIO_NO_SYSTEM_DECLARATIONS
 
 // --- AudioPortConfig class implementation
 

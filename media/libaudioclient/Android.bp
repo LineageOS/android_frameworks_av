@@ -45,6 +45,15 @@ cc_library_headers {
         darwin: {
             enabled: false,
         },
+        vendor: {
+            exclude_static_libs: [
+                "audioflinger-aidl-cpp",
+                "audiopolicy-aidl-cpp",
+                "av-types-aidl-cpp",
+                "spatializer-aidl-cpp",
+                "volumegroupcallback-aidl-cpp",
+            ],
+        },
     },
 }
 
@@ -246,6 +255,8 @@ cc_defaults {
 cc_library {
     name: "libaudioclient_aidl_conversion",
     host_supported: true,
+    // Override `vendor_available` inherited via defaults.
+    vendor_available: false,
     srcs: ["AidlConversion.cpp"],
     shared_libs: [
         "audioclient-types-aidl-cpp",
@@ -294,7 +305,6 @@ aidl_interface {
     local_include_dir: "aidl",
     host_supported: true,
     double_loadable: true,
-    vendor_available: true,
     srcs: [
         "aidl/android/media/ICaptureStateListener.aidl",
     ],
@@ -306,7 +316,6 @@ aidl_interface {
     local_include_dir: "aidl",
     host_supported: true,
     double_loadable: true,
-    vendor_available: true,
     srcs: [
         "aidl/android/media/EffectConfig.aidl",
         "aidl/android/media/IEffect.aidl",
@@ -336,7 +345,6 @@ aidl_interface {
     name: "audioclient-types-aidl",
     unstable: true,
     host_supported: true,
-    vendor_available: true,
     double_loadable: true,
     local_include_dir: "aidl",
     srcs: [
@@ -401,7 +409,6 @@ aidl_interface {
     name: "audiopolicy-types-aidl",
     unstable: true,
     host_supported: true,
-    vendor_available: true,
     double_loadable: true,
     local_include_dir: "aidl",
     srcs: [
@@ -450,7 +457,6 @@ aidl_interface {
     unstable: true,
     local_include_dir: "aidl",
     host_supported: true,
-    vendor_available: true,
     srcs: [
         // go/keep-sorted start
         "aidl/android/media/CreateEffectRequest.aidl",
@@ -513,7 +519,6 @@ aidl_interface {
     unstable: true,
     local_include_dir: "aidl",
     host_supported: true,
-    vendor_available: true,
     srcs: [
         "aidl/android/media/GetInputForAttrResponse.aidl",
         "aidl/android/media/GetOutputForAttrResponse.aidl",
@@ -556,7 +561,6 @@ aidl_interface {
     unstable: true,
     local_include_dir: "aidl",
     host_supported: true,
-    vendor_available: true,
     srcs: [
         "aidl/android/media/INativeSpatializerCallback.aidl",
         "aidl/android/media/ISpatializer.aidl",
@@ -606,7 +610,6 @@ aidl_interface {
     name: "volumegroupcallback-aidl",
     unstable: true,
     host_supported: true,
-    vendor_available: true,
     local_include_dir: "aidl",
     srcs: [
         "aidl/android/media/INativeAudioVolumeGroupCallback.aidl",

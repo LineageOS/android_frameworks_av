@@ -17,14 +17,18 @@
 #pragma once
 
 #include <string>
-#include <utility>
 #include <vector>
 
-#include <android/media/AudioGainSys.h>
-#include <media/AidlConversion.h>
+#include <system/audio.h>
 #include <utils/Errors.h>
 #include <utils/RefBase.h>
-#include <system/audio.h>
+
+#ifndef AUDIO_NO_SYSTEM_DECLARATIONS
+#include <android/media/AudioGainSys.h>
+#include <media/AidlConversion.h>
+#else
+#include <media/AidlConversionUtil.h>
+#endif  // AUDIO_NO_SYSTEM_DECLARATIONS
 
 namespace android {
 
@@ -71,9 +75,11 @@ public:
 
     bool equals(const sp<AudioGain>& other) const;
 
+#ifndef AUDIO_NO_SYSTEM_DECLARATIONS
     using Aidl = std::pair<media::audio::common::AudioGain, media::AudioGainSys>;
     ConversionResult<Aidl> toParcelable() const;
     static ConversionResult<sp<AudioGain>> fromParcelable(const Aidl& aidl);
+#endif  // AUDIO_NO_SYSTEM_DECLARATIONS
 
 private:
     int               mIndex;
@@ -82,11 +88,6 @@ private:
     bool              mUseForVolume = false;
 };
 
-// Conversion routines, according to AidlConversion.h conventions.
-ConversionResult<sp<AudioGain>>
-aidl2legacy_AudioGain(const AudioGain::Aidl& aidl);
-ConversionResult<AudioGain::Aidl>
-legacy2aidl_AudioGain(const sp<AudioGain>& legacy);
 
 class AudioGains : public std::vector<sp<AudioGain>>
 {
@@ -112,15 +113,24 @@ public:
 
     bool equals(const AudioGains& other) const;
 
+#ifndef AUDIO_NO_SYSTEM_DECLARATIONS
     using Aidl = std::pair<
             std::vector<media::audio::common::AudioGain>,
             std::vector<media::AudioGainSys>>;
+#endif  // AUDIO_NO_SYSTEM_DECLARATIONS
 };
 
+#ifndef AUDIO_NO_SYSTEM_DECLARATIONS
 // Conversion routines, according to AidlConversion.h conventions.
+ConversionResult<sp<AudioGain>>
+aidl2legacy_AudioGain(const AudioGain::Aidl& aidl);
+ConversionResult<AudioGain::Aidl>
+legacy2aidl_AudioGain(const sp<AudioGain>& legacy);
+
 ConversionResult<AudioGains>
 aidl2legacy_AudioGains(const AudioGains::Aidl& aidl);
 ConversionResult<AudioGains::Aidl>
 legacy2aidl_AudioGains(const AudioGains& legacy);
+#endif  // AUDIO_NO_SYSTEM_DECLARATIONS
 
 } // namespace android
