@@ -189,13 +189,6 @@ flag {
 }
 
 flag {
-  name: "null_output_surface_support"
-  namespace: "codec_fwk"
-  description: "Feature flag for null output Surface support"
-  bug: "325550522"
-}
-
-flag {
   name: "num_input_slots"
   namespace: "codec_fwk"
   description: "Feature flag for exposing number of input slots"

@@ -9343,8 +9343,7 @@ status_t ACodec::queryCapabilities(
             }
 
             // all non-tunneled video decoders support detached surface mode
-            if (android::media::codec::provider_->null_output_surface_support() &&
-                    android::media::codec::provider_->null_output_surface()) {
+            if (android::media::codec::provider_->null_output_surface()) {
                 caps->addDetail(MediaCodecInfo::Capabilities::FEATURE_DETACHED_SURFACE, 0);
             }
         }

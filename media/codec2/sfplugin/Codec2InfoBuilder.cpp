@@ -799,8 +799,7 @@ status_t Codec2InfoBuilder::buildMediaCodecList(MediaCodecListWriter* writer) {
                     }
                 }
 
-                if (android::media::codec::provider_->null_output_surface_support() &&
-                        android::media::codec::provider_->null_output_surface()) {
+                if (android::media::codec::provider_->null_output_surface()) {
                     // all non-tunneled video decoders support detached surface mode
                     if (trait.kind == C2Component::KIND_DECODER &&
                             trait.domain == C2Component::DOMAIN_VIDEO &&
