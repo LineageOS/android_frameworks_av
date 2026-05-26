@@ -73,6 +73,7 @@
 #include <codec2/hidl/1.0/types.h>
 #include <codec2/hidl/1.1/types.h>
 #include <codec2/hidl/1.2/types.h>
+#include <C2LinearBufferMapperRegistry.h>
 #include <codec2/hidl/output.h>
 #include <cutils/native_handle.h>
 #include <gui/bufferqueue/2.0/B2HGraphicBufferProducer.h>
@@ -1565,6 +1566,18 @@ private:
     void run() {
         androidSetThreadPriority(gettid(), ANDROID_PRIORITY_AUDIO);
         if (__builtin_available(android 36, *)) {
+            uint32_t tag = 0;
+            if (android::media::codec::provider_->in_process_sw_codec_lfi()) {
+                if (__builtin_available(android 37, *)) {
+                    ApexCodec_MapFn mapFn = ApexCodec_GetMapFn(mApexStore, mComponentName.c_str());
+                    ApexCodec_UnmapFn unmapFn = ApexCodec_GetUnmapFn(
+                            mApexStore, mComponentName.c_str());
+                    tag = C2LinearBufferMapperRegistry::GetInstance()
+                            .RegisterMappingRoutines(mapFn, unmapFn);
+                }
+            }
+            mMappingTag = tag;
+
             ApexCodec_Buffer *input = ApexCodec_Buffer_create();
             ApexCodec_Buffer *output = ApexCodec_Buffer_create();
             ApexCodec_Component_start(mApexComponent);
@@ -1626,6 +1639,10 @@ private:
             ApexCodec_Buffer_destroy(input);
             ApexCodec_Buffer_destroy(output);
             ApexCodec_Component_reset(mApexComponent);
+
+            if (tag != 0) {
+                C2LinearBufferMapperRegistry::GetInstance().UnregisterMappingRoutines(tag);
+            }
         }
     }
 
@@ -1912,14 +1929,8 @@ private:
                         return;
                     }
                     if (__builtin_available(android 37, *)) {
-                        ApexCodec_MapFn mapFn = ::mmap;
-                        ApexCodec_UnmapFn unmapFn = ::munmap;
-                        if (android::media::codec::provider_->in_process_sw_codec_lfi()) {
-                            mapFn = ApexCodec_GetMapFn(mApexStore, mComponentName.c_str());
-                            unmapFn = ApexCodec_GetUnmapFn(mApexStore, mComponentName.c_str());
-                        }
                         linearView->emplace(_C2BlockFactory::MapLinearWithMapper(
-                                *linearBlock, mapFn, unmapFn).get());
+                                *linearBlock, mMappingTag).get());
                     } else {
                         linearView->emplace((*linearBlock)->map().get());
                     }
@@ -2037,14 +2048,8 @@ private:
                 C2ConstLinearBlock linearBlock =
                         buffer->data().linearBlocks().front();
                 if (__builtin_available(android 37, *)) {
-                    ApexCodec_MapFn mapFn = ::mmap;
-                    ApexCodec_UnmapFn unmapFn = ::munmap;
-                    if (android::media::codec::provider_->in_process_sw_codec_lfi()) {
-                        mapFn = ApexCodec_GetMapFn(mApexStore, mComponentName.c_str());
-                        unmapFn = ApexCodec_GetUnmapFn(mApexStore, mComponentName.c_str());
-                    }
                     linearView->emplace(_C2BlockFactory::MapConstLinearWithMapper(
-                            linearBlock, mapFn, unmapFn).get());
+                            linearBlock, mMappingTag).get());
                 } else {
                     linearView->emplace(linearBlock.map().get());
                 }
@@ -2106,6 +2111,7 @@ private:
     std::weak_ptr<Listener> mListener;
     std::weak_ptr<Component> mComponent;
     C2String mComponentName;
+    uint32_t mMappingTag = 0;
 
     std::thread mThread;
     std::mutex mMutex;

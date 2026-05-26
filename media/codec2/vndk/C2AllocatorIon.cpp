@@ -32,6 +32,7 @@
 
 #include <android-base/properties.h>
 #include <media/stagefright/foundation/Mutexed.h>
+#include <C2LinearBufferMapperRegistry.h>
 
 namespace android {
 
@@ -108,6 +109,11 @@ public:
 
     c2_status_t status() const;
 
+    friend c2_status_t MapIonAllocation(
+            const std::shared_ptr<C2LinearAllocation> &allocation,
+            size_t offset, size_t size, C2MemoryUsage usage, C2Fence* fence, void** addr,
+            uint32_t mappingTag);
+
 protected:
     class Impl;
     class ImplV2;
@@ -178,7 +184,9 @@ public:
      */
     static Impl *Alloc(int ionFd, size_t size, size_t align, unsigned heapMask, unsigned flags, C2Allocator::id_t id);
 
-    c2_status_t map(size_t offset, size_t size, C2MemoryUsage usage, C2Fence *fence, void **addr) {
+    c2_status_t map(size_t offset, size_t size, C2MemoryUsage usage, C2Fence *fence, void **addr,
+            C2LinearMapFn mapFn = nullptr,
+            C2LinearUnmapFn unmapFn = nullptr, uint32_t mappingTag = 0) {
         static const size_t kPageSize = getpagesize();
         (void)fence; // TODO: wait for fence
         *addr = nullptr;
@@ -205,9 +213,10 @@ public:
         size_t alignmentBytes = offset % kPageSize;
         size_t mapOffset = offset - alignmentBytes;
         size_t mapSize = size + alignmentBytes;
-        Mapping map = { nullptr, alignmentBytes, mapSize };
+        Mapping map = { nullptr, alignmentBytes, mapSize, mapOffset, usage, unmapFn, mappingTag };
 
-        c2_status_t err = mapInternal(mapSize, mapOffset, alignmentBytes, prot, flags, &(map.addr), addr);
+        c2_status_t err = mapInternal(
+                mapSize, mapOffset, alignmentBytes, prot, flags, &(map.addr), addr, mapFn);
         if (map.addr) {
             mMappings.lock()->push_back(map);
         }
@@ -221,22 +230,26 @@ public:
             return C2_NOT_FOUND;
         }
         for (auto it = mappings->begin(); it != mappings->end(); ++it) {
-            if (addr != (uint8_t *)it->addr + it->alignmentBytes ||
-                    size + it->alignmentBytes != it->size) {
-                continue;
+            uint8_t *aligned_addr = (uint8_t *)it->addr + it->alignmentBytes;
+            size_t aligned_size = it->size - it->alignmentBytes;
+            if (addr == aligned_addr && size == aligned_size) {
+                C2LinearUnmapFn localUnmapFn = it->unmapFn;
+                if (!localUnmapFn) {
+                    localUnmapFn = ::munmap;
+                }
+                int err = localUnmapFn(it->addr, it->size);
+                if (err != 0) {
+                    ALOGD("unmap failed");
+                    return c2_map_errno<EINVAL>(errno);
+                }
+                if (fence) {
+                    *fence = C2Fence(); // not using fences
+                }
+                (void)mappings->erase(it);
+                ALOGV("successfully unmapped: addr=%p size=%zu fd=%d", addr, size,
+                          mHandle.bufferFd());
+                return C2_OK;
             }
-            int err = munmap(it->addr, it->size);
-            if (err != 0) {
-                ALOGD("munmap failed");
-                return c2_map_errno<EINVAL>(errno);
-            }
-            if (fence) {
-                *fence = C2Fence(); // not using fences
-            }
-            (void)mappings->erase(it);
-            ALOGV("successfully unmapped: addr=%p size=%zu fd=%d", addr, size,
-                      mHandle.bufferFd());
-            return C2_OK;
         }
         ALOGD("unmap failed to find specified map");
         return C2_BAD_VALUE;
@@ -247,7 +260,11 @@ public:
         if (!mappings->empty()) {
             ALOGD("Dangling mappings!");
             for (const Mapping &map : *mappings) {
-                (void)munmap(map.addr, map.size);
+                C2LinearUnmapFn localUnmapFn = map.unmapFn;
+                if (!localUnmapFn) {
+                    localUnmapFn = ::munmap;
+                }
+                (void)localUnmapFn(map.addr, map.size);
             }
         }
         if (mMapFd >= 0) {
@@ -283,8 +300,19 @@ public:
 
 protected:
     virtual c2_status_t mapInternal(size_t mapSize, size_t mapOffset, size_t alignmentBytes,
-            int prot, int flags, void** base, void** addr) {
+            int prot, int flags, void** base, void** addr, C2LinearMapFn mapFn) {
         c2_status_t err = C2_OK;
+        if (mapFn) {
+            *base = mapFn(nullptr, mapSize, prot, flags, mHandle.bufferFd(), mapOffset);
+            if (*base == MAP_FAILED) {
+                *base = *addr = nullptr;
+                err = c2_map_errno<EINVAL>(errno);
+            } else {
+                *addr = (uint8_t *)*base + alignmentBytes;
+            }
+            return err;
+        }
+
         if (mMapFd == -1) {
             int ret = ion_map(mIonFd, mBuffer, mapSize, prot,
                               flags, mapOffset, (unsigned char**)base, &mMapFd);
@@ -323,6 +351,10 @@ protected:
         void *addr;
         size_t alignmentBytes;
         size_t size;
+        size_t offset;
+        C2MemoryUsage usage;
+        C2LinearUnmapFn unmapFn;
+        uint32_t mappingTag;
     };
     Mutexed<std::list<Mapping>> mMappings;
 };
@@ -353,9 +385,10 @@ public:
 
 protected:
     virtual c2_status_t mapInternal(size_t mapSize, size_t mapOffset, size_t alignmentBytes,
-            int prot, int flags, void** base, void** addr) {
+            int prot, int flags, void** base, void** addr, C2LinearMapFn mapFn) override {
         c2_status_t err = C2_OK;
-        *base = mmap(nullptr, mapSize, prot, flags, mHandle.bufferFd(), mapOffset);
+        C2LinearMapFn localMapFn = mapFn ? mapFn : ::mmap;
+        *base = localMapFn(nullptr, mapSize, prot, flags, mHandle.bufferFd(), mapOffset);
         ALOGV("mmapV2(size = %zu, prot = %d, flags = %d, mapFd = %d, offset = %zu) "
               "returned (%d)",
               mapSize, prot, flags, mHandle.bufferFd(), mapOffset, errno);
@@ -437,7 +470,7 @@ C2AllocationIon::Impl *C2AllocationIon::Impl::Alloc(int ionFd, size_t size, size
 
 c2_status_t C2AllocationIon::map(
     size_t offset, size_t size, C2MemoryUsage usage, C2Fence *fence, void **addr) {
-    return mImpl->map(offset, size, usage, fence, addr);
+    return mImpl->map(offset, size, usage, fence, addr, nullptr, nullptr, 0);
 }
 
 c2_status_t C2AllocationIon::unmap(void *addr, size_t size, C2Fence *fence) {
@@ -477,6 +510,34 @@ C2AllocationIon::C2AllocationIon(int ionFd, size_t size, size_t align,
 C2AllocationIon::C2AllocationIon(int ionFd, size_t size, int shareFd, C2Allocator::id_t id)
     : C2LinearAllocation(size),
       mImpl(Impl::Import(ionFd, size, shareFd, id)) { }
+
+c2_status_t MapIonAllocation(
+        const std::shared_ptr<C2LinearAllocation> &allocation,
+        size_t offset, size_t size, C2MemoryUsage usage, C2Fence* fence, void** addr,
+        uint32_t mappingTag) {
+    if (!allocation || !C2AllocatorIon::CheckHandle(allocation->handle())) {
+        return C2_BAD_VALUE;
+    }
+    std::shared_ptr<C2AllocationIon> alloc =
+        std::static_pointer_cast<C2AllocationIon>(allocation);
+
+    C2LinearMapFn mapFn = nullptr;
+    C2LinearUnmapFn unmapFn = nullptr;
+
+    if (mappingTag != 0) {
+        C2LinearBufferMapperRegistry::MappingRoutines routines;
+        if (C2LinearBufferMapperRegistry::GetInstance()
+                .GetMappingRoutines(mappingTag, &routines)) {
+            mapFn = routines.mapFn;
+            unmapFn = routines.unmapFn;
+        } else {
+            ALOGE("Requested mapping tag %u not found in registry!", mappingTag);
+            return C2_BAD_VALUE;
+        }
+    }
+
+    return alloc->mImpl->map(offset, size, usage, fence, addr, mapFn, unmapFn, mappingTag);
+}
 
 /* ======================================= ION ALLOCATOR ====================================== */
 C2AllocatorIon::C2AllocatorIon(id_t id)

@@ -33,6 +33,7 @@
 
 #include <android-base/properties.h>
 #include <media/stagefright/foundation/Mutexed.h>
+#include <C2LinearBufferMapperRegistry.h>
 
 namespace android {
 
@@ -137,15 +138,20 @@ class C2DmaBufAllocation : public C2LinearAllocation {
         size_t alignmentBytes;
         size_t size;
         C2LinearUnmapFn unmapFn;
+        uint32_t mappingTag;
     };
     Mutexed<std::list<Mapping>> mMappings;
 
    private:
     c2_status_t map(size_t offset, size_t size, C2MemoryUsage usage, C2Fence* fence,
                     void** addr /* nonnull */, C2LinearMapFn mapFn,
-                    C2LinearUnmapFn unmapFn);
+                    C2LinearUnmapFn unmapFn, uint32_t mappingTag);
 
     friend class C2DmaBufAllocator;
+    friend c2_status_t MapDmaBufAllocation(
+            const std::shared_ptr<C2LinearAllocation> &allocation,
+            size_t offset, size_t size, C2MemoryUsage usage, C2Fence* fence, void** addr,
+            uint32_t mappingTag);
 
     // TODO: we could make this encapsulate shared_ptr and copiable
     C2_DO_NOT_COPY(C2DmaBufAllocation);
@@ -165,12 +171,12 @@ bool C2HandleBuf::IsValid(const C2Handle* const o) {
 
 c2_status_t C2DmaBufAllocation::map(size_t offset, size_t size, C2MemoryUsage usage, C2Fence* fence,
                                     void** addr) {
-    return map(offset, size, usage, fence, addr, ::mmap, ::munmap);
+    return map(offset, size, usage, fence, addr, ::mmap, ::munmap, 0);
 }
 
 c2_status_t C2DmaBufAllocation::map(size_t offset, size_t size, C2MemoryUsage usage, C2Fence* fence,
                                     void** addr, C2LinearMapFn mapFn,
-                                    C2LinearUnmapFn unmapFn) {
+                                    C2LinearUnmapFn unmapFn, uint32_t mappingTag) {
     static const size_t kPageSize = getpagesize();
     (void)fence;  // TODO: wait for fence
     *addr = nullptr;
@@ -197,7 +203,7 @@ c2_status_t C2DmaBufAllocation::map(size_t offset, size_t size, C2MemoryUsage us
     size_t alignmentBytes = offset % kPageSize;
     size_t mapOffset = offset - alignmentBytes;
     size_t mapSize = size + alignmentBytes;
-    Mapping map = {nullptr, alignmentBytes, mapSize, unmapFn};
+    Mapping map = {nullptr, alignmentBytes, mapSize, unmapFn, mappingTag};
 
     c2_status_t err =
             mapInternal(mapSize, mapOffset, alignmentBytes, prot, flags, &(map.addr), addr, mapFn);
@@ -467,16 +473,32 @@ bool C2DmaBufAllocator::CheckHandle(const C2Handle* const o) {
 }
 
 // static
-c2_status_t C2DmaBufAllocator::Map(
+c2_status_t MapDmaBufAllocation(
         const std::shared_ptr<C2LinearAllocation> &allocation,
         size_t offset, size_t size, C2MemoryUsage usage, C2Fence* fence, void** addr,
-        C2LinearMapFn mapFn, C2LinearUnmapFn unmapFn) {
-    if (!allocation || !CheckHandle(allocation->handle())) {
+        uint32_t mappingTag) {
+    if (!allocation || !C2DmaBufAllocator::CheckHandle(allocation->handle())) {
         return C2_BAD_VALUE;
     }
     std::shared_ptr<C2DmaBufAllocation> alloc =
         static_pointer_cast<C2DmaBufAllocation>(allocation);
-    return alloc->map(offset, size, usage, fence, addr, mapFn, unmapFn);
+
+    C2LinearMapFn mapFn = nullptr;
+    C2LinearUnmapFn unmapFn = nullptr;
+
+    if (mappingTag != 0) {
+        C2LinearBufferMapperRegistry::MappingRoutines routines;
+        if (C2LinearBufferMapperRegistry::GetInstance()
+                .GetMappingRoutines(mappingTag, &routines)) {
+            mapFn = routines.mapFn;
+            unmapFn = routines.unmapFn;
+        } else {
+            ALOGE("Requested mapping tag %u not found in registry!", mappingTag);
+            return C2_BAD_VALUE;
+        }
+    }
+
+    return alloc->map(offset, size, usage, fence, addr, mapFn, unmapFn, mappingTag);
 }
 
 }  // namespace android

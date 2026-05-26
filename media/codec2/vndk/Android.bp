@@ -65,6 +65,7 @@ cc_library {
         "C2Config.cpp",
         "C2DmaBufAllocator.cpp",
         "C2Fence.cpp",
+        "C2LinearBufferMapperRegistry.cpp",
         "C2PlatformStorePluginLoader.cpp",
         "C2Store.cpp",
         "platform/C2BqBuffer.cpp",
