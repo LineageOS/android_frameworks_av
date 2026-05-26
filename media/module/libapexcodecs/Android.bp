@@ -106,7 +106,6 @@ cc_library {
         "android.media.codec-aconfig-cc",
     ] + select(release_flag("RELEASE_APEX_CODECS"), {
         true: [
-            "libaac",
             "libaac_ffi",
         ],
         default: [],
