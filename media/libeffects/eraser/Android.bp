@@ -58,7 +58,7 @@ cc_library_shared {
     ],
     defaults: [
         "aidlaudioeffectservice_defaults",
-        "latest_android_media_audio_eraser_types_ndk_shared",
+        "system_android_media_audio_eraser_types_ndk_shared",
     ],
     local_include_dirs: ["."],
     cflags: [

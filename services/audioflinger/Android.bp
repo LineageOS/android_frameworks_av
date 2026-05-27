@@ -188,9 +188,9 @@ cc_library {
 
     defaults: [
         "audioflinger_flags_defaults",
-        "latest_android_hardware_audio_core_sounddose_ndk_export_shared_lib_header",
-        "latest_android_hardware_audio_core_sounddose_ndk_shared",
-        "latest_android_media_audio_common_types_cpp_shared",
+        "system_android_hardware_audio_core_sounddose_ndk_export_shared_lib_header",
+        "system_android_hardware_audio_core_sounddose_ndk_shared",
+        "system_android_media_audio_common_types_cpp_shared",
         "libaudioflinger_dependencies",
     ],
 

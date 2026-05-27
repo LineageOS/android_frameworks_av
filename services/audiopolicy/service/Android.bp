@@ -12,7 +12,7 @@ cc_defaults {
     name: "libaudiopolicyservice_dependencies",
 
     defaults: [
-        "latest_android_media_audio_common_types_cpp_shared",
+        "system_android_media_audio_common_types_cpp_shared",
     ],
 
     include_dirs: [

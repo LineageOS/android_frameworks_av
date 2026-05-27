@@ -70,7 +70,7 @@ tidy_errors = [
 cc_defaults {
     name: "libaaudio_defaults",
     defaults: [
-        "latest_android_media_audio_common_types_cpp_shared",
+        "system_android_media_audio_common_types_cpp_shared",
     ],
     export_include_dirs: ["."],
     header_libs: [
@@ -242,7 +242,7 @@ cc_library {
         "framework-permission-aidl-cpp",
         "libaaudio_internal_core",
         "libaaudio_internal_utils",
-        "libaudio_aidl_conversion_common_cpp",
+        "libaudio_aidl_conversion_common_cpp_system",
         "libaudiofoundation",
         "libaudioutils",
         "libbinder",
@@ -329,7 +329,7 @@ cc_library {
 cc_library {
     name: "libaaudio_internal_utils",
     defaults: [
-        "latest_android_media_audio_common_types_cpp_shared",
+        "system_android_media_audio_common_types_cpp_shared",
     ],
     local_include_dirs: [
         "utility",
@@ -374,7 +374,7 @@ aidl_interface {
     unstable: true,
     local_include_dir: "binding/aidl",
     defaults: [
-        "latest_android_media_audio_common_types_import_interface",
+        "system_android_media_audio_common_types_import_interface",
     ],
     srcs: [
         "binding/aidl/aaudio/DrainType.aidl",

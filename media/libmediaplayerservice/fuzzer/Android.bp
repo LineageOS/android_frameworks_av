@@ -70,9 +70,9 @@ cc_fuzz {
         "mediarecorder_fuzzer.cpp",
     ],
     defaults: [
-        "latest_android_hardware_audio_core_ndk_shared",
-        "latest_android_hardware_audio_core_sounddose_ndk_shared",
-        "latest_android_hardware_audio_effect_ndk_shared",
+        "system_android_hardware_audio_core_ndk_shared",
+        "system_android_hardware_audio_core_sounddose_ndk_shared",
+        "system_android_hardware_audio_effect_ndk_shared",
         "libaudioflinger_dependencies",
         "libmediaplayerserviceFuzzer_defaults",
     ],

@@ -112,7 +112,7 @@ cc_library_shared {
         "libhardware_headers",
     ],
     shared_libs: [
-        "libaudio_aidl_conversion_common_ndk",
+        "libaudio_aidl_conversion_common_ndk_system",
         "libaudioutils",
         "liblog",
         "libstagefright_foundation",

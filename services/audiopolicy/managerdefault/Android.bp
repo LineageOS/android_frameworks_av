@@ -12,7 +12,7 @@ cc_library_shared {
     name: "libaudiopolicymanagerdefault",
 
     defaults: [
-        "latest_android_media_audio_common_types_cpp_shared",
+        "system_android_media_audio_common_types_cpp_shared",
     ],
 
     srcs: [

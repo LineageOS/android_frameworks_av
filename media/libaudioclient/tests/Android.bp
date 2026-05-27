@@ -29,14 +29,14 @@ cc_defaults {
 cc_defaults {
     name: "audio_aidl_conversion_test_defaults",
     defaults: [
-        "latest_android_media_audio_common_types_cpp_static",
+        "system_android_media_audio_common_types_cpp_static",
         "libaudioclient_tests_defaults",
     ],
     static_libs: [
         "audioclient-types-aidl-cpp",
         "audiopolicy-types-aidl-cpp",
         "av-types-aidl-cpp",
-        "libaudio_aidl_conversion_common_cpp",
+        "libaudio_aidl_conversion_common_cpp_system",
         "libaudioclient_aidl_conversion",
         "libstagefright_foundation",
         "libaudiopolicy",

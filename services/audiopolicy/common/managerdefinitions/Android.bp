@@ -25,7 +25,7 @@ cc_library {
     name: "libaudiopolicycomponents",
 
     defaults: [
-        "latest_android_media_audio_common_types_cpp_shared",
+        "system_android_media_audio_common_types_cpp_shared",
     ],
 
     srcs: [

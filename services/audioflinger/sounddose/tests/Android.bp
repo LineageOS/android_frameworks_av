@@ -16,9 +16,9 @@ cc_test {
     ],
 
     defaults: [
-        "latest_android_hardware_audio_core_sounddose_ndk_static",
-        "latest_android_hardware_audio_sounddose_ndk_static",
-        "latest_android_media_audio_common_types_ndk_static",
+        "system_android_hardware_audio_core_sounddose_ndk_static",
+        "system_android_hardware_audio_sounddose_ndk_static",
+        "system_android_media_audio_common_types_ndk_static",
     ],
 
     shared_libs: [
@@ -32,7 +32,7 @@ cc_test {
     ],
 
     static_libs: [
-        "libaudio_aidl_conversion_common_ndk",
+        "libaudio_aidl_conversion_common_ndk_system",
         "libgmock",
         "libsounddose",
     ],

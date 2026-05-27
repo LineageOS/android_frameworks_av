@@ -40,9 +40,9 @@ cc_library {
 
     defaults: [
         "audioflinger_sounddose_flags_defaults",
-        "latest_android_hardware_audio_core_sounddose_ndk_shared",
-        "latest_android_hardware_audio_sounddose_ndk_shared",
-        "latest_android_media_audio_common_types_ndk_shared",
+        "system_android_hardware_audio_core_sounddose_ndk_shared",
+        "system_android_hardware_audio_sounddose_ndk_shared",
+        "system_android_media_audio_common_types_ndk_shared",
     ],
 
     srcs: [
@@ -51,7 +51,7 @@ cc_library {
 
     shared_libs: [
         "audioflinger-aidl-cpp",
-        "libaudio_aidl_conversion_common_ndk",
+        "libaudio_aidl_conversion_common_ndk_system",
         "libaudiofoundation",
         "libaudioutils",
         "libbase",

@@ -12,12 +12,12 @@ cc_test {
     name: "audiopolicy_engineconfig_tests",
 
     defaults: [
-        "latest_android_media_audio_common_types_cpp_shared",
+        "system_android_media_audio_common_types_cpp_shared",
     ],
 
     shared_libs: [
         "audiopolicy-aidl-cpp",
-        "libaudio_aidl_conversion_common_cpp",
+        "libaudio_aidl_conversion_common_cpp_system",
         "libaudiopolicycomponents",
         "libbase",
         "liblog",

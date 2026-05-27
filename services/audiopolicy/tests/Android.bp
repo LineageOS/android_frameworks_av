@@ -11,7 +11,7 @@ package {
 cc_library_static {
     name: "libaudiopolicy_tests_aidl_helper",
     defaults: [
-        "latest_android_media_audio_common_types_cpp_static",
+        "system_android_media_audio_common_types_cpp_static",
     ],
     srcs: ["AudioAidlTestConfigs.cpp"],
     export_include_dirs: ["."],
@@ -29,7 +29,7 @@ cc_test {
 
     defaults: [
         "aconfig_lib_cc_shared_link.defaults",
-        "latest_android_media_audio_common_types_cpp_static",
+        "system_android_media_audio_common_types_cpp_static",
         "libaudioclient_client",
     ],
 
@@ -61,7 +61,7 @@ cc_test {
         "audioclient-types-aidl-cpp",
         "com.android.media.audio-aconfig-cc",
         "com.android.media.audioserver-aconfig-cc",
-        "libaudio_aidl_conversion_common_cpp",
+        "libaudio_aidl_conversion_common_cpp_system",
         "libaudiopolicycomponents",
         "libflagtest",
         "libgmock",
@@ -91,7 +91,7 @@ cc_test {
     name: "audio_health_tests",
 
     defaults: [
-        "latest_android_media_audio_common_types_cpp_shared",
+        "system_android_media_audio_common_types_cpp_shared",
     ],
 
     require_root: true,
@@ -135,7 +135,7 @@ cc_test {
     name: "spatializer_tests",
 
     defaults: [
-        "latest_android_media_audio_common_types_cpp_shared",
+        "system_android_media_audio_common_types_cpp_shared",
         "libaudiopolicyservice_dependencies",
     ],
 

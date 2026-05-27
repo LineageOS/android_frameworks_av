@@ -28,7 +28,7 @@ cc_library_headers {
         "libmedia_helper_headers",
     ],
     defaults: [
-        "latest_android_media_audio_common_types_cpp_export_static",
+        "system_android_media_audio_common_types_cpp_export_static",
     ],
     static_libs: [
         "audioclient-types-aidl-cpp",
@@ -65,7 +65,7 @@ cc_library {
     ],
 
     defaults: [
-        "latest_android_media_audio_common_types_cpp_export_shared",
+        "system_android_media_audio_common_types_cpp_export_shared",
     ],
 
     shared_libs: [
@@ -100,7 +100,7 @@ cc_library {
                 "libaudioclient_aidl_conversion",
             ],
             shared_libs: [
-                "libaudio_aidl_conversion_common_cpp",
+                "libaudio_aidl_conversion_common_cpp_system",
             ],
         },
     },

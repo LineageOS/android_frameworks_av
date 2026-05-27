@@ -67,7 +67,7 @@ cc_library {
         "VolumeGroupAttributes.cpp",
     ],
     defaults: [
-        "latest_android_media_audio_common_types_cpp_export_shared",
+        "system_android_media_audio_common_types_cpp_export_shared",
     ],
     shared_libs: [
         "android.media.audiopolicy-aconfig-cc",
@@ -102,14 +102,14 @@ cc_library {
 cc_defaults {
     name: "libaudiobase_client_defaults",
     defaults: [
-        "latest_android_media_audio_common_types_cpp_shared",
+        "system_android_media_audio_common_types_cpp_shared",
     ],
     shared_libs: [
         "audioclient-types-aidl-cpp",
         "audioflinger-aidl-cpp",
         "av-types-aidl-cpp",
         "framework-permission-aidl-cpp",
-        "libaudio_aidl_conversion_common_cpp",
+        "libaudio_aidl_conversion_common_cpp_system",
         "libaudioclient_aidl_conversion",
         "libaudiofoundation",
         "libaudiomanager",
@@ -263,7 +263,7 @@ cc_library {
         "av-types-aidl-cpp",
     ],
     static_libs: [
-        "libaudio_aidl_conversion_common_cpp",
+        "libaudio_aidl_conversion_common_cpp_system",
         "shared-file-region-aidl-cpp",
     ],
     export_include_dirs: ["include"],
@@ -285,7 +285,7 @@ cc_library {
     defaults: [
         "audio_aidl_conversion_common_default",
         "audio_aidl_conversion_common_default_cpp",
-        "latest_android_media_audio_common_types_cpp_export_shared",
+        "system_android_media_audio_common_types_cpp_export_shared",
     ],
 }
 
@@ -330,7 +330,7 @@ aidl_interface {
         "aidl/android/media/IEffectClient.aidl",
     ],
     defaults: [
-        "latest_android_media_audio_common_types_import_interface",
+        "system_android_media_audio_common_types_import_interface",
     ],
     imports: [
         "shared-file-region-aidl",
@@ -387,7 +387,7 @@ aidl_interface {
         "aidl/android/media/TrackSecondaryOutputInfo.aidl",
     ],
     defaults: [
-        "latest_android_media_audio_common_types_import_interface",
+        "system_android_media_audio_common_types_import_interface",
     ],
     imports: [
         "framework-permission-aidl",
@@ -440,7 +440,7 @@ aidl_interface {
         "aidl/android/media/SoundTriggerSession.aidl",
     ],
     defaults: [
-        "latest_android_media_audio_common_types_import_interface",
+        "system_android_media_audio_common_types_import_interface",
     ],
     imports: [
         "audioclient-types-aidl",
@@ -498,7 +498,7 @@ aidl_interface {
         "aidl/android/media/SoundDoseRecord.aidl",
     ],
     defaults: [
-        "latest_android_media_audio_common_types_import_interface",
+        "system_android_media_audio_common_types_import_interface",
     ],
     imports: [
         "audioclient-types-aidl",
@@ -537,7 +537,7 @@ aidl_interface {
         "aidl/android/media/StartOutputResponse.aidl",
     ],
     defaults: [
-        "latest_android_media_audio_common_types_import_interface",
+        "system_android_media_audio_common_types_import_interface",
     ],
     imports: [
         "audio-permission-aidl",
@@ -575,7 +575,7 @@ aidl_interface {
         "aidl/android/media/ISpatializerHeadTrackingCallback.aidl",
     ],
     defaults: [
-        "latest_android_media_audio_common_types_import_interface",
+        "system_android_media_audio_common_types_import_interface",
     ],
     imports: [
         "audiopolicy-types-aidl",
@@ -624,7 +624,7 @@ aidl_interface {
     ],
     double_loadable: true,
     defaults: [
-        "latest_android_media_audio_common_types_import_interface",
+        "system_android_media_audio_common_types_import_interface",
     ],
     backend: {
         cpp: {
