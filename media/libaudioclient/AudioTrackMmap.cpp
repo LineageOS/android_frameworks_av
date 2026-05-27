@@ -257,10 +257,18 @@ status_t AudioTrackMmap::flushFromFrame(
         android::media::audio::common::FlushFromFrameAccuracy accuracy,
         int64_t requestedPosition,
         int64_t *actualFlushedPosition) {
+    static const std::map<aaudio_result_t, status_t> sResultMap = {
+        {AAUDIO_ERROR_OUT_OF_RANGE, NOT_ENOUGH_DATA}
+    };
     AutoMutex lock(mLock);
-    *actualFlushedPosition = requestedPosition;
-    return AAudioConvert_aaudioToAndroidStatus(mStream->flushFromFrame(
-            AAudioConvert_androidToAAudioFlushFromAccuracy(accuracy), actualFlushedPosition));
+    int64_t flushedPosition = requestedPosition;
+    const status_t status = AAudioConvert_aaudioToAndroidStatus(mStream->flushFromFrame(
+            AAudioConvert_androidToAAudioFlushFromAccuracy(accuracy), &flushedPosition),
+            sResultMap);
+    if (status == NO_ERROR) {
+        *actualFlushedPosition = flushedPosition;
+    }
+    return status;
 }
 
 status_t AudioTrackMmap::setOffloadEndOfStream() {
