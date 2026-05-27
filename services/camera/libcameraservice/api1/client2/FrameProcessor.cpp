@@ -171,6 +171,12 @@ status_t FrameProcessor::processFaceDetect(const CameraMetadata &frame,
                     __FUNCTION__, client->getCameraId());
             return res;
         }
+        if (entry.count < (size_t)metadata.number_of_faces) {
+            ALOGW("%s: Camera %d: Face scores count %zu is less than face rectangles count %d",
+                    __FUNCTION__, client->getCameraId(), entry.count,
+                    metadata.number_of_faces);
+            metadata.number_of_faces = entry.count;
+        }
         const uint8_t *faceScores = entry.data.u8;
 
         const int32_t *faceLandmarks = NULL;
@@ -183,6 +189,13 @@ status_t FrameProcessor::processFaceDetect(const CameraMetadata &frame,
                         __FUNCTION__, client->getCameraId());
                 return res;
             }
+            if (entry.count / 6 < (size_t)metadata.number_of_faces) {
+                ALOGW("%s: Camera %d: Face landmarks count %zu is less than face "
+                        "rectangles count %d",
+                        __FUNCTION__, client->getCameraId(), entry.count,
+                        metadata.number_of_faces);
+                metadata.number_of_faces = entry.count / 6;
+            }
             faceLandmarks = entry.data.i32;
 
             entry = frame.find(ANDROID_STATISTICS_FACE_IDS);
@@ -191,6 +204,12 @@ status_t FrameProcessor::processFaceDetect(const CameraMetadata &frame,
                 ALOGE("%s: Camera %d: Unable to read face IDs",
                         __FUNCTION__, client->getCameraId());
                 return res;
+            }
+            if (entry.count < (size_t)metadata.number_of_faces) {
+                ALOGW("%s: Camera %d: Face IDs count %zu is less than face rectangles count %d",
+                        __FUNCTION__, client->getCameraId(), entry.count,
+                        metadata.number_of_faces);
+                metadata.number_of_faces = entry.count;
             }
             faceIds = entry.data.i32;
         }
