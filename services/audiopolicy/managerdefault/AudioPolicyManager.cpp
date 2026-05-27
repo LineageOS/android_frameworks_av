@@ -8458,7 +8458,7 @@ sp<DeviceDescriptor> AudioPolicyManager::getNewInputDevice(
             && !inputDesc->mProfile->routesToDevice(device)) {
         ALOGW("%s: profile %s is not routable to device %s", __func__,
               inputDesc->mProfile->getTagName().c_str(),
-              inputDesc->getDevice()->toString().c_str());
+              device->toString().c_str());
         return nullptr;
     }
 
