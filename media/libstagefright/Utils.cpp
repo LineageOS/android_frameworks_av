@@ -2101,6 +2101,13 @@ status_t convertMessageToMetaData(const sp<AMessage> &msg, sp<MetaData> &meta) {
 
     convertMessageToMetaDataFromMappings(msg, meta);
 
+    if (mime == MEDIA_MIMETYPE_AUDIO_AAC) {
+        int32_t audioProfile;
+        if (meta->findInt32(kKeyAudioProfile, &audioProfile)) {
+            meta->setInt32(kKeyAACProfile, audioProfile);
+        }
+    }
+
     int32_t systemId;
     if (msg->findInt32("ca-system-id", &systemId)) {
         meta->setInt32(kKeyCASystemID, systemId);
@@ -2354,6 +2361,7 @@ status_t convertMessageToMetaData(const sp<AMessage> &msg, sp<MetaData> &meta) {
         int32_t aacProfile = -1;
         if (msg->findInt32("aac-profile", &aacProfile)) {
             meta->setInt32(kKeyAACAOT, aacProfile);
+            meta->setInt32(kKeyAACProfile, aacProfile);
         }
 
         int32_t pcmEncoding;
