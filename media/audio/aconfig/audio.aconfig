@@ -117,16 +117,6 @@ flag {
 }
 
 flag {
-    name: "hardening_usage"
-    namespace: "media_audio"
-    description: "Flag for usage validation"
-    bug: "451793120"
-    metadata {
-        purpose: PURPOSE_BUGFIX
-    }
-}
-
-flag {
     name: "mute_not_aliased_pc"
     namespace: "media_audio"
     description: "Ensure mute state is not aliased for platform PC"
