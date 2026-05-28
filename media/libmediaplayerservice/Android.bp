@@ -52,7 +52,7 @@ cc_defaults {
         "libactivitymanager_aidl",
         "libandroid_net",
         "libaudioclient_aidl_conversion",
-        "libaudiofoundation",
+        "libaudiofoundation_system",
         "libbase",
         "libbinder",
         "libbinder_ndk",

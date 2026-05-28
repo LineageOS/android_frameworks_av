@@ -125,7 +125,7 @@ cc_defaults {
         "audiopolicy-types-aidl-cpp",
         "av-types-aidl-cpp",
         "effect-aidl-cpp",
-        "libaudiofoundation",
+        "libaudiofoundation_system",
         "libaudiomanager",
         "libaudiopolicy",
         "libflagtest",

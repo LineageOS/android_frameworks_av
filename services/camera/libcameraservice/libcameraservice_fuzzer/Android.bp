@@ -33,7 +33,7 @@ cc_defaults {
     name: "camera_service_fuzzer_defaults",
     header_libs: [
         "libaudioflinger_headers",
-        "libaudiohal_headers",
+        "libaudiohal_headers_system",
         "libaudioutils_headers",
         "libbinder_headers",
         "libmedia_headers",

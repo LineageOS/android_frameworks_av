@@ -30,7 +30,7 @@ cc_library_shared {
         "com.android.media.audio-aconfig-cc",
         "com.android.media.audioserver-aconfig-cc",
         "libaudio_aidl_conversion_common_cpp_system",
-        "libaudiofoundation",
+        "libaudiofoundation_system",
         "libaudiopolicy",
         "libaudiopolicycomponents",
         "libbase",

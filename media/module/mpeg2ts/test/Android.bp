@@ -58,7 +58,7 @@ cc_test {
 
     header_libs: [
         "libmedia_headers",
-        "libaudioclient_headers",
+        "libaudioclient_headers_system",
     ],
 
     sanitize: {

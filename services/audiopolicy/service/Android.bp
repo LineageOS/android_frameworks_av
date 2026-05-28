@@ -34,7 +34,7 @@ cc_defaults {
         "libaudiobase",
         "libaudioclient",
         "libaudioclient_aidl_conversion",
-        "libaudiofoundation",
+        "libaudiofoundation_system",
         "libaudiohal",
         "libaudiopermission",
         "libaudiopolicy",
@@ -91,7 +91,7 @@ cc_library {
 
     header_libs: [
         "audiopolicyservicelocal_headers",
-        "libaudiohal_headers",
+        "libaudiohal_headers_system",
         "libaudiopolicycommon",
         "libaudiopolicyengine_interface_headers",
         "libaudiopolicymanager_interface_headers",

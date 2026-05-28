@@ -104,7 +104,7 @@ cc_library_static {
     ],
 
     header_libs: [
-        "libaudioclient_headers",
+        "libaudioclient_headers_system",
         "libbase_headers",
         "libmedia_datasource_headers",
         "media_ndk_headers",
@@ -290,7 +290,7 @@ cc_library {
         "android.hidl.allocator@1.0",
         "libaconfig_storage_read_api_cc",
         "libaudioclient_aidl_conversion",
-        "libaudiofoundation",
+        "libaudiofoundation_system",
         "libaudioutils",
         "libbase",
         "libbinder",

@@ -77,6 +77,7 @@ cc_defaults {
     header_libs: [
         "libaudio_system_headers",
         "libhardware_headers",
+        "libstagefright_foundation_headers",
     ],
     shared_libs: [
         "libbase",
@@ -179,9 +180,6 @@ cc_library {
         "latest_android_hardware_audio_common_ndk_shared",
         "latest_android_media_audio_common_types_ndk_shared",
     ],
-    exclude_shared_libs: [
-        "libstagefright_foundation",
-    ],
     static_libs: [
         "libaudioaidlcommon",
     ],
@@ -234,9 +232,6 @@ cc_library {
         "latest_android_hardware_audio_common_ndk_shared",
         "latest_android_hardware_audio_core_ndk_shared",
         "latest_android_media_audio_common_types_ndk_shared",
-    ],
-    exclude_shared_libs: [
-        "libstagefright_foundation",
     ],
     shared_libs: [
         "libaudio_aidl_conversion_common_ndk",
@@ -292,9 +287,6 @@ cc_library {
         "latest_android_hardware_audio_common_ndk_shared",
         "latest_android_hardware_audio_effect_ndk_shared",
         "latest_android_media_audio_common_types_ndk_shared",
-    ],
-    exclude_shared_libs: [
-        "libstagefright_foundation",
     ],
     shared_libs: [
         "libaudio_aidl_conversion_common_ndk",

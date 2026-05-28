@@ -52,7 +52,7 @@ cc_library {
     shared_libs: [
         "audioflinger-aidl-cpp",
         "libaudio_aidl_conversion_common_ndk_system",
-        "libaudiofoundation",
+        "libaudiofoundation_system",
         "libaudioutils",
         "libbase",
         "libbinder",

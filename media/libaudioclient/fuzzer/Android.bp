@@ -58,7 +58,7 @@ cc_fuzz {
         "capture_state_listener-aidl-cpp",
         "libaudioclient_aidl_conversion",
         "libaudioflinger",
-        "libaudiofoundation",
+        "libaudiofoundation_system",
         "libaudiomanager",
         "libaudioutils",
         "libbinder",
@@ -69,7 +69,7 @@ cc_fuzz {
         "mediametricsservice-aidl-V1-cpp",
     ],
     header_libs: [
-        "libaudiofoundation_headers",
+        "libaudiofoundation_headers_system",
         "libmedia_headers",
     ],
     fuzz_config: {

@@ -8,24 +8,29 @@ package {
     default_applicable_licenses: ["frameworks_av_license"],
 }
 
-cc_library_headers {
-    name: "libaudioclient_headers",
-    vendor_available: true,
+cc_defaults {
+    name: "libaudioclient_headers_common_defaults",
     min_sdk_version: "29",
     apex_available: [
         "//apex_available:platform",
         "com.android.media",
     ],
     host_supported: true,
-
-    header_libs: [
-        "libaudiofoundation_headers",
-    ],
     export_include_dirs: [
         "include",
     ],
+}
+
+cc_library_headers {
+    name: "libaudioclient_headers_system",
+    defaults: [
+        "libaudioclient_headers_common_defaults",
+    ],
+    header_libs: [
+        "libaudiofoundation_headers_system",
+    ],
     export_header_lib_headers: [
-        "libaudiofoundation_headers",
+        "libaudiofoundation_headers_system",
     ],
     static_libs: [
         "audioflinger-aidl-cpp",
@@ -45,16 +50,22 @@ cc_library_headers {
         darwin: {
             enabled: false,
         },
-        vendor: {
-            exclude_static_libs: [
-                "audioflinger-aidl-cpp",
-                "audiopolicy-aidl-cpp",
-                "av-types-aidl-cpp",
-                "spatializer-aidl-cpp",
-                "volumegroupcallback-aidl-cpp",
-            ],
-        },
     },
+}
+
+cc_library_headers {
+    name: "libaudioclient_headers",
+    vendor: true,
+    host_supported: false,
+    defaults: [
+        "libaudioclient_headers_common_defaults",
+    ],
+    header_libs: [
+        "libaudiofoundation_headers",
+    ],
+    export_header_lib_headers: [
+        "libaudiofoundation_headers",
+    ],
 }
 
 cc_library {
@@ -78,7 +89,7 @@ cc_library {
         "capture_state_listener-aidl-cpp",
         "framework-permission-aidl-cpp",
         "libaudioclient_aidl_conversion",
-        "libaudiofoundation",
+        "libaudiofoundation_system",
         "libaudioutils",
         "libbinder",
         "libcutils",
@@ -94,9 +105,9 @@ cc_library {
         "audiopolicy-types-aidl-cpp",
         "capture_state_listener-aidl-cpp",
         "libaudioclient_aidl_conversion",
-        "libaudiofoundation",
+        "libaudiofoundation_system",
     ],
-    header_libs: ["libaudioclient_headers"],
+    header_libs: ["libaudioclient_headers_system"],
 }
 
 cc_defaults {
@@ -111,7 +122,7 @@ cc_defaults {
         "framework-permission-aidl-cpp",
         "libaudio_aidl_conversion_common_cpp_system",
         "libaudioclient_aidl_conversion",
-        "libaudiofoundation",
+        "libaudiofoundation_system",
         "libaudiomanager",
         "libaudioutils",
         "libbinder",
@@ -122,11 +133,11 @@ cc_defaults {
         "libutils",
     ],
     header_libs: [
-        "libaudioclient_headers",
+        "libaudioclient_headers_system",
         "libmedia_headers",
     ],
     export_header_lib_headers: [
-        "libaudioclient_headers",
+        "libaudioclient_headers_system",
     ],
 
     include_dirs: [

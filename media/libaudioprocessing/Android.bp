@@ -8,12 +8,8 @@ package {
 }
 
 cc_defaults {
-    name: "libaudioprocessing_defaults",
-
+    name: "libaudioprocessing_defaults_common",
     export_include_dirs: ["include"],
-
-    header_libs: ["libaudioclient_headers"],
-
     shared_libs: [
         "libaudioutils",
         "libcutils",
@@ -46,9 +42,21 @@ cc_defaults {
     },
 }
 
+cc_defaults {
+    name: "libaudioprocessing_defaults",
+    defaults: ["libaudioprocessing_defaults_common"],
+    header_libs: ["libaudioclient_headers"],
+}
+
+cc_defaults {
+    name: "libaudioprocessing_defaults_system",
+    defaults: ["libaudioprocessing_defaults_common"],
+    header_libs: ["libaudioclient_headers_system"],
+}
+
 cc_library_shared {
     name: "libaudioprocessing",
-    defaults: ["libaudioprocessing_defaults"],
+    defaults: ["libaudioprocessing_defaults_system"],
 
     srcs: [
         "AudioMixer.cpp",
@@ -57,7 +65,7 @@ cc_library_shared {
     ],
 
     header_libs: [
-        "libaudiohal_headers",
+        "libaudiohal_headers_system",
         "libbase_headers",
         "libmedia_headers",
     ],
@@ -68,18 +76,15 @@ cc_library_shared {
         "libvibrator",
     ],
 
-    whole_static_libs: ["libaudioprocessing_base"],
+    whole_static_libs: ["libaudioprocessing_base_system"],
 
     export_shared_lib_headers: [
         "libvibrator",
     ],
 }
 
-cc_library_static {
-    name: "libaudioprocessing_base",
-    defaults: ["libaudioprocessing_defaults"],
-    vendor_available: true,
-
+filegroup {
+    name: "libaudioprocessing_base_files",
     srcs: [
         "AudioMixerBase.cpp",
         "AudioResampler.cpp",
@@ -87,6 +92,28 @@ cc_library_static {
         "AudioResamplerDyn.cpp",
         "AudioResamplerSinc.cpp",
     ],
+}
+
+cc_library_static {
+    name: "libaudioprocessing_base",
+    defaults: ["libaudioprocessing_defaults"],
+    vendor: true,
+    host_supported: false,
+
+    srcs: [":libaudioprocessing_base_files"],
+
+    arch: {
+        arm: {
+            instruction_set: "arm",
+        },
+    },
+}
+
+cc_library_static {
+    name: "libaudioprocessing_base_system",
+    defaults: ["libaudioprocessing_defaults_system"],
+
+    srcs: [":libaudioprocessing_base_files"],
 
     arch: {
         arm: {

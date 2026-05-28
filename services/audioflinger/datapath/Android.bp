@@ -50,8 +50,8 @@ cc_library {
     ],
 
     header_libs: [
-        "libaudioclient_headers",
-        "libaudiohal_headers",
+        "libaudioclient_headers_system",
+        "libaudiohal_headers_system",
         "liberror_headers",
     ],
 

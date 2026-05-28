@@ -19,7 +19,7 @@ cc_library {
         default: ["-DDISABLE_CAP_AIDL"],
     }),
     header_libs: [
-        "libaudiofoundation_headers",
+        "libaudiofoundation_headers_system",
         "libaudiopolicycapengine_config_headers",
         "libaudiopolicycommon",
         "libbase_headers",

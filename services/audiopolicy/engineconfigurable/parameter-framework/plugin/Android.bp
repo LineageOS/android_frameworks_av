@@ -22,7 +22,7 @@ cc_library_shared {
         "-fvisibility=hidden",
     ],
     header_libs: [
-        "libaudioclient_headers",
+        "libaudioclient_headers_system",
         "libaudiopolicycommon",
         "libaudiopolicyengine_interface_headers",
         "libaudiopolicyengineconfigurable_interface_headers",

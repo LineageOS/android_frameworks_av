@@ -12,7 +12,7 @@ cc_library_headers {
     name: "libaudiopolicycommon",
     host_supported: true,
     header_libs: [
-        "libaudiofoundation_headers",
+        "libaudiofoundation_headers_system",
     ],
     export_include_dirs: ["include"],
 }

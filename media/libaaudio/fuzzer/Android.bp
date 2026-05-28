@@ -45,7 +45,7 @@ cc_fuzz {
     ],
     static_libs: [
         "libaaudio",
-        "libaudiofoundation",
+        "libaudiofoundation_system",
         "libbase_ndk",
         "libcutils",
         "libjsoncpp",

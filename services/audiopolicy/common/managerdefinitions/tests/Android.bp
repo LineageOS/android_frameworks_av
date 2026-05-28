@@ -32,11 +32,11 @@ cc_test {
     ],
 
     static_libs: [
-        "libaudiofoundation",
+        "libaudiofoundation_system",
     ],
 
     header_libs: [
-        "libaudiofoundation_headers",
+        "libaudiofoundation_headers_system",
         "libaudiopolicycommon",
         "libaudiopolicymanager_interface_headers",
         "libaudio_system_headers",

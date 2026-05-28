@@ -383,7 +383,7 @@ cc_library {
         //"libsonivox",
         "libaconfig_storage_read_api_cc",
         "libandroidicu",
-        "libaudiofoundation",
+        "libaudiofoundation_system",
         "libcamera_client",
         "libcutils",
         "libdl",
@@ -399,7 +399,7 @@ cc_library {
 
     export_shared_lib_headers: [
         "libaudioclient",
-        "libaudiofoundation",
+        "libaudiofoundation_system",
         "libbinder",
         //"libsonivox",
         "framework-permission-aidl-cpp",

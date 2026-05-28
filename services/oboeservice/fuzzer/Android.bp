@@ -46,7 +46,7 @@ cc_fuzz {
         "libaudiobase",
         "libaudioclient_aidl_conversion",
         "libaudioflinger",
-        "libaudiofoundation",
+        "libaudiofoundation_system",
         "libaudioutils",
         "libbase",
         "libbinder",
@@ -64,7 +64,7 @@ cc_fuzz {
         "frameworks/av/services/oboeservice",
     ],
     header_libs: [
-        "libaudiohal_headers",
+        "libaudiohal_headers_system",
     ],
     cflags: [
         "-Wno-unused-parameter",
