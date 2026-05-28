@@ -592,6 +592,7 @@ status_t CCodecBufferChannel::queueInputBufferInternal(
         flags |= C2FrameData::FLAG_END_OF_STREAM;
     }
     if (usesFrameReassembler) {
+        std::lock_guard<std::mutex> lock(mParamsToBeSetLock);
         if (!items.empty()) {
             items.front()->input.configUpdate = std::move(mParamsToBeSet);
             mFrameIndex = (items.back()->input.ordinal.frameIndex + 1).peek();
@@ -610,7 +611,47 @@ status_t CCodecBufferChannel::queueInputBufferInternal(
             }
         }
 
-        work->input.configUpdate = std::move(mParamsToBeSet);
+        {
+            std::lock_guard<std::mutex> lock(mParamsToBeSetLock);
+            if (android::media::codec::provider_->agtm_metadata()) {
+                uint64_t frameIndex = work->input.ordinal.frameIndex.peeku();
+                if (!mParamsToBeSet.empty()) {
+                    std::lock_guard<std::mutex> lock(mPerFrameMetadatasLock);
+                    FrameMetadata &frameMeta = mPerFrameMetadatas[frameIndex];
+                    for (std::unique_ptr<C2Param> &param : mParamsToBeSet) {
+                        if (!param || !(*param)) {
+                            continue;
+                        }
+                        C2Param::Index index = param->index();
+                        if (param->forInput()) {
+                            index = index.withPort(true /* output */);
+                        }
+
+                        bool isLocal = false;
+                        {
+                            std::lock_guard<std::mutex> lock(mLocalParamIndicesLock);
+                            isLocal = mLocalParamIndices.count(index);
+                        }
+                        if (isLocal) {
+                            // Keep a copy of local params and convert to output.
+                            std::unique_ptr<C2Param> outputParam;
+                            if (param->forStream()) {
+                                outputParam = C2Param::CopyAsStream(*param, true /* output */,
+                                                                    param->stream());
+                            } else if (param->forPort()) {
+                                outputParam = C2Param::CopyAsPort(*param, true /* output */);
+                            } else {
+                                outputParam = C2Param::Copy(*param);
+                            }
+                            if (outputParam) {
+                                frameMeta.params.push_back(std::move(outputParam));
+                            }
+                        }
+                    }
+                }
+            }
+            work->input.configUpdate = std::move(mParamsToBeSet);
+        }
         if (tunnelFirstFrame) {
             C2StreamTunnelHoldRender::input tunnelHoldRender{
                 0u /* stream */,
@@ -679,11 +720,60 @@ status_t CCodecBufferChannel::setParameters(std::vector<std::unique_ptr<C2Param>
         ALOGD("[%s] setParameters is only supported in the running state.", mName);
         return -ENOSYS;
     }
-    mParamsToBeSet.insert(mParamsToBeSet.end(),
-                          std::make_move_iterator(params.begin()),
-                          std::make_move_iterator(params.end()));
+    {
+        std::lock_guard<std::mutex> lock(mParamsToBeSetLock);
+        mParamsToBeSet.insert(mParamsToBeSet.end(), std::make_move_iterator(params.begin()),
+                              std::make_move_iterator(params.end()));
+    }
     params.clear();
     return OK;
+}
+
+void CCodecBufferChannel::setLocalParamIndices(const std::set<C2Param::Index> &indices) {
+    std::lock_guard<std::mutex> lock(mLocalParamIndicesLock);
+    mLocalParamIndices = indices;
+}
+
+std::set<C2Param::Index> CCodecBufferChannel::getLocalParamIndices() {
+    std::lock_guard<std::mutex> lock(mLocalParamIndicesLock);
+    return mLocalParamIndices;
+}
+
+void CCodecBufferChannel::removeLocalParamIndices(const std::set<C2Param::Index> &indices) {
+    if (indices.empty()) {
+        return;
+    }
+    {
+        std::lock_guard<std::mutex> lock(mLocalParamIndicesLock);
+        for (C2Param::Index index : indices) {
+            mLocalParamIndices.erase(index);
+        }
+    }
+    {
+        std::lock_guard<std::mutex> lock(mPerFrameMetadatasLock);
+        for (auto &entry : mPerFrameMetadatas) {
+            FrameMetadata &frameMeta = entry.second;
+            std::vector<std::unique_ptr<C2Param>> filtered;
+            for (std::unique_ptr<C2Param> &param : frameMeta.params) {
+                if (param && indices.count(param->index()) == 0) {
+                    filtered.push_back(std::move(param));
+                }
+            }
+            frameMeta.params = std::move(filtered);
+        }
+    }
+}
+
+std::vector<std::unique_ptr<C2Param>> CCodecBufferChannel::getAndErasePerFrameParams(
+        c2_cntr64_t frameIndex) {
+    std::lock_guard<std::mutex> lock(mPerFrameMetadatasLock);
+    auto it = mPerFrameMetadatas.find(frameIndex.peeku());
+    if (it == mPerFrameMetadatas.end()) {
+        return {};
+    }
+    std::vector<std::unique_ptr<C2Param>> result = std::move(it->second.params);
+    mPerFrameMetadatas.erase(it);
+    return std::move(result);
 }
 
 status_t CCodecBufferChannel::attachBuffer(
@@ -2740,6 +2830,12 @@ void CCodecBufferChannel::release() {
 
 void CCodecBufferChannel::flush(const std::list<std::unique_ptr<C2Work>> &flushedWork) {
     ALOGV("[%s] flush", mName);
+    {
+        std::lock_guard<std::mutex> lock(mPerFrameMetadatasLock);
+        for (const std::unique_ptr<C2Work> &work : flushedWork) {
+            mPerFrameMetadatas.erase(work->input.ordinal.frameIndex.peeku());
+        }
+    }
     std::list<std::unique_ptr<C2Work>> configs;
     mInput.lock()->lastFlushIndex = mFrameIndex.load(std::memory_order_relaxed);
     {
