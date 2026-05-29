@@ -1086,6 +1086,16 @@ c2_status_t C2SoftApvEnc::setEncodeArgs(oapv_frms_t* inputFrames, const C2Graphi
             break;
         }
         case C2PlanarLayout::TYPE_RGBA: {
+            if (layout.planes[0].allocatedDepth == 8) {
+                uint16_t* dstY = (uint16_t*)inputFrames->frm[0].imgb->a[0];
+                uint16_t* dstUV = (uint16_t*)inputFrames->frm[0].imgb->a[1];
+                size_t dstYStride = inputFrames->frm[0].imgb->s[0] / 2;
+                size_t dstUVStride = inputFrames->frm[0].imgb->s[1] / 2;
+                convertRGBToP210(dstY, dstUV, (uint32_t*)(input->data()[0]),
+                                 layout.planes[layout.PLANE_Y].rowInc / 4, dstYStride, dstUVStride,
+                                 width, height, mColorAspects->matrix, mColorAspects->range);
+                break;
+            }
             [[fallthrough]];
         }
         case C2PlanarLayout::TYPE_YUVA: {
