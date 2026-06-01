@@ -529,21 +529,18 @@ void C2SoftXheAacEnc::process(
         ALOGV("put csd: %u bytes", ascSizeBytes);
         work->worklets.front()->output.configUpdate.push_back(std::move(csd));
 
-        // Send update in sample format, if it differs
-        if (mOutSampleRate != mIntf->getSampleRate()) {
-            C2StreamSampleRateInfo::output sampleRateInfo(0u, mOutSampleRate);
+        C2StreamSampleRateInfo::output sampleRateInfo(0u, mOutSampleRate);
 
-            std::vector<std::unique_ptr<C2SettingResult>> failures;
-            c2_status_t err = mIntf->config({ &sampleRateInfo }, C2_MAY_BLOCK, &failures);
-            if (err == C2_OK) {
-                work->worklets.front()->output.configUpdate.push_back(
-                        C2Param::Copy(sampleRateInfo));
-            } else {
-                ALOGE("Config Update failed");
-                mSignalledError = true;
-                work->result = C2_CORRUPTED;
-                return;
-            }
+        std::vector<std::unique_ptr<C2SettingResult>> failures;
+        c2_status_t err = mIntf->config({ &sampleRateInfo }, C2_MAY_BLOCK, &failures);
+        if (err == C2_OK) {
+            work->worklets.front()->output.configUpdate.push_back(
+                    C2Param::Copy(sampleRateInfo));
+        } else {
+            ALOGE("Config Update failed");
+            mSignalledError = true;
+            work->result = C2_CORRUPTED;
+            return;
         }
 
         mSentCodecSpecificData = true;
@@ -659,7 +656,7 @@ void C2SoftXheAacEnc::process(
             wView.reset(new C2WriteView(block->map().get()));
         }
 
-        IIS_XHEAACENC_AUINFO auInfo;
+        IIS_XHEAACENC_AUINFO auInfo{};
         int outBytes = 0;
         // in case of eos, allow feeding fewer samples, but ensure all channels are fed the same
         // amount
@@ -674,6 +671,9 @@ void C2SoftXheAacEnc::process(
 
         if (encoderErr < IIS_XHEAACENC_ERROR_FIRST) {
             if (outBytes > 0) {
+                ALOGV("Frame index = %llu: outBytes = %d, auSamplesValid = %u, "
+                        "isSyncFrame = %d", (unsigned long long)mOutIndex, outBytes,
+                        auInfo.auSamplesValid, (int)auInfo.isSyncFrame);
                 c2_cntr64_t currentFrameTimestampOutputTicks = *mNextFrameTimestampOutputTicks;
                 mNextFrameTimestampOutputTicks = currentFrameTimestampOutputTicks
                                                  + auInfo.auSamplesValid;
@@ -681,7 +681,8 @@ void C2SoftXheAacEnc::process(
                                            currentFrameTimestampOutputTicks);
 
                 if (auInfo.isSyncFrame == IIS_XHEAACENC_SYNCFRAME_IMMEDIATE_PLAY_OUT_FRAME) {
-                    ALOGV("Sync frame produced");
+                    ALOGV("Marking frame %llu as C2Config::SYNC_FRAME",
+                            (unsigned long long)mOutIndex);
                     outputBuffers.back().buffer->setInfo(
                             std::make_shared<C2StreamPictureTypeMaskInfo::output>(
                                     0u /* stream id */, C2Config::SYNC_FRAME));
