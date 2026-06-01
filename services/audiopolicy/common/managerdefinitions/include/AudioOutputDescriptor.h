@@ -337,6 +337,16 @@ public:
     // or the number of active clients with the same exclusive preferred device
     size_t sameExclusivePreferredDevicesCount() const;
 
+    /**
+     * @brief isLastActiveClientWithPreferredDevice Checks if the specified client is the last
+     * active client keeping its preferred device routing active on this output.
+     *
+     * @param client The client to check.
+     * @return true if the client is the last active client holding the preferred route,
+     *         false otherwise.
+     */
+    bool isLastActiveClientWithPreferredDevice(const sp<TrackClientDescriptor>& client) const;
+
     bool useHwGain() const
     {
         return !devices().isEmpty() ? devices().itemAt(0)->hasGainController() : false;

@@ -2692,6 +2692,7 @@ status_t AudioPolicyManager::startSource(const sp<SwAudioOutputDescriptor>& outp
             devices = getNewOutputDevices(outputDesc, false /*fromCache*/);
         }
         if (devices != outputDesc->devices()) {
+            ALOGD("%s: re-evaluating strategy routing for strategy %d", __func__, clientStrategy);
             checkStrategyRoute(clientStrategy, outputDesc->mIoHandle);
         }
     }
@@ -2972,15 +2973,19 @@ status_t AudioPolicyManager::stopSource(const sp<SwAudioOutputDescriptor>& outpu
                     }
             }
         }
-        bool forceDeviceUpdate = false;
-        if (client->hasPreferredDevice(true) &&
-                outputDesc->sameExclusivePreferredDevicesCount() < 2) {
-            checkStrategyRoute(client->strategy(), AUDIO_IO_HANDLE_NONE);
-            forceDeviceUpdate = true;
-        }
+        // If the stopping client has a preferred device, re-evaluate routing if it is the
+        // last active client keeping its preferred device routing active on this output.
+        const bool forceDeviceUpdate = client->hasPreferredDevice(true) &&
+                outputDesc->isLastActiveClientWithPreferredDevice(client);
 
         // decrement usage count of this stream on the output
         outputDesc->setClientActive(client, false);
+
+        if (forceDeviceUpdate) {
+            ALOGD("%s: re-evaluating strategy routing for strategy %d",
+                  __func__, client->strategy());
+            checkStrategyRoute(client->strategy(), AUDIO_IO_HANDLE_NONE);
+        }
 
         // store time at which the stream was stopped - see isStreamActive()
         if (outputDesc->getActivityCount(clientVolSrc) == 0 || forceDeviceUpdate) {
