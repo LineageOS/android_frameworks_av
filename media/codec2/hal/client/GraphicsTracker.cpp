@@ -397,6 +397,7 @@ c2_status_t GraphicsTracker::configureGraphics(const sp<Surface>& surface, uint3
         prevDequeueCommitted = prevDequeueRequested;
     }
     if (surface) {
+        surface->setAutoGenerationUpdate(false);
         ret = surface->setMaxDequeuedBufferCount(prevDequeueCommitted);
         if (ret != ::android::OK) {
             ALOGE("new surface maxDequeueBufferCount configure fail");
