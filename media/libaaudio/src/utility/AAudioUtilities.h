@@ -424,4 +424,20 @@ enum {
 };
 typedef int32_t privacy_sensitive_t;
 
+/**
+ * Checks if the given `aaudio_usage_t` is a system-reserved usage.
+ * Returns true if the usage is for system sounds, false otherwise.
+ */
+static inline bool isSystemUsage(aaudio_usage_t usage) {
+   switch(usage) {
+        case AAUDIO_SYSTEM_USAGE_EMERGENCY:
+        case AAUDIO_SYSTEM_USAGE_SAFETY:
+        case AAUDIO_SYSTEM_USAGE_VEHICLE_STATUS:
+        case AAUDIO_SYSTEM_USAGE_ANNOUNCEMENT:
+            return true;
+        default:
+            return false;
+    }
+}
+
 #endif //UTILITY_AAUDIO_UTILITIES_H
