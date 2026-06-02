@@ -2054,8 +2054,11 @@ void Camera3Device::notifyStatus(bool idle) {
             std::pair<int32_t, int32_t> mostRequestedFpsRange;
             std::map<int, StreamStats> streamStatsMap;
             int32_t errorState;
+            int32_t nightModeIndicator;
+            int32_t aeMode;
             mSessionStatsBuilder.buildAndReset(&requestCount, &resultErrorCount,
-                    &deviceError, &mostRequestedFpsRange, &streamStatsMap, &errorState);
+                    &deviceError, &mostRequestedFpsRange, &streamStatsMap, &errorState,
+                    &nightModeIndicator, &aeMode);
             for (size_t i = 0; i < streamIds.size(); i++) {
                 int streamId = streamIds[i];
                 auto stats = streamStatsMap.find(streamId);
@@ -2074,7 +2077,8 @@ void Camera3Device::notifyStatus(bool idle) {
                 }
             }
             listener->notifyIdle(requestCount, resultErrorCount, deviceError,
-                mostRequestedFpsRange, streamStats, errorState);
+                mostRequestedFpsRange, streamStats, errorState,
+                nightModeIndicator, aeMode);
         } else {
             res = listener->notifyActive(sessionMaxPreviewFps);
         }
@@ -4807,6 +4811,18 @@ int32_t Camera3Device::getErrorState() {
     Mutex::Autolock il(mInterfaceLock);
     Mutex::Autolock l(mLock);
     return mSessionStatsBuilder.getErrorState();
+}
+
+int32_t Camera3Device::getNightModeIndicator() {
+    Mutex::Autolock il(mInterfaceLock);
+    Mutex::Autolock l(mLock);
+    return mSessionStatsBuilder.getNightModeIndicator();
+}
+
+int32_t Camera3Device::getAeMode() {
+    Mutex::Autolock il(mInterfaceLock);
+    Mutex::Autolock l(mLock);
+    return mSessionStatsBuilder.getAeMode();
 }
 
 void Camera3Device::RequestThread::cleanUpFailedRequests(bool sendRequestError) {

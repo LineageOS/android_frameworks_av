@@ -2691,7 +2691,8 @@ void CameraDeviceClient::notifyIdle(
         int64_t requestCount, int64_t resultErrorCount, bool deviceError,
         std::pair<int32_t, int32_t> mostRequestedFpsRange,
         const std::vector<hardware::CameraStreamStats>& streamStats,
-        int32_t errorState) {
+        int32_t errorState, int32_t nightModeIndicator,
+        int32_t aeMode) {
     // Thread safe. Don't bother locking.
     sp<hardware::camera2::ICameraDeviceCallbacks> remoteCb = getRemoteCallback();
 
@@ -2716,7 +2717,10 @@ void CameraDeviceClient::notifyIdle(
             mRunningSessionStats.mUserTag,
             mRunningSessionStats.mVideoStabilizationMode,
             mRunningSessionStats.mUsedUltraWide,
-            mRunningSessionStats.mUsedSettingsOverrideZoom, errorState);
+            mRunningSessionStats.mUsedSettingsOverrideZoom,
+            errorState,
+            nightModeIndicator,
+            aeMode);
 }
 
 void CameraDeviceClient::notifyShutter(const CaptureResultExtras& resultExtras,
@@ -2849,11 +2853,15 @@ void CameraDeviceClient::detachDevice() {
 
     bool hasDeviceError = mDevice->hasDeviceError();
     int32_t deviceErrorState = mDevice->getErrorState();
+    int32_t nightModeIndicator = mDevice->getNightModeIndicator();
+    int32_t aeMode = mDevice->getAeMode();
     Camera2ClientBase::detachDevice();
 
     int32_t closeLatencyMs = ns2ms(systemTime() - startTime);
     mCameraServiceProxyWrapper->logClose(mCameraIdStr, closeLatencyMs, hasDeviceError,
-        deviceErrorState);
+        deviceErrorState,
+        nightModeIndicator,
+        aeMode);
 }
 
 size_t CameraDeviceClient::writeResultMetadataIntoResultQueue(

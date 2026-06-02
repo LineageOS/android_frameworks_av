@@ -51,13 +51,17 @@ void SessionStatsBuilder::buildAndReset(int64_t* requestCount,
         int64_t* errorResultCount, bool* deviceError,
         std::pair<int32_t, int32_t>* mostRequestedFpsRange,
         std::map<int, StreamStats>* statsMap,
-        int32_t* errorState) {
+        int32_t* errorState,
+        int32_t* nightModeIndicator,
+        int32_t* aeMode) {
     std::lock_guard<std::mutex> l(mLock);
     *requestCount = mRequestCount;
     *errorResultCount = mErrorResultCount;
     *deviceError = mDeviceError;
     *statsMap = mStatsMap;
     *errorState = mErrorState;
+    *nightModeIndicator = mNightModeIndicator;
+    *aeMode = mAeMode;
 
     int32_t minFps = 0, maxFps = 0;
     if (mRequestedFpsRangeHistogram.size() > 0) {
@@ -80,6 +84,8 @@ void SessionStatsBuilder::buildAndReset(int64_t* requestCount,
     mUserTag.clear();
     mRequestedFpsRangeHistogram.clear();
     mErrorState = 0;
+    mNightModeIndicator = ANDROID_EXTENSION_NIGHT_MODE_INDICATOR_UNKNOWN;
+    mAeMode = -1;
 
     for (auto& streamStats : mStatsMap) {
         StreamStats& streamStat = streamStats.second;
@@ -149,6 +155,31 @@ void SessionStatsBuilder::onDeviceError(int32_t errorState) {
 int32_t SessionStatsBuilder::getErrorState() {
     std::lock_guard<std::mutex> l(mLock);
     return mErrorState;
+}
+
+void SessionStatsBuilder::setNightModeIndicator(int32_t indicator) {
+    std::lock_guard<std::mutex> l(mLock);
+    if (indicator == ANDROID_EXTENSION_NIGHT_MODE_INDICATOR_ON) {
+        mNightModeIndicator = ANDROID_EXTENSION_NIGHT_MODE_INDICATOR_ON;
+    } else if (indicator == ANDROID_EXTENSION_NIGHT_MODE_INDICATOR_OFF &&
+               mNightModeIndicator == ANDROID_EXTENSION_NIGHT_MODE_INDICATOR_UNKNOWN) {
+        mNightModeIndicator = ANDROID_EXTENSION_NIGHT_MODE_INDICATOR_OFF;
+    }
+}
+
+void SessionStatsBuilder::setAeMode(int32_t mode) {
+    std::lock_guard<std::mutex> l(mLock);
+    mAeMode = mode;
+}
+
+int32_t SessionStatsBuilder::getNightModeIndicator() {
+    std::lock_guard<std::mutex> l(mLock);
+    return mNightModeIndicator;
+}
+
+int32_t SessionStatsBuilder::getAeMode() {
+    std::lock_guard<std::mutex> l(mLock);
+    return mAeMode;
 }
 
 void SessionStatsBuilder::incFpsRequestedCount(int32_t minFps, int32_t maxFps,

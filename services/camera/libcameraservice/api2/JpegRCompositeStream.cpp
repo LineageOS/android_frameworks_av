@@ -1027,8 +1027,11 @@ void JpegRCompositeStream::getStreamStats(hardware::CameraStreamStats* streamSta
     std::map<int, StreamStats> stats;
     std::pair<int32_t, int32_t> mostRequestedFps;
     int32_t errorState;
+    int32_t nightModeIndicator;
+    int32_t aeMode;
     mSessionStatsBuilder.buildAndReset(&streamStats->mRequestCount, &streamStats->mErrorCount,
-            &deviceError, &mostRequestedFps, &stats, &errorState);
+            &deviceError, &mostRequestedFps, &stats, &errorState,
+            &nightModeIndicator, &aeMode);
     if (stats.find(mP010StreamId) != stats.end()) {
         streamStats->mWidth = mBlobWidth;
         streamStats->mHeight = mBlobHeight;

@@ -67,7 +67,8 @@ class AidlCamera3SharedDevice :
     virtual void notifyIdle(int64_t requestCount, int64_t resultError, bool deviceError,
             std::pair<int32_t, int32_t> mostRequestedFpsRange,
             const std::vector<hardware::CameraStreamStats>& streamStats,
-            int32_t errorState) override;
+            int32_t errorState, int32_t nightModeIndicator,
+            int32_t aeMode) override;
     virtual void notifyShutter(const CaptureResultExtras &resultExtras,
             nsecs_t timestamp) override;
     virtual void notifyRequestQueueEmpty() {};

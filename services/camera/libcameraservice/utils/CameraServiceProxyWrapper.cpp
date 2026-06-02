@@ -62,7 +62,8 @@ void CameraServiceProxyWrapper::CameraSessionStatsWrapper::onOpen(
 
 void CameraServiceProxyWrapper::CameraSessionStatsWrapper::onClose(
     sp<hardware::ICameraServiceProxy>& proxyBinder, int32_t latencyMs,
-    bool deviceError, int32_t errorState) {
+    bool deviceError, int32_t errorState,
+    int32_t nightModeIndicator, int32_t aeMode) {
     Mutex::Autolock l(mLock);
 
     mSessionStats.mNewCameraState = CameraSessionStats::CAMERA_STATE_CLOSED;
@@ -70,6 +71,8 @@ void CameraServiceProxyWrapper::CameraSessionStatsWrapper::onClose(
     mSessionStats.mDeviceError = deviceError;
     mSessionStats.mSessionIndex = 0;
     mSessionStats.mErrorState = errorState;
+    mSessionStats.mExtensionNightModeIndicator = nightModeIndicator;
+    mSessionStats.mAeMode = aeMode;
     updateProxyDeviceState(proxyBinder);
 }
 
@@ -106,7 +109,9 @@ void CameraServiceProxyWrapper::CameraSessionStatsWrapper::onIdle(
         int64_t requestCount, int64_t resultErrorCount, bool deviceError,
         const std::string& userTag, int32_t videoStabilizationMode, bool usedUltraWide,
         bool usedZoomOverride, std::pair<int32_t, int32_t> mostRequestedFpsRange,
-        const std::vector<hardware::CameraStreamStats>& streamStats, int32_t errorState) {
+        const std::vector<hardware::CameraStreamStats>& streamStats,
+        int32_t errorState,
+        int32_t nightModeIndicator, int32_t aeMode) {
     Mutex::Autolock l(mLock);
 
     mSessionStats.mNewCameraState = CameraSessionStats::CAMERA_STATE_IDLE;
@@ -119,6 +124,8 @@ void CameraServiceProxyWrapper::CameraSessionStatsWrapper::onIdle(
     mSessionStats.mUsedZoomOverride = usedZoomOverride;
     mSessionStats.mMostRequestedFpsRange = mostRequestedFpsRange;
     mSessionStats.mStreamStats = streamStats;
+    mSessionStats.mExtensionNightModeIndicator = nightModeIndicator;
+    mSessionStats.mAeMode = aeMode;
     mSessionStats.mErrorState = errorState;
 
     updateProxyDeviceState(proxyBinder);
@@ -409,7 +416,9 @@ void CameraServiceProxyWrapper::logIdle(const std::string& id,
         int64_t requestCount, int64_t resultErrorCount, bool deviceError,
         const std::string& userTag, int32_t videoStabilizationMode, bool usedUltraWide,
         bool usedZoomOverride, std::pair<int32_t, int32_t> mostRequestedFpsRange,
-        const std::vector<hardware::CameraStreamStats>& streamStats, int32_t errorState) {
+        const std::vector<hardware::CameraStreamStats>& streamStats,
+        int32_t errorState,
+        int32_t nightModeIndicator, int32_t aeMode) {
     std::shared_ptr<CameraSessionStatsWrapper> sessionStats;
     {
         Mutex::Autolock l(mLock);
@@ -422,10 +431,11 @@ void CameraServiceProxyWrapper::logIdle(const std::string& id,
     }
 
     ALOGV("%s: id %s, requestCount %" PRId64 ", resultErrorCount %" PRId64 ", deviceError %d"
-            ", userTag %s, videoStabilizationMode %d, most common FPS [%d,%d], errorState %d",
+            ", userTag %s, videoStabilizationMode %d, most common FPS [%d,%d], errorState %d"
+            ", nightmode %d, aeMode %d",
             __FUNCTION__, id.c_str(), requestCount, resultErrorCount, deviceError, userTag.c_str(),
             videoStabilizationMode, mostRequestedFpsRange.first, mostRequestedFpsRange.second,
-            errorState);
+            errorState, nightModeIndicator, aeMode);
     for (size_t i = 0; i < streamStats.size(); i++) {
         ALOGV("%s: streamStats[%zu]: w %d h %d, requestedCount %" PRId64 ", dropCount %"
                 PRId64 ", startTimeMs %d" ,
@@ -437,7 +447,9 @@ void CameraServiceProxyWrapper::logIdle(const std::string& id,
     sp<hardware::ICameraServiceProxy> proxyBinder = getCameraServiceProxy();
     sessionStats->onIdle(proxyBinder, requestCount, resultErrorCount, deviceError, userTag,
             videoStabilizationMode, usedUltraWide, usedZoomOverride,
-            mostRequestedFpsRange, streamStats, errorState);
+            mostRequestedFpsRange, streamStats,
+            errorState,
+            nightModeIndicator, aeMode);
 }
 
 void CameraServiceProxyWrapper::logOpen(const std::string& id, int facing,
@@ -474,7 +486,8 @@ void CameraServiceProxyWrapper::logOpen(const std::string& id, int facing,
 }
 
 void CameraServiceProxyWrapper::logClose(const std::string& id, int32_t latencyMs,
-        bool deviceError, int32_t errorState) {
+        bool deviceError, int32_t errorState,
+        int32_t nightModeIndicator, int32_t aeMode) {
     std::shared_ptr<CameraSessionStatsWrapper> sessionStats;
     {
         Mutex::Autolock l(mLock);
@@ -495,10 +508,13 @@ void CameraServiceProxyWrapper::logClose(const std::string& id, int32_t latencyM
         ALOGV("%s: Erasing id %s, deviceError %d", __FUNCTION__, id.c_str(), deviceError);
     }
 
-    ALOGV("%s: id %s, latencyMs %d, deviceError %d", __FUNCTION__,
-            id.c_str(), latencyMs, deviceError);
+    ALOGV("%s: id %s, latencyMs %d, deviceError %d, nightmode %d, "
+            "aeMode %d", __FUNCTION__,
+            id.c_str(), latencyMs, deviceError, nightModeIndicator,
+            aeMode);
     sp<hardware::ICameraServiceProxy> proxyBinder = getCameraServiceProxy();
-    sessionStats->onClose(proxyBinder, latencyMs, deviceError, errorState);
+    sessionStats->onClose(proxyBinder, latencyMs, deviceError, errorState,
+            nightModeIndicator, aeMode);
 }
 
 bool CameraServiceProxyWrapper::isCameraDisabled(int userId) {

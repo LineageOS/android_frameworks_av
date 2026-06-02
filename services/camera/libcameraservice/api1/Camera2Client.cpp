@@ -523,7 +523,9 @@ binder::Status Camera2Client::disconnect() {
 
     int32_t closeLatencyMs = ns2ms(systemTime() - startTime);
     mCameraServiceProxyWrapper->logClose(mCameraIdStr, closeLatencyMs, hasDeviceError,
-        deviceErrorState);
+        deviceErrorState,
+        0 /*nightModeIndicator*/,
+        -1 /*aeMode*/);
 
     return res;
 }
