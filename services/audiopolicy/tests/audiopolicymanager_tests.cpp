@@ -6055,6 +6055,96 @@ TEST_F(AudioPolicyManagerTestHwAudioSource, HardwareVolume) {
     mManager->stopAudioSource(sourceId);
 }
 
+TEST_F(AudioPolicyManagerTestWithConfigurationFile, StopSourceWithSharedPreferredDevice) {
+    // Connect a USB headset so that we have an alternative higher-priority output mix
+    const std::string address = "card=1;device=0";
+    mClient->addSupportedFormat(AUDIO_FORMAT_PCM_16_BIT);
+    mClient->addSupportedChannelMask(AUDIO_CHANNEL_OUT_STEREO);
+    mClient->addSupportedSamplingRate(k48000SamplingRate);
+    ASSERT_EQ(NO_ERROR,
+              mManager->setDeviceConnectionState(AUDIO_DEVICE_OUT_USB_HEADSET,
+                                                 AUDIO_POLICY_DEVICE_STATE_AVAILABLE,
+                                                 address.c_str(), "", AUDIO_FORMAT_DEFAULT));
+
+    auto devices = mManager->getAvailableOutputDevices();
+    audio_port_handle_t usbHeadsetPortId = AUDIO_PORT_HANDLE_NONE;
+    audio_port_handle_t speakerPortId = AUDIO_PORT_HANDLE_NONE;
+    for (auto device : devices) {
+        if (device->type() == AUDIO_DEVICE_OUT_USB_HEADSET) {
+            usbHeadsetPortId = device->getId();
+        } else if (device->type() == AUDIO_DEVICE_OUT_SPEAKER) {
+            speakerPortId = device->getId();
+        }
+    }
+    ASSERT_NE(AUDIO_PORT_HANDLE_NONE, usbHeadsetPortId);
+    ASSERT_NE(AUDIO_PORT_HANDLE_NONE, speakerPortId);
+
+    const uid_t uid = 1234;
+    audio_attributes_t mediaAttr = AUDIO_ATTRIBUTES_INITIALIZER;
+    mediaAttr.usage = AUDIO_USAGE_MEDIA;
+    mediaAttr.content_type = AUDIO_CONTENT_TYPE_MUSIC;
+
+    // Start Client 1 with preferred device Speaker (lower priority) on primary output mix
+    audio_io_handle_t output1 = AUDIO_IO_HANDLE_NONE;
+    audio_port_handle_t portId1 = AUDIO_PORT_HANDLE_NONE;
+    DeviceIdVector selectedDeviceIds1 = {speakerPortId};
+    ASSERT_NO_FATAL_FAILURE(getOutputForAttr(&selectedDeviceIds1, AUDIO_FORMAT_PCM_16_BIT,
+                                             AUDIO_CHANNEL_OUT_STEREO, k48000SamplingRate,
+                                             AUDIO_OUTPUT_FLAG_NONE, &output1, &portId1,
+                                             mediaAttr, AUDIO_SESSION_NONE, uid));
+    float volume;
+    bool muted;
+    ASSERT_EQ(NO_ERROR, mManager->startOutput(portId1, &volume, &muted));
+
+    // Start Client 2 with preferred device Speaker (lower priority) on the same output mix
+    audio_io_handle_t output2 = AUDIO_IO_HANDLE_NONE;
+    audio_port_handle_t portId2 = AUDIO_PORT_HANDLE_NONE;
+    DeviceIdVector selectedDeviceIds2 = {speakerPortId};
+    ASSERT_NO_FATAL_FAILURE(getOutputForAttr(&selectedDeviceIds2, AUDIO_FORMAT_PCM_16_BIT,
+                                             AUDIO_CHANNEL_OUT_STEREO, k48000SamplingRate,
+                                             AUDIO_OUTPUT_FLAG_NONE, &output2, &portId2,
+                                             mediaAttr, AUDIO_SESSION_NONE, uid));
+    ASSERT_EQ(output1, output2);
+    ASSERT_EQ(NO_ERROR, mManager->startOutput(portId2, &volume, &muted));
+
+    // Start Client 3 with NO preferred device. Since Client 1 and Client 2 are active with
+    // preferred device Speaker, and all are the same UID, the engine routes Strategy 0 to Speaker.
+    // Thus Client 3 ends up on Speaker (primary output).
+    audio_io_handle_t output3 = AUDIO_IO_HANDLE_NONE;
+    audio_port_handle_t portId3 = AUDIO_PORT_HANDLE_NONE;
+    DeviceIdVector selectedDeviceIds3 = {};
+    ASSERT_NO_FATAL_FAILURE(getOutputForAttr(&selectedDeviceIds3, AUDIO_FORMAT_PCM_16_BIT,
+                                             AUDIO_CHANNEL_OUT_STEREO, k48000SamplingRate,
+                                             AUDIO_OUTPUT_FLAG_NONE, &output3, &portId3,
+                                             mediaAttr, AUDIO_SESSION_NONE, uid));
+    ASSERT_EQ(output1, output3);
+    ASSERT_EQ(NO_ERROR, mManager->startOutput(portId3, &volume, &muted));
+
+    // Reset the invalidate tracks counter
+    mClient->resetInvalidateTracksCounter();
+
+    // Stop Client 1 (preferred device Speaker, but Client 2 is still active with preferred
+    // device Speaker)
+    ASSERT_EQ(NO_ERROR, mManager->stopOutput(portId1));
+
+    // Verify that track invalidation WAS completely SKIPPED.
+    EXPECT_EQ(0, mClient->getInvalidateTracksCounter());
+
+    // Stop Client 2 (the last active client with preferred device Speaker)
+    ASSERT_EQ(NO_ERROR, mManager->stopOutput(portId2));
+
+    // Verify that strategy routing re-evaluated and moved Client 3's stream to USB Headset.
+    // Since USB Headset is a different output descriptor (usb_headset output 1),
+    // Client 3's stream MUST be invalidated.
+    EXPECT_GT(mClient->getInvalidateTracksCounter(), 0);
+
+    // Disconnect the USB headset to clean up
+    ASSERT_EQ(NO_ERROR,
+              mManager->setDeviceConnectionState(AUDIO_DEVICE_OUT_USB_HEADSET,
+                                                 AUDIO_POLICY_DEVICE_STATE_UNAVAILABLE,
+                                                 address.c_str(), "", AUDIO_FORMAT_DEFAULT));
+}
+
 int main(int argc, char** argv) {
     ::testing::InitGoogleTest(&argc, argv);
     ::testing::UnitTest::GetInstance()->listeners().Append(new TestExecutionTracer());

@@ -239,6 +239,20 @@ public:
         return mRoutingUpdatedUpdateCount;
     }
 
+    status_t invalidateTracks(const std::vector<audio_port_handle_t>& portIds) override {
+        ALOGD("%s: called with %zu tracks", __func__, portIds.size());
+        mInvalidateTracksCount++;
+        return NO_ERROR;
+    }
+
+    void resetInvalidateTracksCounter() {
+        mInvalidateTracksCount = 0;
+    }
+
+    size_t getInvalidateTracksCounter() const {
+        return mInvalidateTracksCount;
+    }
+
     void onVolumeRangeInitRequest() override {
 
     }
@@ -429,6 +443,7 @@ private:
     std::set<std::string> mAllowedModuleNames;
     size_t mAudioPortListUpdateCount = 0;
     size_t mRoutingUpdatedUpdateCount = 0;
+    size_t mInvalidateTracksCount = 0;
     std::vector<struct audio_port_v7> mConnectedDevicePorts;
     std::vector<struct audio_port_v7> mDisconnectedDevicePorts;
     std::set<audio_format_t> mSupportedFormats;
