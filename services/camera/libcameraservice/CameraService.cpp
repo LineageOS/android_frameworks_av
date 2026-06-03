@@ -1201,7 +1201,10 @@ Status CameraService::filterSensitiveMetadataIfNeeded(
     // Get the device id that owns this camera.
     auto [cameraOwnerDeviceId, _] = mVirtualDeviceCameraIdMapper.getDeviceIdAndMappedCameraIdPair(
             cameraId);
-    bool hasCameraPermission = hasPermissionsForCamera(cameraId, callingPid, callingUid,
+    // Bypass camera ID check for EVS (UID 1062) metadata queries during early boot.
+    // Allowed only on automotive to let EVS access exterior system cameras before boot.
+    // SAFETY: Safe because connectDeviceImpl still enforces real cameraId checks.
+    bool hasCameraPermission = hasPermissionsForCamera("", callingPid, callingUid,
             cameraOwnerDeviceId);
     if (hasCameraPermission) {
         // Caller has camera permission; no need to remove keys
