@@ -181,13 +181,18 @@ StreamHalAidl::~StreamHalAidl() {
 status_t StreamHalAidl::close() {
     AUGMENT_LOG(D);
     if (!mStream) return NO_INIT;
+    {
+        std::lock_guard l(mCommandReplyLock);
+        std::lock_guard l2(mLock);
+        mLifecycleState = LifecycleState::CLOSING;
+    }
     ndk::ScopedAStatus status = serializeCall(mStream, &Stream::close);
     if (status.isOk()) {
         if (auto handler = mStreamCloseHandler.promote(); handler != nullptr) {
             handler->streamClosed(sp<StreamHalInterface>::fromExisting(this));
         }
         std::lock_guard l(mLock);
-        mIsClosed = true;
+        mLifecycleState = LifecycleState::CLOSED;
     }
     AUGMENT_LOG_IF(E, !status.isOk(), "status %s", status.getDescription().c_str());
     return statusTFromBinderStatus(status);
@@ -946,7 +951,7 @@ status_t StreamHalAidl::sendCommand(
         bool safeFromNonWorkerThread, StatePositions* statePositions) {
     {
         std::lock_guard l(mLock);
-        if (mIsClosed) return DEAD_OBJECT;
+        if (mLifecycleState != LifecycleState::OPEN) return DEAD_OBJECT;
     }
 
     // Add timeCheck only for start command (pause, flush checked at caller).
@@ -965,6 +970,10 @@ status_t StreamHalAidl::sendCommand(
     StreamDescriptor::Reply localReply{};
     {
         std::lock_guard l(mCommandReplyLock);
+        {
+            std::lock_guard l2(mLock);
+            if (mLifecycleState != LifecycleState::OPEN) return DEAD_OBJECT;
+        }
         if (!mContext.getCommandMQ()->writeBlocking(&command, 1)) {
             AUGMENT_LOG(E, "failed to write command %s to MQ", command.toString().c_str());
             return NOT_ENOUGH_DATA;
