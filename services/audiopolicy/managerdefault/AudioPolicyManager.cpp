@@ -891,6 +891,22 @@ bool AudioPolicyManager::isDeviceOfModule(
     return false;
 }
 
+void AudioPolicyManager::updateTelephonyRxOutputDevice(uint32_t delayMs) {
+    if (mCallRxSourceClient == nullptr) {
+        return;
+    }
+    if (mCallRxSourceClient->useSwBridge()) {
+        ALOGD("%s, no need to update when using sw bridge", __func__);
+        return;
+    }
+    if (auto desc = mCallRxSourceClient->swOutput().promote(); desc != nullptr) {
+        ALOGD("%s update rx output(%d) device=%s", __func__, desc->mIoHandle,
+                mCallRxSourceClient->sinkDevice()->toString().c_str());
+        setOutputDevices(__func__, desc, DeviceVector(mCallRxSourceClient->sinkDevice()),
+                         true /*force*/, delayMs);
+    }
+}
+
 void AudioPolicyManager::connectTelephonyRxAudioSource(uint32_t delayMs)
 {
     const auto aa = mEngine->getAttributesForStreamType(AUDIO_STREAM_VOICE_CALL);
@@ -914,6 +930,7 @@ void AudioPolicyManager::connectTelephonyRxAudioSource(uint32_t delayMs)
                   mCallRxSourceClient->portId(),
                   mCallRxSourceClient->srcDevice()->toString().c_str(),
                   mCallRxSourceClient->sinkDevice()->toString().c_str());
+            updateTelephonyRxOutputDevice(delayMs);
             return;
         } else {
             disconnectTelephonyAudioSource(mCallRxSourceClient);
@@ -934,6 +951,10 @@ void AudioPolicyManager::connectTelephonyRxAudioSource(uint32_t delayMs)
         mCallRxSourceClient->sinkDevice()->toString().c_str());
     ALOGE_IF(mCallRxSourceClient == nullptr,
              "%s failed to start Telephony Rx AudioSource", __func__);
+
+    if (status == NO_ERROR) {
+        updateTelephonyRxOutputDevice(delayMs);
+    }
 }
 
 void AudioPolicyManager::disconnectTelephonyAudioSource(sp<SourceClientDescriptor> &clientDesc)
@@ -4826,8 +4847,13 @@ void AudioPolicyManager::updateCallAndOutputRouting(bool forceVolumeReeval, uint
     for (size_t i = 0; i < mOutputs.size(); i++) {
         sp<SwAudioOutputDescriptor> outputDesc = mOutputs.valueAt(i);
         DeviceVector newDevices = getNewOutputDevices(outputDesc, true /*fromCache*/);
+        // It is no need to update output devices if the phone is in call and
+        // 1. the output is primary and it is using primary output for call routing or
+        // 2. the output is telephony tx or
+        // 3. the output is telephone rx.
         if ((mEngine->getPhoneState() != AUDIO_MODE_IN_CALL) ||
-                (outputDesc != mPrimaryOutput && !isTelephonyRxOrTx(outputDesc))) {
+                (!(outputDesc == mPrimaryOutput && mCallRxSourceClient == nullptr) &&
+                 !isTelephonyRxOrTx(outputDesc))) {
             // As done in setDeviceConnectionState, we could also fix default device issue by
             // preventing the force re-routing in case of default dev that distinguishes on address.
             // Let's give back to engine full device choice decision however.
