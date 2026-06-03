@@ -2875,11 +2875,18 @@ std::shared_ptr<Codec2Client> Codec2Client::CreateFromService(
 
 std::vector<std::shared_ptr<Codec2Client>> Codec2Client::
         CreateFromAllServices() {
-    std::vector<std::shared_ptr<Codec2Client>> clients(
-            GetServiceNames().size());
-    for (size_t i = GetServiceNames().size(); i > 0; ) {
-        --i;
-        clients[i] = _CreateFromIndex(i);
+    std::vector<std::shared_ptr<Codec2Client>> clients;
+    const std::vector<std::string>& serviceNames = GetServiceNames();
+    const size_t numServices = serviceNames.size();
+    clients.reserve(numServices);
+    for (size_t i = 0; i < numServices; ++i) {
+        std::shared_ptr<Codec2Client> client = _CreateFromIndex(i);
+        if (client == nullptr) {
+            LOG(WARNING) << "CreateFromAllServices() -- service \""
+                         << serviceNames[i] << "\" is unavailable.";
+            continue;
+        }
+        clients.push_back(std::move(client));
     }
     return clients;
 }
