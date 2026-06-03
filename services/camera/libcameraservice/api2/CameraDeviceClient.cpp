@@ -1290,7 +1290,7 @@ binder::Status CameraDeviceClient::createStreamLocked(
         if (index != NAME_NOT_FOUND) {
             std::string msg = std::string("Camera ") + mCameraIdStr
                     + ": Surface already has a stream created for it (ID "
-                    + std::to_string(index) + ")";
+                    + std::to_string(mStreamMap.valueAt(index).streamId()) + ")";
             ALOGW("%s: %s", __FUNCTION__, msg.c_str());
             return STATUS_ERROR(CameraService::ERROR_ALREADY_EXISTS, msg.c_str());
         }
@@ -2231,8 +2231,8 @@ binder::Status CameraDeviceClient::finalizeOutputConfigurations(int32_t streamId
         ssize_t index = mStreamMap.indexOfKey(surfaceKey);
         if (index != NAME_NOT_FOUND) {
             ALOGV("Camera %s: Surface already has a stream created "
-                  " for it (ID %zd)",
-                  mCameraIdStr.c_str(), index);
+                  " for it (ID %d)",
+                  mCameraIdStr.c_str(), mStreamMap.valueAt(index).streamId());
             continue;
         }
 
