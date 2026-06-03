@@ -46,6 +46,8 @@
 #include <media/omx/1.0/WOmxNode.h>
 #include <media/openmax/OMX_Core.h>
 #include <media/openmax/OMX_IndexExt.h>
+#include <android/binder_libbinder.h>
+#include <android/binder_auto_utils.h>
 #include <media/stagefright/foundation/avc_utils.h>
 #include <media/stagefright/foundation/AUtils.h>
 #include <media/stagefright/aidlpersistentsurface/AidlGraphicBufferSource.h>
@@ -1332,7 +1334,12 @@ void CCodec::allocate(const sp<MediaCodecInfo> &codecInfo) {
     std::string storeName = mClient->getServiceName();
     mCodecResources = std::make_unique<CCodecResources>(storeName);
 
-    mCallback->onComponentAllocated(componentName.c_str());
+    sp<IBinder> componentBinder = nullptr;
+    if (Codec2Client::IsAidlSelected()) {
+        componentBinder = AIBinder_toPlatformBinder(comp->getAidlBase().get());
+    }
+
+    mCallback->onComponentAllocated(componentName.c_str(), componentBinder);
 }
 
 void CCodec::initiateConfigureComponent(const sp<AMessage> &format) {

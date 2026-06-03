@@ -552,6 +552,8 @@ struct Codec2Client::Component : public Codec2Client::Configurable {
             const std::shared_ptr<Listener> &listener,
             const std::shared_ptr<Component> &comp);
 
+    ::ndk::SpAIBinder getAidlBase() const;
+
     // base cannot be null.
     Component(const sp<HidlBase>& base);
     Component(const sp<HidlBase1_1>& base);

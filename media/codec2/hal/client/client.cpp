@@ -3353,6 +3353,10 @@ Codec2Client::Component::~Component() {
     }
 }
 
+::ndk::SpAIBinder Codec2Client::Component::getAidlBase() const {
+    return mAidlBase ? mAidlBase->asBinder() : ::ndk::SpAIBinder();
+}
+
 c2_status_t Codec2Client::Component::createBlockPool(
         C2Allocator::id_t id,
         C2BlockPool::local_id_t* blockPoolId,

@@ -47,6 +47,7 @@
 #include <android/binder_manager.h>
 #include <android/dlext.h>
 #include <android-base/stringprintf.h>
+#include <binder/IBinder.h>
 #include <binder/IMemory.h>
 #include <binder/IServiceManager.h>
 #include <binder/MemoryDealer.h>
@@ -441,6 +442,7 @@ struct MediaCodec::ResourceManagerServiceProxy :
     void removeClient();
     void markClientForPendingRemoval();
     bool reclaimResource(const std::vector<MediaResourceParcel> &resources);
+    void setClientHandle(const sp<IBinder> &clientHandle);
     void notifyClientCreated();
     void notifyClientStarted(ClientConfigParcel& clientConfig);
     void notifyClientStopped(ClientConfigParcel& clientConfig);
@@ -778,6 +780,17 @@ bool MediaCodec::ResourceManagerServiceProxy::reclaimResource(
     return status.isOk() && success;
 }
 
+void MediaCodec::ResourceManagerServiceProxy::setClientHandle(const sp<IBinder> &clientHandle) {
+    std::scoped_lock lock{mLock};
+    std::shared_ptr<IResourceManagerService> service = getService_l();
+    if (service == nullptr) {
+        ALOGW("Service isn't available");
+        return;
+    }
+    ::ndk::SpAIBinder ndkHandle(AIBinder_fromPlatformBinder(clientHandle));
+    service->setClientHandle(getClientInfo(), ndkHandle);
+}
+
 void MediaCodec::ResourceManagerServiceProxy::notifyClientCreated() {
     std::scoped_lock lock{mLock};
     std::shared_ptr<IResourceManagerService> service = getService_l();
@@ -1089,7 +1102,8 @@ public:
     virtual void onReleaseCompleted() override;
     virtual void onFlushCompleted() override;
     virtual void onError(status_t err, enum ActionCode actionCode) override;
-    virtual void onComponentAllocated(const char *componentName) override;
+    virtual void onComponentAllocated(const char *componentName,
+                                      const sp<IBinder> &componentBinder) override;
     virtual void onComponentConfigured(
             const sp<AMessage> &inputFormat, const sp<AMessage> &outputFormat) override;
 #if COM_ANDROID_GRAPHICS_LIBGUI_FLAGS(WB_MEDIA_MIGRATION)
@@ -1159,10 +1173,16 @@ void CodecCallback::onError(status_t err, enum ActionCode actionCode) {
     notify->post();
 }
 
-void CodecCallback::onComponentAllocated(const char *componentName) {
+void CodecCallback::onComponentAllocated(const char *componentName,
+                                        const sp<IBinder> &componentBinder) {
     sp<AMessage> notify(mNotify->dup());
     notify->setInt32("what", kWhatComponentAllocated);
     notify->setString("componentName", componentName);
+    if (componentBinder != nullptr) {
+        sp<MediaCodec::WrapperObject<sp<IBinder>>> wrappedBinder =
+            new MediaCodec::WrapperObject<sp<IBinder>>(componentBinder);
+        notify->setObject("componentBinder", wrappedBinder);
+    }
     notify->post();
 }
 
@@ -4843,6 +4863,14 @@ void MediaCodec::onMessageReceived(const sp<AMessage> &msg) {
 
                     CHECK(msg->findString("componentName", &mComponentName));
 
+                    sp<RefBase> obj;
+                    sp<IBinder> codecBinder;
+                    if (msg->findObject("componentBinder", &obj)) {
+                        sp<MediaCodec::WrapperObject<sp<IBinder>>> wrappedBinder =
+                            static_cast<MediaCodec::WrapperObject<sp<IBinder>> *>(obj.get());
+                        codecBinder = wrappedBinder->value;
+                    }
+
                     if (mTracer) {
                         mTracer->setCodecInfo(mComponentName.c_str(), mCodecId);
                     }
@@ -4877,6 +4905,12 @@ void MediaCodec::onMessageReceived(const sp<AMessage> &msg) {
 
                     mResourceManagerProxy->addResource(MediaResource::CodecResource(
                             mFlags & kFlagIsSecure, toMediaResourceSubType(mIsHardware, mDomain)));
+
+                    if (android::media::codec::reclaim_resources_on_process_frozen()) {
+                        if (codecBinder != nullptr) {
+                            mResourceManagerProxy->setClientHandle(codecBinder);
+                        }
+                    }
 
                     if (mTracer) {
                         StateEvent allocateEvent(kCodecTraceStateAllocated);

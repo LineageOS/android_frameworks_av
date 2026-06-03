@@ -222,7 +222,7 @@ TEST(MediaCodecTest, ReclaimReleaseRace) {
             });
             ON_CALL(*mockCodec, initiateAllocateComponent(_))
                 .WillByDefault([mockCodec](const sp<AMessage> &) {
-                    mockCodec->callback()->onComponentAllocated(kCodecName.c_str());
+                    mockCodec->callback()->onComponentAllocated(kCodecName.c_str(), nullptr);
                 });
             ON_CALL(*mockCodec, initiateShutdown(_))
                 .WillByDefault([mockCodec, &counter](bool) {
@@ -308,7 +308,7 @@ TEST(MediaCodecTest, ErrorWhileStopping) {
             });
             ON_CALL(*mockCodec, initiateAllocateComponent(_))
                 .WillByDefault([mockCodec](const sp<AMessage> &) {
-                    mockCodec->callback()->onComponentAllocated(kCodecName.c_str());
+                    mockCodec->callback()->onComponentAllocated(kCodecName.c_str(), nullptr);
                 });
             ON_CALL(*mockCodec, initiateConfigureComponent(_))
                 .WillByDefault([mockCodec](const sp<AMessage> &msg) {
@@ -374,7 +374,7 @@ TEST(MediaCodecTest, DeadWhileAsyncReleasing) {
             });
             ON_CALL(*mockCodec, initiateAllocateComponent(_))
                 .WillByDefault([mockCodec](const sp<AMessage> &) {
-                    mockCodec->callback()->onComponentAllocated(kCodecName.c_str());
+                    mockCodec->callback()->onComponentAllocated(kCodecName.c_str(), nullptr);
                 });
             ON_CALL(*mockCodec, initiateShutdown(_))
                 .WillByDefault([mockCodec](bool) {
@@ -420,7 +420,7 @@ TEST(MediaCodecTest, DeadWhileStoppingError) {
             });
             ON_CALL(*mockCodec, initiateAllocateComponent(_))
                 .WillByDefault([mockCodec](const sp<AMessage> &) {
-                    mockCodec->callback()->onComponentAllocated(kCodecName.c_str());
+                    mockCodec->callback()->onComponentAllocated(kCodecName.c_str(), nullptr);
                 });
             ON_CALL(*mockCodec, initiateShutdown(_))
                 .WillByDefault([mockCodec](bool) {

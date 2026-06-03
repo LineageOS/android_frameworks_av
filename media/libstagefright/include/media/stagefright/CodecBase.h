@@ -47,6 +47,7 @@ class RenderedFrameInfo;
 class Surface;
 struct ICrypto;
 class IMemory;
+class IBinder;
 
 namespace hardware {
 class HidlMemory;
@@ -143,8 +144,10 @@ struct CodecBase : public AHandler, /* static */ ColorUtils {
          *
          * @param componentName the unique name of the component specified in
          *                      MediaCodecList.
+         * @param componentBinder the binder handle to the component.
          */
-        virtual void onComponentAllocated(const char *componentName) = 0;
+        virtual void onComponentAllocated(const char *componentName,
+                                          const sp<IBinder> &componentBinder = nullptr) = 0;
         /**
          * Notify MediaCodec that the underlying component is configured.
          *

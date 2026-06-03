@@ -107,6 +107,9 @@ public:
 
     Status reclaimResourcesFromClientsPendingRemoval(int32_t pid) override;
 
+    Status setClientHandle(const ClientInfoParcel& clientInfo,
+                           const ::ndk::SpAIBinder& clientHandle) override;
+
     Status notifyClientCreated(const ClientInfoParcel& clientInfo) override;
 
     Status notifyClientStarted(const ClientConfigParcel& clientConfig) override;

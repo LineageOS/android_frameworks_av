@@ -218,6 +218,17 @@ public:
     // For each MediaResourceType, get amount of resource being used at the moment.
     std::vector<MediaResourceParcel> getMediaResourceUsageReport() const;
 
+    /**
+     * Set a binder handle for a client.
+     *
+     * @param clientInfo info of the client.
+     * @param clientHandle binder handle of the client (e.g. IComponent for Codecs).
+     *
+     * @return true on success, false otherwise.
+     */
+    bool setClientHandle(const aidl::android::media::ClientInfoParcel& clientInfo,
+                         const ::ndk::SpAIBinder& clientHandle);
+
 private:
     // Get ResourceInfos associated with the given process.
     // If none exists, this method will create and associate an empty object and return it.

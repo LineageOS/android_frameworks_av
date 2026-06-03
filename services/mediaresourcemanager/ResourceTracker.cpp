@@ -866,4 +866,31 @@ std::vector<MediaResourceParcel> ResourceTracker::getMediaResourceUsageReport() 
     return resources;
 }
 
+bool ResourceTracker::setClientHandle(const ClientInfoParcel& clientInfo,
+                                      const ::ndk::SpAIBinder& clientHandle) {
+    int32_t pid = clientInfo.pid;
+    int64_t clientId = clientInfo.id;
+
+    if (!mProcessInfo->isPidTrusted(pid)) {
+        pid_t callingPid = IPCThreadState::self()->getCallingPid();
+        ALOGW("%s called with untrusted pid %d, using calling pid %d", __func__,
+                pid, callingPid);
+        pid = callingPid;
+    }
+    std::map<int, ResourceInfos>::iterator found = mMap.find(pid);
+    if (found == mMap.end()) {
+        return false;
+    }
+
+    ResourceInfos& infos = found->second;
+    ResourceInfos::iterator foundClient = infos.find(clientId);
+    if (foundClient == infos.end()) {
+        return false;
+    }
+
+    ResourceInfo& info = foundClient->second;
+    info.clientHandle = clientHandle;
+    return true;
+}
+
 } // namespace android
