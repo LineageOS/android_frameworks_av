@@ -64,6 +64,7 @@ cc_library_static {
         "util/MetadataUtil.cc",
         "util/Permissions.cc",
         "util/Util.cc",
+        "util/VirtualCameraVendorTags.cc",
     ],
     defaults: [
         "libvirtualcamera_defaults",

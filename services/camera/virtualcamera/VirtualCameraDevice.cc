@@ -44,6 +44,7 @@
 #include "util/JpegUtil.h"
 #include "util/MetadataUtil.h"
 #include "util/Util.h"
+#include "util/VirtualCameraVendorTags.h"
 
 namespace android {
 namespace companion {
@@ -416,6 +417,71 @@ std::unique_ptr<AidlCameraMetadata> createDefaultCameraCharacteristics(
     const std::vector<SupportedStreamConfiguration>& supportedInputConfig,
     const SensorOrientation sensorOrientation, const LensFacing lensFacing,
     const int32_t deviceId) {
+  std::vector<int32_t> requestKeys = {ANDROID_COLOR_CORRECTION_ABERRATION_MODE,
+                                      ANDROID_CONTROL_CAPTURE_INTENT,
+                                      ANDROID_CONTROL_AE_MODE,
+                                      ANDROID_CONTROL_AE_EXPOSURE_COMPENSATION,
+                                      ANDROID_CONTROL_AE_TARGET_FPS_RANGE,
+                                      ANDROID_CONTROL_AE_ANTIBANDING_MODE,
+                                      ANDROID_CONTROL_AE_PRECAPTURE_TRIGGER,
+                                      ANDROID_CONTROL_AF_TRIGGER,
+                                      ANDROID_CONTROL_AF_MODE,
+                                      ANDROID_CONTROL_AWB_MODE,
+                                      ANDROID_SCALER_CROP_REGION,
+                                      ANDROID_CONTROL_EFFECT_MODE,
+                                      ANDROID_CONTROL_MODE,
+                                      ANDROID_CONTROL_SCENE_MODE,
+                                      ANDROID_CONTROL_VIDEO_STABILIZATION_MODE,
+                                      ANDROID_CONTROL_ZOOM_RATIO,
+                                      ANDROID_FLASH_MODE,
+                                      ANDROID_JPEG_AVAILABLE_THUMBNAIL_SIZES,
+                                      ANDROID_JPEG_ORIENTATION,
+                                      ANDROID_JPEG_QUALITY,
+                                      ANDROID_JPEG_THUMBNAIL_QUALITY,
+                                      ANDROID_JPEG_THUMBNAIL_SIZE,
+                                      ANDROID_NOISE_REDUCTION_MODE,
+                                      ANDROID_STATISTICS_FACE_DETECT_MODE};
+
+  std::vector<int32_t> resultKeys = {ANDROID_COLOR_CORRECTION_ABERRATION_MODE,
+                                     ANDROID_CONTROL_AE_ANTIBANDING_MODE,
+                                     ANDROID_CONTROL_AE_EXPOSURE_COMPENSATION,
+                                     ANDROID_CONTROL_AE_LOCK,
+                                     ANDROID_CONTROL_AE_MODE,
+                                     ANDROID_CONTROL_AE_PRECAPTURE_TRIGGER,
+                                     ANDROID_CONTROL_AE_STATE,
+                                     ANDROID_CONTROL_AE_TARGET_FPS_RANGE,
+                                     ANDROID_CONTROL_AF_MODE,
+                                     ANDROID_CONTROL_AF_STATE,
+                                     ANDROID_CONTROL_AF_TRIGGER,
+                                     ANDROID_CONTROL_AWB_LOCK,
+                                     ANDROID_CONTROL_AWB_MODE,
+                                     ANDROID_CONTROL_AWB_STATE,
+                                     ANDROID_CONTROL_CAPTURE_INTENT,
+                                     ANDROID_CONTROL_EFFECT_MODE,
+                                     ANDROID_CONTROL_MODE,
+                                     ANDROID_CONTROL_SCENE_MODE,
+                                     ANDROID_CONTROL_VIDEO_STABILIZATION_MODE,
+                                     ANDROID_STATISTICS_FACE_DETECT_MODE,
+                                     ANDROID_FLASH_MODE,
+                                     ANDROID_FLASH_STATE,
+                                     ANDROID_INFO_DEVICE_TYPE,
+                                     ANDROID_JPEG_AVAILABLE_THUMBNAIL_SIZES,
+                                     ANDROID_JPEG_QUALITY,
+                                     ANDROID_JPEG_THUMBNAIL_QUALITY,
+                                     ANDROID_LENS_FOCAL_LENGTH,
+                                     ANDROID_LENS_OPTICAL_STABILIZATION_MODE,
+                                     ANDROID_NOISE_REDUCTION_MODE,
+                                     ANDROID_REQUEST_PIPELINE_DEPTH,
+                                     ANDROID_SENSOR_TIMESTAMP,
+                                     ANDROID_STATISTICS_HOT_PIXEL_MAP_MODE,
+                                     ANDROID_STATISTICS_LENS_SHADING_MAP_MODE,
+                                     ANDROID_STATISTICS_SCENE_FLICKER};
+
+  if (flags::virtual_camera_custom_session_params()) {
+    requestKeys.push_back(static_cast<int32_t>(kCustomBlobVendorTag));
+    resultKeys.push_back(static_cast<int32_t>(kCustomBlobVendorTag));
+  }
+
   MetadataBuilder builder;
   builder
       .setSupportedHardwareLevel(ANDROID_INFO_SUPPORTED_HARDWARE_LEVEL_EXTERNAL)
@@ -476,68 +542,15 @@ std::unique_ptr<AidlCameraMetadata> createDefaultCameraCharacteristics(
       .setRequestPartialResultCount(1)
       .setPipelineMaxDepth(kPipelineMaxDepth)
       .setSyncMaxLatency(ANDROID_SYNC_MAX_LATENCY_UNKNOWN)
-      .setAvailableRequestKeys({ANDROID_COLOR_CORRECTION_ABERRATION_MODE,
-                                ANDROID_CONTROL_CAPTURE_INTENT,
-                                ANDROID_CONTROL_AE_MODE,
-                                ANDROID_CONTROL_AE_EXPOSURE_COMPENSATION,
-                                ANDROID_CONTROL_AE_TARGET_FPS_RANGE,
-                                ANDROID_CONTROL_AE_ANTIBANDING_MODE,
-                                ANDROID_CONTROL_AE_PRECAPTURE_TRIGGER,
-                                ANDROID_CONTROL_AF_TRIGGER,
-                                ANDROID_CONTROL_AF_MODE,
-                                ANDROID_CONTROL_AWB_MODE,
-                                ANDROID_SCALER_CROP_REGION,
-                                ANDROID_CONTROL_EFFECT_MODE,
-                                ANDROID_CONTROL_MODE,
-                                ANDROID_CONTROL_SCENE_MODE,
-                                ANDROID_CONTROL_VIDEO_STABILIZATION_MODE,
-                                ANDROID_CONTROL_ZOOM_RATIO,
-                                ANDROID_FLASH_MODE,
-                                ANDROID_JPEG_AVAILABLE_THUMBNAIL_SIZES,
-                                ANDROID_JPEG_ORIENTATION,
-                                ANDROID_JPEG_QUALITY,
-                                ANDROID_JPEG_THUMBNAIL_QUALITY,
-                                ANDROID_JPEG_THUMBNAIL_SIZE,
-                                ANDROID_NOISE_REDUCTION_MODE,
-                                ANDROID_STATISTICS_FACE_DETECT_MODE})
-      .setAvailableResultKeys({
-          ANDROID_COLOR_CORRECTION_ABERRATION_MODE,
-          ANDROID_CONTROL_AE_ANTIBANDING_MODE,
-          ANDROID_CONTROL_AE_EXPOSURE_COMPENSATION,
-          ANDROID_CONTROL_AE_LOCK,
-          ANDROID_CONTROL_AE_MODE,
-          ANDROID_CONTROL_AE_PRECAPTURE_TRIGGER,
-          ANDROID_CONTROL_AE_STATE,
-          ANDROID_CONTROL_AE_TARGET_FPS_RANGE,
-          ANDROID_CONTROL_AF_MODE,
-          ANDROID_CONTROL_AF_STATE,
-          ANDROID_CONTROL_AF_TRIGGER,
-          ANDROID_CONTROL_AWB_LOCK,
-          ANDROID_CONTROL_AWB_MODE,
-          ANDROID_CONTROL_AWB_STATE,
-          ANDROID_CONTROL_CAPTURE_INTENT,
-          ANDROID_CONTROL_EFFECT_MODE,
-          ANDROID_CONTROL_MODE,
-          ANDROID_CONTROL_SCENE_MODE,
-          ANDROID_CONTROL_VIDEO_STABILIZATION_MODE,
-          ANDROID_STATISTICS_FACE_DETECT_MODE,
-          ANDROID_FLASH_MODE,
-          ANDROID_FLASH_STATE,
-          ANDROID_INFO_DEVICE_TYPE,
-          ANDROID_JPEG_AVAILABLE_THUMBNAIL_SIZES,
-          ANDROID_JPEG_QUALITY,
-          ANDROID_JPEG_THUMBNAIL_QUALITY,
-          ANDROID_LENS_FOCAL_LENGTH,
-          ANDROID_LENS_OPTICAL_STABILIZATION_MODE,
-          ANDROID_NOISE_REDUCTION_MODE,
-          ANDROID_REQUEST_PIPELINE_DEPTH,
-          ANDROID_SENSOR_TIMESTAMP,
-          ANDROID_STATISTICS_HOT_PIXEL_MAP_MODE,
-          ANDROID_STATISTICS_LENS_SHADING_MAP_MODE,
-          ANDROID_STATISTICS_SCENE_FLICKER,
-      })
+      .setAvailableRequestKeys(requestKeys)
+      .setAvailableResultKeys(resultKeys)
       .setAvailableCapabilities(
           {ANDROID_REQUEST_AVAILABLE_CAPABILITIES_BACKWARD_COMPATIBLE});
+
+  if (flags::virtual_camera_custom_session_params()) {
+    builder.setAvailableSessionKeys(
+        {static_cast<int32_t>(kCustomBlobVendorTag)});
+  }
 
   // TODO(b/458068663): Consolidate stream configuration metadata handling
   // across the default and update cases
@@ -795,7 +808,8 @@ ndk::ScopedAStatus VirtualCameraDevice::getResourceCost(
   if (_aidl_return == nullptr) {
     return cameraStatus(Status::ILLEGAL_ARGUMENT);
   }
-  // a virtual camera uses global device resources, has no specific camera hardware limitations
+  // a virtual camera uses global device resources, has no specific camera
+  // hardware limitations
   _aidl_return->resourceCost = 10;
   return ndk::ScopedAStatus::ok();
 }

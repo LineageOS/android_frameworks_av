@@ -14,18 +14,25 @@
  * limitations under the License.
  */
 
+#include <android_companion_virtualdevice_flags.h>
+#include <flag_macros.h>
+
 #include <memory>
 
 #include "VirtualCameraProvider.h"
 #include "aidl/android/hardware/camera/common/CameraDeviceStatus.h"
+#include "aidl/android/hardware/camera/common/CameraMetadataType.h"
 #include "aidl/android/hardware/camera/common/Status.h"
 #include "aidl/android/hardware/camera/common/TorchModeStatus.h"
+#include "aidl/android/hardware/camera/common/VendorTag.h"
+#include "aidl/android/hardware/camera/common/VendorTagSection.h"
 #include "aidl/android/hardware/camera/provider/BnCameraProviderCallback.h"
 #include "android/binder_auto_utils.h"
 #include "android/binder_interface_utils.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "util/Util.h"
+#include "util/VirtualCameraVendorTags.h"
 
 namespace android {
 namespace companion {
@@ -38,8 +45,11 @@ using ::aidl::android::companion::virtualcamera::SensorOrientation;
 using ::aidl::android::companion::virtualcamera::SupportedStreamConfiguration;
 using ::aidl::android::companion::virtualcamera::VirtualCameraConfiguration;
 using ::aidl::android::hardware::camera::common::CameraDeviceStatus;
+using ::aidl::android::hardware::camera::common::CameraMetadataType;
 using ::aidl::android::hardware::camera::common::Status;
 using ::aidl::android::hardware::camera::common::TorchModeStatus;
+using ::aidl::android::hardware::camera::common::VendorTag;
+using ::aidl::android::hardware::camera::common::VendorTagSection;
 using ::aidl::android::hardware::camera::provider::BnCameraProviderCallback;
 using ::testing::_;
 using ::testing::ElementsAre;
@@ -176,6 +186,38 @@ TEST_F(VirtualCameraProviderTest, RemoveNonExistingCamera) {
   std::vector<std::string> cameraIds;
   ASSERT_TRUE(mCameraProvider->getCameraIdList(&cameraIds).isOk());
   EXPECT_THAT(cameraIds, ElementsAre(camera->getCameraName()));
+}
+
+TEST_F(VirtualCameraProviderTest, GetVendorTagsNullPointerFails) {
+  EXPECT_FALSE(mCameraProvider->getVendorTags(nullptr).isOk());
+  EXPECT_EQ(mCameraProvider->getVendorTags(nullptr).getServiceSpecificError(),
+            static_cast<int32_t>(Status::ILLEGAL_ARGUMENT));
+}
+
+TEST_F_WITH_FLAGS(VirtualCameraProviderTest,
+                  GetVendorTagsFlagDisabledReturnsEmpty,
+                  REQUIRES_FLAGS_DISABLED(
+                      ACONFIG_FLAG(android::companion::virtualdevice::flags,
+                                   virtual_camera_custom_session_params))) {
+  std::vector<VendorTagSection> sections;
+  ASSERT_TRUE(mCameraProvider->getVendorTags(&sections).isOk());
+  EXPECT_THAT(sections, IsEmpty());
+}
+
+TEST_F_WITH_FLAGS(VirtualCameraProviderTest,
+                  GetVendorTagsFlagEnabledReturnsCustomTag,
+                  REQUIRES_FLAGS_ENABLED(
+                      ACONFIG_FLAG(android::companion::virtualdevice::flags,
+                                   virtual_camera_custom_session_params))) {
+  std::vector<VendorTagSection> sections;
+  ASSERT_TRUE(mCameraProvider->getVendorTags(&sections).isOk());
+  ASSERT_EQ(sections.size(), 1);
+  EXPECT_EQ(sections[0].sectionName, kVirtualCameraSectionName);
+  ASSERT_EQ(sections[0].tags.size(), 1);
+  EXPECT_EQ(sections[0].tags[0].tagId,
+            static_cast<int32_t>(kCustomBlobVendorTag));
+  EXPECT_EQ(sections[0].tags[0].tagName, kCustomBlobTagName);
+  EXPECT_EQ(sections[0].tags[0].tagType, CameraMetadataType::BYTE);
 }
 
 }  // namespace
