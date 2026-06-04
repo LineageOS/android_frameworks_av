@@ -361,7 +361,9 @@ class StreamHalAidl : public virtual StreamHalInterface, public ConversionHelper
     // Cached values of observable positions when the stream last entered certain state.
     // Updated for output streams only.
     StatePositions mStatePositions GUARDED_BY(mLock) = {};
-    bool mIsClosed GUARDED_BY(mLock) = false;
+    enum class LifecycleState { OPEN, CLOSING, CLOSED };
+    LifecycleState mLifecycleState GUARDED_BY(mLock) = LifecycleState::OPEN;
+
     // mStreamPowerLog is used for audio signal power logging.
     StreamPowerLog mStreamPowerLog;
     std::atomic<pid_t> mWorkerTid = -1;
