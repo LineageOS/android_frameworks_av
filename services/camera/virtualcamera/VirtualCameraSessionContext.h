@@ -104,6 +104,11 @@ class VirtualCameraSessionContext {
       const EGLDisplay eglDisplay, int streamId, int width, int height)
       EXCLUDES(mLock);
 
+  // Drop all cached EglFrameBuffers; call before the EGL context that created
+  // them is destroyed (e.g. on render-thread termination).
+  void invalidateEglFramebufferCaches(const std::set<int>& servedOutputStreams)
+      EXCLUDES(mLock);
+
   // Returns set of all stream ids managed by this instance.
   std::set<int> getStreamIds() const EXCLUDES(mLock);
 

@@ -330,6 +330,10 @@ void VirtualCameraRenderThread::threadLoop() {
         task);
   }
 
+  // Destroy EGL-backed framebuffers while this thread's EGL context is still
+  // current. The session context only owns shared references to them.
+  mSessionContext.invalidateEglFramebufferCaches(mServedOutputStreams);
+
   mImageHandler.reset();
   mInputSurfaceFuture.get()->destroy();
   ALOGV("Render thread exiting. inputSurfaceIndex:%d", mInputSurfaceIndex);
@@ -577,6 +581,8 @@ void VirtualCameraRenderThread::renderOutputBuffers(
     resBuffer.streamId = reqBuffer.getStreamId();
     resBuffer.bufferId = reqBuffer.getBufferId();
     resBuffer.status = BufferStatus::OK;
+
+    mServedOutputStreams.insert(reqBuffer.getStreamId());
 
     ALOGV("%s : (inputSurfaceIndex:%d) rendering buffer %" PRId64
           " for stream id %" PRId32,

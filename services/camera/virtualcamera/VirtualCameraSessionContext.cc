@@ -237,6 +237,27 @@ VirtualCameraSessionContext::fetchOrCreateYuvFramebuffer(
   return framebuffer;
 }
 
+void VirtualCameraSessionContext::invalidateEglFramebufferCaches(
+    const std::set<int>& servedOutputStreams) {
+  std::lock_guard<std::mutex> lock(mLock);
+  for (auto& [streamId, stream] : mStreams) {
+    bool shouldClear =
+        !mIsMultiInputStreamEnabled ||
+        servedOutputStreams.find(streamId) != servedOutputStreams.end();
+    if (shouldClear) {
+      stream->clearEglFramebuffers();
+    }
+  }
+
+  if (mIsMultiInputStreamEnabled) {
+    for (int streamId : servedOutputStreams) {
+      mCachedYuvFramebuffers.erase(streamId);
+    }
+  } else {
+    mCachedYuvFramebuffers.clear();
+  }
+}
+
 std::set<int> VirtualCameraSessionContext::getStreamIds() const {
   std::set<int> result;
   std::lock_guard<std::mutex> lock(mLock);

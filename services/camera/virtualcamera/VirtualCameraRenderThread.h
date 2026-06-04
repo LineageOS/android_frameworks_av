@@ -238,6 +238,9 @@ class VirtualCameraRenderThread {
   std::atomic<int> mProcessingFrameNumber{-1};
   std::atomic<int> mMaxFrameToFlush{-1};
 
+  // Set of output streams served by this render thread.
+  std::set<int> mServedOutputStreams;
+
   // Acquisition timestamp of last frame.
   std::atomic<uint64_t> mLastAcquisitionTimestampNanoseconds;
 
