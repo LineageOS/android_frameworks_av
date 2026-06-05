@@ -510,6 +510,7 @@ void VideoCapabilities::initWithPlatformLimits() {
     mBlockWidth = 1;
     mBlockHeight = 1;
     mSmallerDimensionUpperLimit = VideoSize::GetAllowedDimensionRange().upper();
+    mAllowMbOverride = false;
 }
 
 std::vector<VideoCapabilities::PerformancePoint>
