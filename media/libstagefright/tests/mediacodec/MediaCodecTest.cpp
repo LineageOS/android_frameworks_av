@@ -444,3 +444,49 @@ TEST(MediaCodecTest, DeadWhileStoppingError) {
     std::this_thread::sleep_for(std::chrono::milliseconds(100));
     looper->stop();
 }
+
+TEST(MediaCodecTest, VideoEncodedDurationOverflow) {
+    static const AString kCodecName{"test.codec"};
+    static const AString kCodecOwner{"nobody"};
+    static const AString kMediaType{"video/x-test"};
+
+    sp<MockCodec> mockCodec;
+    std::function<sp<CodecBase>(const AString &name, const char *owner)> getCodecBase =
+        [&mockCodec](const AString &, const char *) {
+            mockCodec = new MockCodec([](const std::shared_ptr<MockBufferChannel> &) {});
+            ON_CALL(*mockCodec, initiateAllocateComponent(_))
+                .WillByDefault([mockCodec](const sp<AMessage> &) {
+                    mockCodec->callback()->onComponentAllocated(kCodecName.c_str());
+                });
+            ON_CALL(*mockCodec, initiateConfigureComponent(_))
+                .WillByDefault([mockCodec](const sp<AMessage> &msg) {
+                    mockCodec->callback()->onComponentConfigured(msg->dup(), msg->dup());
+                });
+            ON_CALL(*mockCodec, initiateShutdown(_))
+                .WillByDefault([mockCodec](bool) {
+                    mockCodec->callback()->onReleaseCompleted();
+                });
+            return mockCodec;
+        };
+
+    sp<ALooper> looper{new ALooper};
+    sp<MediaCodec> codec = SetupMediaCodec(
+            kCodecOwner, kCodecName, kMediaType, looper, getCodecBase);
+    ASSERT_NE(nullptr, codec) << "Codec must not be null";
+
+    sp<AMessage> format = new AMessage;
+    format->setString("mime", "video/x-test");
+    format->setInt32("width", 1920);
+    format->setInt32("height", 1080);
+    codec->configure(format, nullptr, nullptr, MediaCodec::CONFIGURE_FLAG_ENCODE);
+
+    // Force true arithmetic sub-overflow: (INT64_MAX - 100) - (INT64_MIN + 100) > INT64_MAX
+    MediaTestHelper::SetEncodedPtsUs(codec, INT64_MIN + 100, INT64_MAX - 100);
+
+    // Force negative lifetime calculation (1-hour margin for debugger pause immunity)
+    MediaTestHelper::SetLifetimeStartNs(
+            codec, systemTime(SYSTEM_TIME_MONOTONIC) + (3600LL * 1000000000LL));
+
+    codec->release();
+    looper->stop();
+}

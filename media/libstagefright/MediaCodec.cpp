@@ -1869,7 +1869,13 @@ void MediaCodec::updateMediametrics() {
         mediametrics_setInt64(mMetricsHandle, kCodecPlaybackDurationSec, playbackDurationSec);
     }
     if (mLifetimeStartNs > 0) {
-        nsecs_t lifetime = systemTime(SYSTEM_TIME_MONOTONIC) - mLifetimeStartNs;
+        nsecs_t lifetime = 0;
+        if (__builtin_sub_overflow(systemTime(SYSTEM_TIME_MONOTONIC),
+                                   mLifetimeStartNs, &lifetime) || lifetime < 0) {
+            ALOGW("kCodecLifetimeMs sub-overflow or negative lifetime: "
+                  "invalid monotonic clock state");
+            lifetime = 0;
+        }
         lifetime = lifetime / (1000 * 1000);    // emitted in ms, truncated not rounded
         mediametrics_setInt64(mMetricsHandle, kCodecLifetimeMs, lifetime);
     }
@@ -1880,7 +1886,11 @@ void MediaCodec::updateMediametrics() {
         mediametrics_setInt64(mMetricsHandle, kCodecVideoEncodedBytes, mBytesEncoded);
         int64_t duration = 0;
         if (mLatestEncodedPtsUs > mEarliestEncodedPtsUs) {
-            duration = mLatestEncodedPtsUs - mEarliestEncodedPtsUs;
+            if (__builtin_sub_overflow(mLatestEncodedPtsUs, mEarliestEncodedPtsUs, &duration)) {
+                ALOGW("kCodecVideoEncodedDurationUs sub-overflow: "
+                      "mLatestEncodedPtsUs - mEarliestEncodedPtsUs > INT64_MAX");
+                duration = INT64_MAX;
+            }
         }
         mediametrics_setInt64(mMetricsHandle, kCodecVideoEncodedDurationUs, duration);
         mediametrics_setInt64(mMetricsHandle, kCodecVideoEncodedFrames, mFramesEncoded);

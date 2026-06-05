@@ -52,4 +52,19 @@ void MediaTestHelper::WriteCodecInfos(
     writer->writeCodecInfos(codecInfos);
 }
 
+// static
+void MediaTestHelper::SetLifetimeStartNs(const sp<MediaCodec> &codec, nsecs_t startNs) {
+    codec->mLifetimeStartNs = startNs;
+}
+
+// static
+void MediaTestHelper::SetEncodedPtsUs(
+        const sp<MediaCodec> &codec, int64_t earliestUs, int64_t latestUs) {
+    codec->mEarliestEncodedPtsUs = earliestUs;
+    codec->mLatestEncodedPtsUs = latestUs;
+    // Setting mBytesEncoded to a non-zero value is required to trigger the
+    // video encode metric calculations inside updateMediametrics().
+    codec->mBytesEncoded = 100;
+}
+
 }  // namespace android
