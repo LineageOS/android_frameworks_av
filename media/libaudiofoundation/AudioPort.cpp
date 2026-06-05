@@ -177,7 +177,7 @@ void AudioPort::dump(std::string *dst, int spaces, const char* extraInfo, bool v
                         extraInfo != nullptr ? "; " : ""));
     }
     if (extraInfo != nullptr) {
-        dst->append(base::StringPrintf("%s", extraInfo));
+        dst->append(extraInfo);
     }
     if (!mName.empty() || extraInfo != nullptr) {
         dst->append("\n");
