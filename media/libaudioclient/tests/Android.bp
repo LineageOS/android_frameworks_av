@@ -34,10 +34,12 @@ cc_defaults {
     ],
     static_libs: [
         "audioclient-types-aidl-cpp",
+        "audiopolicy-types-aidl-cpp",
         "av-types-aidl-cpp",
         "libaudio_aidl_conversion_common_cpp",
         "libaudioclient_aidl_conversion",
         "libstagefright_foundation",
+        "libaudiopolicy",
     ],
 }
 
@@ -46,7 +48,10 @@ cc_test {
     defaults: [
         "audio_aidl_conversion_test_defaults",
     ],
-    srcs: ["audio_aidl_legacy_conversion_tests.cpp"],
+    srcs: [
+        "audio_aidl_legacy_conversion_tests.cpp",
+        "policy_aidl_conversion_tests.cpp",
+    ],
 }
 
 cc_test {
