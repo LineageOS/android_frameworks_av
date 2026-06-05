@@ -1075,6 +1075,73 @@ TEST_F(AudioPolicyManagerTestWithConfigurationFile, HandleDeviceConfigChange) {
     }
 }
 
+TEST_F(AudioPolicyManagerTestWithConfigurationFile, DisconnectUnroutedDeviceDoesNotForceUpdate) {
+    // 1. Start Client 1 on default device (Speaker)
+    // Get speaker device port ID
+    auto devices = mManager->getAvailableOutputDevices();
+    audio_port_handle_t speakerDevicePortId = AUDIO_PORT_HANDLE_NONE;
+    for (auto device : devices) {
+        if (device->type() == AUDIO_DEVICE_OUT_SPEAKER) {
+            speakerDevicePortId = device->getId();
+            break;
+        }
+    }
+    ASSERT_NE(AUDIO_PORT_HANDLE_NONE, speakerDevicePortId);
+
+    audio_port_handle_t speakerPortId = AUDIO_PORT_HANDLE_NONE;
+    audio_io_handle_t mediaOutput = AUDIO_IO_HANDLE_NONE;
+    DeviceIdVector selectedDeviceIds = { speakerDevicePortId };
+    audio_attributes_t sMediaAttr = AUDIO_ATTRIBUTES_INITIALIZER;
+    sMediaAttr.usage = AUDIO_USAGE_MEDIA;
+
+    ASSERT_NO_FATAL_FAILURE(getOutputForAttr(&selectedDeviceIds, AUDIO_FORMAT_PCM_16_BIT,
+                                             AUDIO_CHANNEL_OUT_STEREO, 48000,
+                                             AUDIO_OUTPUT_FLAG_NONE,
+                                             &mediaOutput, &speakerPortId, sMediaAttr));
+    bool muted{};
+    float volume{};
+    ASSERT_EQ(NO_ERROR, mManager->startOutput(speakerPortId, &volume, &muted));
+
+    // 2. Connect REMOTE_SUBMIX
+    EXPECT_EQ(NO_ERROR, mManager->setDeviceConnectionState(AUDIO_DEVICE_OUT_REMOTE_SUBMIX,
+                                                           AUDIO_POLICY_DEVICE_STATE_AVAILABLE,
+                                                           "0", "", AUDIO_FORMAT_DEFAULT));
+
+    // Get submix device port ID
+    devices = mManager->getAvailableOutputDevices();
+    audio_port_handle_t submixDevicePortId = AUDIO_PORT_HANDLE_NONE;
+    for (auto device : devices) {
+        if (device->type() == AUDIO_DEVICE_OUT_REMOTE_SUBMIX) {
+            submixDevicePortId = device->getId();
+            break;
+        }
+    }
+    ASSERT_NE(AUDIO_PORT_HANDLE_NONE, submixDevicePortId);
+
+    // 3. Start Client 2 explicitly routed to REMOTE_SUBMIX
+    audio_port_handle_t submixClientPortId = AUDIO_PORT_HANDLE_NONE;
+    audio_io_handle_t submixOutput = AUDIO_IO_HANDLE_NONE;
+    DeviceIdVector submixSelectedDeviceIds = { submixDevicePortId };
+    ASSERT_NO_FATAL_FAILURE(getOutputForAttr(&submixSelectedDeviceIds, AUDIO_FORMAT_PCM_16_BIT,
+                                             AUDIO_CHANNEL_OUT_STEREO, 48000,
+                                             AUDIO_OUTPUT_FLAG_NONE,
+                                             &submixOutput, &submixClientPortId, sMediaAttr));
+    ASSERT_EQ(NO_ERROR, mManager->startOutput(submixClientPortId, &volume, &muted));
+
+    // Reset counters before disconnection
+    mClient->resetInvalidateTracksCounter();
+
+    // 4. Disconnect REMOTE_SUBMIX
+    EXPECT_EQ(NO_ERROR, mManager->setDeviceConnectionState(AUDIO_DEVICE_OUT_REMOTE_SUBMIX,
+                                                           AUDIO_POLICY_DEVICE_STATE_UNAVAILABLE,
+                                                           "0", "", AUDIO_FORMAT_DEFAULT));
+
+    // 5. Verify the speaker track was NOT invalidated
+    auto invalidatedPorts = mClient->getInvalidatedTrackPortIds();
+    EXPECT_THAT(invalidatedPorts, ::testing::Not(::testing::Contains(speakerPortId)));
+    EXPECT_THAT(invalidatedPorts, ::testing::Contains(submixClientPortId));
+}
+
 TEST_F(AudioPolicyManagerTestWithConfigurationFile, PreferredMixerAttributes) {
     mClient->addSupportedFormat(AUDIO_FORMAT_PCM_16_BIT);
     mClient->addSupportedChannelMask(AUDIO_CHANNEL_OUT_STEREO);
