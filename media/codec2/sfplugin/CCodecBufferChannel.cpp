@@ -610,6 +610,29 @@ status_t CCodecBufferChannel::queueInputBufferInternal(
             }
         }
 
+        if (android::media::codec::provider_->agtm_metadata()) {
+            uint64_t frameIndex = work->input.ordinal.frameIndex.peeku();
+            if (!mParamsToBeSet.empty()) {
+                std::lock_guard<std::mutex> lock(mPerFrameMetadatasLock);
+                FrameMetadata &frameMeta = mPerFrameMetadatas[frameIndex];
+                for (const std::unique_ptr<C2Param> &param : mParamsToBeSet) {
+                    if (param && *param && mLocalParamIndices.count(param->index())) {
+                        std::unique_ptr<C2Param> outputParam;
+                        if (param->forStream()) {
+                            outputParam = C2Param::CopyAsStream(
+                                    *param, true /* output */, param->stream());
+                        } else if (param->forPort()) {
+                            outputParam = C2Param::CopyAsPort(*param, true /* output */);
+                        } else {
+                            outputParam = C2Param::Copy(*param);
+                        }
+                        if (outputParam) {
+                            frameMeta.params.push_back(std::move(outputParam));
+                        }
+                    }
+                }
+            }
+        }
         work->input.configUpdate = std::move(mParamsToBeSet);
         if (tunnelFirstFrame) {
             C2StreamTunnelHoldRender::input tunnelHoldRender{
@@ -684,6 +707,22 @@ status_t CCodecBufferChannel::setParameters(std::vector<std::unique_ptr<C2Param>
                           std::make_move_iterator(params.end()));
     params.clear();
     return OK;
+}
+
+void CCodecBufferChannel::setLocalParamIndices(const std::set<C2Param::Index> &indices) {
+    mLocalParamIndices = indices;
+}
+
+std::vector<std::unique_ptr<C2Param>> CCodecBufferChannel::getAndErasePerFrameParams(
+        uint64_t frameIndex) {
+    std::lock_guard<std::mutex> lock(mPerFrameMetadatasLock);
+    auto it = mPerFrameMetadatas.find(frameIndex);
+    if (it == mPerFrameMetadatas.end()) {
+        return {};
+    }
+    std::vector<std::unique_ptr<C2Param>> result = std::move(it->second.params);
+    mPerFrameMetadatas.erase(it);
+    return result;
 }
 
 status_t CCodecBufferChannel::attachBuffer(
@@ -2740,6 +2779,12 @@ void CCodecBufferChannel::release() {
 
 void CCodecBufferChannel::flush(const std::list<std::unique_ptr<C2Work>> &flushedWork) {
     ALOGV("[%s] flush", mName);
+    {
+        std::lock_guard<std::mutex> lock(mPerFrameMetadatasLock);
+        for (const std::unique_ptr<C2Work> &work : flushedWork) {
+            mPerFrameMetadatas.erase(work->input.ordinal.frameIndex.peeku());
+        }
+    }
     std::list<std::unique_ptr<C2Work>> configs;
     mInput.lock()->lastFlushIndex = mFrameIndex.load(std::memory_order_relaxed);
     {

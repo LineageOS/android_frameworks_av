@@ -238,6 +238,12 @@ struct CCodecConfig {
     bool updateConfiguration(
             std::vector<std::unique_ptr<C2Param>> &configUpdate, Domain domain);
 
+    /**
+     * Gets SDK format updates from a list of C2Param pointers.
+     */
+    sp<AMessage> getFormatForParams(
+            const std::vector<C2Param*> &params, Domain domain);
+
     /// Updates formats in the specific domain. Returns true if any of the formats have changed.
     /// \param domain input/output bitmask
     bool updateFormats(Domain domain);

@@ -20,6 +20,7 @@
 #include <utils/Log.h>
 #include <utils/Trace.h>
 
+#include <set>
 #include <sstream>
 #include <thread>
 
@@ -2444,6 +2445,9 @@ void CCodec::initiateStart() {
     (new AMessage(kWhatStart, this))->post();
 }
 
+static bool isPerFrameParam(C2Param::Index index);
+static bool isPerFrameParam(const std::unique_ptr<C2Param> &param);
+
 void CCodec::start() {
     std::shared_ptr<Codec2Client::Component> comp;
     auto checkStarting = [this, &comp] {
@@ -2483,6 +2487,15 @@ void CCodec::start() {
             config->mInputSurfaceDataspace = config->mInputSurface->getDataspace();
         }
         buffersBoundToCodec = config->mBuffersBoundToCodec;
+        std::set<C2Param::Index> localPerFrameParams;
+        for (const auto &[/* C2Param::Index */ index,
+                          /* std::shared_ptr<C2ParamValidator> */ validator]
+                          : config->mLocalParams) {
+            if (isPerFrameParam(index)) {
+                localPerFrameParams.insert(index);
+            }
+        }
+        mChannel->setLocalParamIndices(localPerFrameParams);
     }
     if (err2 != OK) {
         mCallback->onError(err2, ACTION_CODE_FATAL);
@@ -2887,6 +2900,16 @@ void CCodec::signalResume() {
     mChannel->requestInitialInputBuffers(std::move(clientInputBuffers));
 }
 
+static bool isPerFrameParam(C2Param::Index index) {
+    return (uint32_t)index == C2StreamHdrDynamicMetadataInfo::input::PARAM_TYPE
+        || (uint32_t)index == C2StreamHdrDynamicMetadataInfo::output::PARAM_TYPE;
+}
+
+static bool isPerFrameParam(const std::unique_ptr<C2Param> &param) {
+    if (!param) return false;
+    return isPerFrameParam(param->index());
+}
+
 void CCodec::signalSetParameters(const sp<AMessage> &msg) {
     std::shared_ptr<Codec2Client::Component> comp;
     auto checkState = [this, &comp] {
@@ -3000,23 +3023,39 @@ void CCodec::signalSetParameters(const sp<AMessage> &msg) {
     // Prefer to pass parameters to the buffer channel, so they can be synchronized with the frames.
     // Parameter synchronization is not defined when using input surface. For now, route
     // these directly to the component.
-    if (config->mInputSurface == nullptr
+    bool delayedMode = config->mInputSurface == nullptr
             && (property_get_bool("debug.stagefright.ccodec_delayed_params", false)
-                    || comp->getName().find("c2.android.") == 0)) {
-        std::vector<std::unique_ptr<C2Param>> localConfigUpdate;
-        for (const std::unique_ptr<C2Param> &param : configUpdate) {
+                    || comp->getName().find("c2.android.") == 0);
+
+    std::vector<std::unique_ptr<C2Param>> perFrameParams;
+    std::vector<std::unique_ptr<C2Param>> globalParams;
+    std::vector<std::unique_ptr<C2Param>> localConfigUpdate;
+
+    for (std::unique_ptr<C2Param> &param : configUpdate) {
+        if (android::media::codec::provider_->agtm_metadata() && isPerFrameParam(param)) {
+            perFrameParams.push_back(std::move(param));
+        } else if (delayedMode) {
             if (param && param->coreIndex().coreIndex() == C2StreamSurfaceScalingInfo::CORE_INDEX) {
                 localConfigUpdate.push_back(C2Param::Copy(*param));
             }
+            // In delayed mode, parameters are synchronized with frames via the channel,
+            // so they are added to perFrameParams.
+            perFrameParams.push_back(std::move(param));
+        } else {
+            globalParams.push_back(std::move(param));
         }
-        if (!localConfigUpdate.empty()) {
-            (void)config->setParameters(comp, localConfigUpdate, C2_MAY_BLOCK);
-        }
-        mChannel->setParameters(configUpdate);
-    } else {
+    }
+
+    if (!localConfigUpdate.empty()) {
+        (void)config->setParameters(comp, localConfigUpdate, C2_MAY_BLOCK);
+    }
+    if (!globalParams.empty()) {
         sp<AMessage> outputFormat = config->mOutputFormat;
-        (void)config->setParameters(comp, configUpdate, C2_MAY_BLOCK);
+        (void)config->setParameters(comp, globalParams, C2_MAY_BLOCK);
         RevertOutputFormatIfNeeded(outputFormat, config->mOutputFormat);
+    }
+    if (!perFrameParams.empty()) {
+        mChannel->setParameters(perFrameParams);
     }
 }
 
@@ -3200,12 +3239,41 @@ void CCodec::onMessageReceived(const sp<AMessage> &msg) {
             {
                 Mutexed<std::unique_ptr<Config>>::Locked configLocked(mConfig);
                 const std::unique_ptr<Config> &config = *configLocked;
+
+                uint64_t frameIndex = work->input.ordinal.frameIndex.peeku();
+                std::vector<std::unique_ptr<C2Param>> localParams =
+                        mChannel->getAndErasePerFrameParams(frameIndex);
+
                 Config::Watcher<C2StreamInitDataInfo::output> initDataWatcher =
                     config->watch<C2StreamInitDataInfo::output>();
                 if (!work->worklets.empty()
                         && (work->worklets.front()->output.flags
                                 & C2FrameData::FLAG_DISCARD_FRAME) == 0) {
 
+                    std::vector<std::shared_ptr<C2Buffer>> &outputBuffers =
+                        work->worklets.front()->output.buffers;
+
+                    // 1. Apply local params first
+                    for (const std::shared_ptr<C2Buffer> &buf : outputBuffers) {
+                        if (buf && buf->data().graphicBlocks().size()) {
+                            for (const std::unique_ptr<C2Param> &param : localParams) {
+                                if (param && *param && param->kind() == C2Param::INFO) {
+                                    ALOGV("  checking buffer for local param 0x%08x, hasInfo: %d",
+                                          param->index(), buf->hasInfo(param->index()));
+                                    if (!buf->hasInfo(param->index())) {
+                                        std::shared_ptr<C2Param> copied(C2Param::Copy(*param));
+                                        if (copied) {
+                                            buf->setInfo(std::static_pointer_cast<C2Info>(copied));
+                                        } else {
+                                            ALOGW("Failed to copy param 0x%08x", param->index());
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // 2. Update the config based on received infos
                     // copy buffer info to config
                     std::vector<std::unique_ptr<C2Param>> updates;
                     for (const std::unique_ptr<C2Param> &param
@@ -3228,8 +3296,6 @@ void CCodec::onMessageReceived(const sp<AMessage> &msg) {
                         }
                     }
                     unsigned stream = 0;
-                    std::vector<std::shared_ptr<C2Buffer>> &outputBuffers =
-                        work->worklets.front()->output.buffers;
                     for (const std::shared_ptr<C2Buffer> &buf : outputBuffers) {
                         for (const std::shared_ptr<const C2Info> &info : buf->info()) {
                             // move all info into output-stream #0 domain
@@ -3255,6 +3321,7 @@ void CCodec::onMessageReceived(const sp<AMessage> &msg) {
                     config->updateConfiguration(updates, config->mOutputDomain);
                     RevertOutputFormatIfNeeded(oldFormat, config->mOutputFormat);
 
+                    // 3. Copy from global config third
                     // copy standard infos to graphic buffers if not already present (otherwise, we
                     // may overwrite the actual intermediate value with a final value)
                     stream = 0;
