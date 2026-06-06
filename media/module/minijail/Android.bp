@@ -7,15 +7,9 @@ package {
     default_applicable_licenses: ["frameworks_av_license"],
 }
 
-minijail_common_cflags = [
-    "-Wall",
-    "-Werror",
-]
-
 cc_defaults {
     name: "libavservices_minijail_defaults",
     srcs: ["minijail.cpp"],
-    cflags: minijail_common_cflags,
     shared_libs: [
         "libbase",
         "libminijail",

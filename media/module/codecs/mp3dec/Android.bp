@@ -32,7 +32,7 @@ cc_library_headers {
     name: "libstagefright_mp3dec_headers",
     vendor_available: true,
     min_sdk_version: "29",
-    host_supported:true,
+    host_supported: true,
     export_include_dirs: [
         "include",
         "src",
@@ -52,7 +52,7 @@ cc_library_static {
         "com.android.media.swcodec",
     ],
 
-    host_supported:true,
+    host_supported: true,
     srcs: [
         "src/pvmp3_normalize.cpp",
         "src/pvmp3_alias_reduction.cpp",
@@ -136,8 +136,6 @@ cc_test {
         "test/mp3dec_test.cpp",
         "test/mp3reader.cpp",
     ],
-
-    cflags: ["-Wall", "-Werror"],
 
     local_include_dirs: [
         "src",

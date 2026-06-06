@@ -37,10 +37,4 @@ cc_test {
         "frameworks/av/include",
         "frameworks/av/services/mediaresourcemanager",
     ],
-
-    cflags: [
-        "-Werror",
-        "-Wall",
-    ],
-
 }

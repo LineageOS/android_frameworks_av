@@ -28,11 +28,6 @@ cc_library {
         "PlaylistFetcher.cpp",
     ],
 
-    cflags: [
-        "-Werror",
-        "-Wall",
-    ],
-
     sanitize: {
         misc_undefined: [
             "signed-integer-overflow",

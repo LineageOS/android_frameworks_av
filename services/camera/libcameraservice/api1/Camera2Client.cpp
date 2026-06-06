@@ -24,6 +24,7 @@
 #include <utils/Log.h>
 #include <utils/Trace.h>
 
+#include <android/content/res/CameraCompatibilityInfo.h>
 #include <android/hardware/camera2/ICameraDeviceCallbacks.h>
 #include <camera/CameraUtils.h>
 #include <camera/StringUtils.h>
@@ -52,6 +53,7 @@
 
 namespace android {
 using namespace camera2;
+using namespace hardware::camera2;
 
 namespace flags = com::android::internal::camera::flags;
 namespace wm_flags = com::android::window::flags;
@@ -64,13 +66,13 @@ Camera2Client::Camera2Client(
         std::shared_ptr<AttributionAndPermissionUtils> attributionAndPermissionUtils,
         const AttributionSourceState& clientAttribution, int callingPid,
         const std::string& cameraDeviceId, int api1CameraId, int cameraFacing,
-        int sensorOrientation, int servicePid, bool overrideForPerfClass, int rotationOverride,
-        bool forceSlowJpegMode, bool sharedMode)
+        int sensorOrientation, int servicePid, bool overrideForPerfClass,
+        const CameraCompatibilityInfo& compatInfo, bool forceSlowJpegMode, bool sharedMode)
     : Camera2ClientBase(cameraService, cameraClient, cameraServiceProxyWrapper,
                         attributionAndPermissionUtils, clientAttribution, callingPid,
                         false /*systemNativeClient - since no ndk for api1*/, cameraDeviceId,
                         api1CameraId, cameraFacing, sensorOrientation, servicePid,
-                        overrideForPerfClass, rotationOverride, sharedMode,
+                        overrideForPerfClass, compatInfo, sharedMode,
                         /*isVendorClient*/ false, /*legacyClient*/ true),
       mParameters(api1CameraId, cameraFacing),
       mInitialized(false),
@@ -81,6 +83,10 @@ Camera2Client::Camera2Client(
     mRotateAndCropMode = ANDROID_SCALER_ROTATE_AND_CROP_NONE;
     mRotateAndCropIsSupported = false;
     mRotateAndCropPreviewTransform = 0;
+#if WB_LIBCAMERASERVICE_WITH_DEPENDENCIES
+    mPreviewViewSurfaceID = 0;
+    mVideoSurfaceID = 0;
+#endif
 
     SharedParameters::Lock l(mParameters);
     l.mParameters.state = Parameters::DISCONNECTED;
@@ -137,16 +143,7 @@ status_t Camera2Client::initializeImpl(TProviderPtr providerPtr, const std::stri
     // The 'mRotateAndCropMode' value only accounts for the necessary adjustment
     // when the display rotates. The sensor orientation still needs to be calculated
     // and applied similar to the Camera2 path.
-    using hardware::BnCameraService::ROTATION_OVERRIDE_ROTATION_ONLY;
-    using hardware::BnCameraService::ROTATION_OVERRIDE_ROTATION_ONLY_REVERSE;
-    bool enableTransformInverseDisplay = true;
-    bool rotationOnlyOverride = mRotationOverride == ROTATION_OVERRIDE_ROTATION_ONLY;
-    bool reverseRotationOnlyOverride =
-            wm_flags::enable_camera_compat_check_device_rotation_bugfix() &&
-                    mRotationOverride == ROTATION_OVERRIDE_ROTATION_ONLY_REVERSE;
-    if (wm_flags::enable_camera_compat_for_desktop_windowing()) {
-        enableTransformInverseDisplay = !rotationOnlyOverride && !reverseRotationOnlyOverride;
-    }
+    bool enableTransformInverseDisplay = mCompatInfo.shouldAllowTransformInverseDisplay();
     CameraUtils::getRotationTransform(staticInfo, OutputConfiguration::MIRROR_MODE_AUTO,
             enableTransformInverseDisplay, &mRotateAndCropPreviewTransform);
 
@@ -219,7 +216,7 @@ status_t Camera2Client::dump(int fd, const Vector<String16>& args) {
     return BasicClient::dump(fd, args);
 }
 
-status_t Camera2Client::dumpClient(int fd, const Vector<String16>& args) {
+status_t Camera2Client::dumpClient(int fd, const Vector<String16>& args, bool ignoreResult) {
     std::ostringstream result;
     result << fmt::sprintf("Client2[%d] (%p) PID: %d, dump:\n", mCameraId,
             (getRemoteCallback() != NULL ?
@@ -437,7 +434,9 @@ status_t Camera2Client::dumpClient(int fd, const Vector<String16>& args) {
 
     mCaptureSequencer->dump(fd, args);
 
-    mFrameProcessor->dump(fd, args);
+    if (!ignoreResult) {
+        mFrameProcessor->dump(fd, args);
+    }
 
     mZslProcessor->dump(fd, args);
 
@@ -510,6 +509,7 @@ binder::Status Camera2Client::disconnect() {
     ALOGV("Camera %d: Disconnecting device", mCameraId);
 
     bool hasDeviceError = mDevice->hasDeviceError();
+    int32_t deviceErrorState = mDevice->getErrorState();
     mDevice->disconnect();
 
     {
@@ -522,7 +522,8 @@ binder::Status Camera2Client::disconnect() {
     }
 
     int32_t closeLatencyMs = ns2ms(systemTime() - startTime);
-    mCameraServiceProxyWrapper->logClose(mCameraIdStr, closeLatencyMs, hasDeviceError);
+    mCameraServiceProxyWrapper->logClose(mCameraIdStr, closeLatencyMs, hasDeviceError,
+        deviceErrorState);
 
     return res;
 }
@@ -2416,16 +2417,16 @@ status_t Camera2Client::setVideoTarget(const sp<SurfaceType>& target) {
     return OK;
 }
 
-status_t Camera2Client::setAudioRestriction(int /*mode*/) {
+status_t Camera2Client::setAudioRestriction(ICameraDeviceUser::AudioRestriction /*mode*/) {
     // Empty implementation. setAudioRestriction is hidden interface and not
     // supported by android.hardware.Camera API
     return INVALID_OPERATION;
 }
 
-int32_t Camera2Client::getGlobalAudioRestriction() {
+ICameraDeviceUser::AudioRestriction Camera2Client::getGlobalAudioRestriction() {
     // Empty implementation. getAudioRestriction is hidden interface and not
     // supported by android.hardware.Camera API
-    return INVALID_OPERATION;
+    return hardware::camera2::ICameraDeviceUser::AudioRestriction::NONE;
 }
 
 status_t Camera2Client::setCameraServiceWatchdog(bool enabled) {

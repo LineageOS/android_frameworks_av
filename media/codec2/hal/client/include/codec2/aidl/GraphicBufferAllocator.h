@@ -19,7 +19,7 @@
 #include <aidl/android/hardware/media/c2/BnGraphicBufferAllocator.h>
 
 #include <android-base/unique_fd.h>
-#include <gui/IGraphicBufferProducer.h>
+#include <gui/Surface.h>
 
 #include <memory>
 
@@ -52,8 +52,7 @@ public:
      * @param   maxDequeueBufferCount
      *                            Maximum # of pending allocations.
      */
-    bool configure(const ::android::sp<::android::IGraphicBufferProducer>& igbp,
-                   uint32_t generation,
+    bool configure(const ::android::sp<::android::Surface>& surface, uint32_t generation,
                    int maxDequeueBufferCount);
 
     /**
@@ -85,9 +84,32 @@ public:
     void onBufferAttached(uint32_t generation);
 
     /**
+     * Notifies a buffer being detached from the BufferQueue.
+     *
+     * @param   generation        generation # for the BufferQueue.
+     * @param   bufferId          ID of the buffer being detached.
+     */
+    void onBufferDetached(uint32_t generation, uint64_t bufferId);
+    /**
+     * Notifies buffers being removed from the BufferQueue.
+     *
+     * @param   generation        generation # for the BufferQueue.
+     * @param   bufferIds         IDs of the buffers being removed.
+     */
+    void onBuffersRemoved(uint32_t generation, const std::vector<uint64_t>& bufferIds);
+
+#if COM_ANDROID_GRAPHICS_LIBGUI_FLAGS(WB_MEDIA_MIGRATION)
+    /**
+     * Retrieve a single frame's timestamp from the current surface if any.
+     */
+    ::android::status_t getFrameTimestamps(uint64_t frameNumber, nsecs_t* outLatchTime,
+                                           nsecs_t* outDisplayPresentTime);
+#else
+    /**
      * Retrieve frame event history from the crurrent surface if any.
      */
     void pollForRenderedFrames(::android::FrameEventHistoryDelta* delta);
+#endif
 
     /**
      * Allocates a buffer.
@@ -125,10 +147,9 @@ public:
      * @param   input             input parameter for displaying.
      * @param   output            out parameter from Surface.
      */
-    c2_status_t displayBuffer(
-            const C2ConstGraphicBlock& block,
-            const ::android::IGraphicBufferProducer::QueueBufferInput& input,
-            ::android::IGraphicBufferProducer::QueueBufferOutput *output);
+    c2_status_t displayBuffer(const C2ConstGraphicBlock& block,
+                              const ::android::SurfaceQueueBufferInput& input,
+                              ::android::SurfaceQueueBufferOutput* output);
 
     /**
      * Notify stop()/release() is in progress.

@@ -13,6 +13,7 @@ cc_binary {
 
     srcs: [
         "codec2.cpp",
+        "HeadlessSurface.cpp",
     ],
 
     header_libs: [
@@ -30,11 +31,7 @@ cc_binary {
         "libstagefright_foundation",
         "libui",
         "libutils",
-    ],
-
-    cflags: [
-        "-Werror",
-        "-Wall",
+        "libcodec2_client",
     ],
 
     sanitize: {

@@ -284,6 +284,10 @@ bool ResourceTracker::removeResource(const ClientInfoParcel& clientInfo, bool va
     }
 
     infos.erase(foundClient);
+    if (infos.empty()) {
+        // Remove this from the Process Resource Map.
+        mMap.erase(found);
+    }
     return true;
 }
 
@@ -320,6 +324,10 @@ bool ResourceTracker::removeClient(int pid, const int64_t& clientId) {
     }
 
     infos.erase(foundClient);
+    if (infos.empty()) {
+        // Remove this from the Process Resource Map.
+        mMap.erase(found);
+    }
     return true;
 }
 
@@ -824,20 +832,65 @@ bool ResourceTracker::isCallingPriorityHigher(int callingPid, int pid) {
     return (callingPidPriority < priority);
 }
 
-void ResourceTracker::getMediaResourceUsageReport(
-        std::vector<MediaResourceParcel>* resources) const {
-    ResourceList resourceUsageList;
+std::vector<MediaResourceParcel> ResourceTracker::getMediaResourceUsageReport() const {
+    // Summing up resource usage by its type.
+    std::map<MediaResourceType, MediaResourceParcel> resourceUsageMap;
 
-    // Add up all the resource usage by every process into resourceUsageList
+    // Add up all the resource usage by every process into resourceUsageMap
     for (const auto& [pid, /* ResourceInfos */ infos] : mMap) {
         for (const auto& [infoKey, /* ResourceInfo */ info] : infos) {
             for (const MediaResourceParcel& res : info.resources.getResources()) {
-                resourceUsageList.add(res);
+                resourceUsageMap[res.type].type = res.type;
+                // The value associated with the resource is always non-negative.
+                int64_t value = resourceUsageMap[res.type].value;
+
+                if (res.value < INT64_MAX - value) {
+                    value += res.value;
+                    if (value < 0) {
+                        value = 0;
+                    }
+                } else {
+                    value = INT64_MAX;
+                }
+                resourceUsageMap[res.type].value = value;
             }
         }
     }
 
-    *resources = resourceUsageList.getResources();
+    std::vector<MediaResourceParcel> resources;
+    resources.reserve(resourceUsageMap.size());
+    for (const auto& [type, parcel] : resourceUsageMap) {
+        resources.push_back(parcel);
+    }
+
+    return resources;
+}
+
+bool ResourceTracker::setClientHandle(const ClientInfoParcel& clientInfo,
+                                      const ::ndk::SpAIBinder& clientHandle) {
+    int32_t pid = clientInfo.pid;
+    int64_t clientId = clientInfo.id;
+
+    if (!mProcessInfo->isPidTrusted(pid)) {
+        pid_t callingPid = IPCThreadState::self()->getCallingPid();
+        ALOGW("%s called with untrusted pid %d, using calling pid %d", __func__,
+                pid, callingPid);
+        pid = callingPid;
+    }
+    std::map<int, ResourceInfos>::iterator found = mMap.find(pid);
+    if (found == mMap.end()) {
+        return false;
+    }
+
+    ResourceInfos& infos = found->second;
+    ResourceInfos::iterator foundClient = infos.find(clientId);
+    if (foundClient == infos.end()) {
+        return false;
+    }
+
+    ResourceInfo& info = foundClient->second;
+    info.clientHandle = clientHandle;
+    return true;
 }
 
 } // namespace android

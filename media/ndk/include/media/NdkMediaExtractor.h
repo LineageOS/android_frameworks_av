@@ -52,33 +52,24 @@ typedef struct AMediaExtractor AMediaExtractor;
 
 /**
  * Create new media extractor.
- *
- * Available since API level 21.
  */
-AMediaExtractor* AMediaExtractor_new() __INTRODUCED_IN(21);
+AMediaExtractor* AMediaExtractor_new();
 
 /**
  * Delete a previously created media extractor.
- *
- * Available since API level 21.
  */
-media_status_t AMediaExtractor_delete(AMediaExtractor*) __INTRODUCED_IN(21);
+media_status_t AMediaExtractor_delete(AMediaExtractor*);
 
 /**
  * Set the file descriptor from which the extractor will read.
- *
- * Available since API level 21.
  */
 media_status_t AMediaExtractor_setDataSourceFd(AMediaExtractor*, int fd, off64_t offset,
-        off64_t length) __INTRODUCED_IN(21);
+        off64_t length);
 
 /**
  * Set the URI from which the extractor will read.
- *
- * Available since API level 21.
  */
-media_status_t AMediaExtractor_setDataSource(AMediaExtractor*,
-        const char *location) __INTRODUCED_IN(21);
+media_status_t AMediaExtractor_setDataSource(AMediaExtractor*, const char* location);
 
 /**
  * Set the custom data source implementation from which the extractor will read.
@@ -90,74 +81,56 @@ media_status_t AMediaExtractor_setDataSourceCustom(AMediaExtractor*,
 
 /**
  * Return the number of tracks in the previously specified media file
- *
- * Available since API level 21.
  */
-size_t AMediaExtractor_getTrackCount(AMediaExtractor*) __INTRODUCED_IN(21);
+size_t AMediaExtractor_getTrackCount(AMediaExtractor*);
 
 /**
  * Return the format of the specified track. The caller must free the returned format
- *
- * Available since API level 21.
  */
-AMediaFormat* AMediaExtractor_getTrackFormat(AMediaExtractor*, size_t idx) __INTRODUCED_IN(21);
+AMediaFormat* AMediaExtractor_getTrackFormat(AMediaExtractor*, size_t idx);
 
 /**
  * Select the specified track. Subsequent calls to readSampleData, getSampleTrackIndex and
  * getSampleTime only retrieve information for the subset of tracks selected.
  * Selecting the same track multiple times has no effect, the track is
  * only selected once.
- *
- * Available since API level 21.
  */
-media_status_t AMediaExtractor_selectTrack(AMediaExtractor*, size_t idx) __INTRODUCED_IN(21);
+media_status_t AMediaExtractor_selectTrack(AMediaExtractor*, size_t idx);
 
 /**
  * Unselect the specified track. Subsequent calls to readSampleData, getSampleTrackIndex and
  * getSampleTime only retrieve information for the subset of tracks selected.
- *
- * Available since API level 21.
  */
-media_status_t AMediaExtractor_unselectTrack(AMediaExtractor*, size_t idx) __INTRODUCED_IN(21);
+media_status_t AMediaExtractor_unselectTrack(AMediaExtractor*, size_t idx);
 
 /**
  * Read the current sample.
- *
- * Available since API level 21.
  */
-ssize_t AMediaExtractor_readSampleData(AMediaExtractor*,
-        uint8_t *buffer, size_t capacity) __INTRODUCED_IN(21);
+ssize_t AMediaExtractor_readSampleData(AMediaExtractor*, uint8_t* buffer,
+        size_t capacity);
 
 /**
  * Read the current sample's flags.
- *
- * Available since API level 21.
  */
-uint32_t AMediaExtractor_getSampleFlags(AMediaExtractor*) __INTRODUCED_IN(21);
+uint32_t AMediaExtractor_getSampleFlags(AMediaExtractor*);
 
 /**
  * Returns the track index the current sample originates from (or -1
  * if no more samples are available)
- *
- * Available since API level 21.
  */
-int AMediaExtractor_getSampleTrackIndex(AMediaExtractor*) __INTRODUCED_IN(21);
+int AMediaExtractor_getSampleTrackIndex(AMediaExtractor*);
 
 /**
  * Returns the current sample's presentation time in microseconds.
  * or -1 if no more samples are available.
- *
- * Available since API level 21.
  */
-int64_t AMediaExtractor_getSampleTime(AMediaExtractor*) __INTRODUCED_IN(21);
+int64_t AMediaExtractor_getSampleTime(AMediaExtractor*);
 
 /**
  * Advance to the next sample. Returns false if no more sample data
  * is available (end of stream).
- *
- * Available since API level 21.
  */
-bool AMediaExtractor_advance(AMediaExtractor*) __INTRODUCED_IN(21);
+bool AMediaExtractor_advance(AMediaExtractor*);
 
 typedef enum {
     AMEDIAEXTRACTOR_SEEK_PREVIOUS_SYNC,
@@ -165,11 +138,8 @@ typedef enum {
     AMEDIAEXTRACTOR_SEEK_CLOSEST_SYNC
 } SeekMode;
 
-/**
- * Available since API level 21.
- */
 media_status_t AMediaExtractor_seekTo(AMediaExtractor*,
-        int64_t seekPosUs, SeekMode mode) __INTRODUCED_IN(21);
+        int64_t seekPosUs, SeekMode mode);
 
 /**
  * mapping of crypto scheme uuid to the scheme specific data for that scheme
@@ -190,15 +160,10 @@ typedef struct PsshInfo {
 
 /**
  * Get the PSSH info if present.
- *
- * Available since API level 21.
  */
-PsshInfo* AMediaExtractor_getPsshInfo(AMediaExtractor*) __INTRODUCED_IN(21);
+PsshInfo* AMediaExtractor_getPsshInfo(AMediaExtractor*);
 
-/**
- * Available since API level 21.
- */
-AMediaCodecCryptoInfo *AMediaExtractor_getSampleCryptoInfo(AMediaExtractor *) __INTRODUCED_IN(21);
+AMediaCodecCryptoInfo *AMediaExtractor_getSampleCryptoInfo(AMediaExtractor *);
 
 enum {
     AMEDIAEXTRACTOR_SAMPLE_FLAG_SYNC = 1,

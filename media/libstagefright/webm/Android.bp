@@ -10,11 +10,6 @@ package {
 cc_library_static {
     name: "libstagefright_webm",
 
-    cflags: [
-        "-Wall",
-        "-Werror",
-    ],
-
     sanitize: {
         misc_undefined: [
             "signed-integer-overflow",

@@ -119,6 +119,15 @@ bool AudioGain::equals(const sp<AudioGain>& other) const
            mGain.max_ramp_ms == other->mGain.max_ramp_ms;
 }
 
+bool AudioGains::equals(const AudioGains &other) const
+{
+    return std::equal(begin(), end(), other.begin(), other.end(),
+                      [](const sp<AudioGain>& left, const sp<AudioGain>& right) {
+                          return left->equals(right);
+                      });
+}
+
+#ifndef AUDIO_NO_SYSTEM_DECLARATIONS
 ConversionResult<AudioGain::Aidl> AudioGain::toParcelable() const {
     media::audio::common::AudioGain aidl = VALUE_OR_RETURN(
             legacy2aidl_audio_gain_AudioGain(mGain, mIsInput));
@@ -137,14 +146,6 @@ ConversionResult<sp<AudioGain>> AudioGain::fromParcelable(const AudioGain::Aidl&
     legacy->mGain = VALUE_OR_RETURN(aidl2legacy_AudioGain_audio_gain(hal, sys.isInput));
     legacy->mUseForVolume = hal.useForVolume;
     return legacy;
-}
-
-bool AudioGains::equals(const AudioGains &other) const
-{
-    return std::equal(begin(), end(), other.begin(), other.end(),
-                      [](const sp<AudioGain>& left, const sp<AudioGain>& right) {
-                          return left->equals(right);
-                      });
 }
 
 ConversionResult<sp<AudioGain>>
@@ -172,5 +173,6 @@ legacy2aidl_AudioGains(const AudioGains& legacy) {
             std::vector<media::audio::common::AudioGain>,
             std::vector<media::AudioGainSys>>(legacy, legacy2aidl_AudioGain);
 }
+#endif  // AUDIO_NO_SYSTEM_DECLARATIONS
 
 } // namespace android

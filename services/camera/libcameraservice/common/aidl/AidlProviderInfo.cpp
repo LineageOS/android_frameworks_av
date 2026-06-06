@@ -245,6 +245,45 @@ status_t AidlProviderInfo::setUpVendorTags() {
     return OK;
 }
 
+struct CArgsManager {
+    CArgsManager(const Vector<String16> &args) {
+        // Allocate array of char* pointers
+        if (args.size() == 0) {
+            return;
+        }
+        mNumArgs = args.size();
+        mString8Args.reserve(mNumArgs);
+        mArgs.reserve(mNumArgs);
+        for (const auto &string16 : args) {
+            mString8Args.push_back(String8(string16));
+            mArgs.push_back(mString8Args.back().c_str());
+        }
+    }
+    const char** getCArgs() { return mArgs.data();}
+    uint32_t getNumArgs() { return mNumArgs; }
+private:
+    std::vector<const char*> mArgs;
+    std::vector<String8> mString8Args;
+    uint32_t mNumArgs = 0;
+};
+
+status_t AidlProviderInfo::dumpInterface(int fd, const Vector<String16>& argsP) {
+    const std::shared_ptr<ICameraProvider> interface = startProviderInterface();
+    if (interface == nullptr) {
+        return DEAD_OBJECT;
+    }
+    CArgsManager cArgsManager(argsP);
+    const char **args = cArgsManager.getCArgs();
+    auto ret = interface->dump(fd, args, /*numArgs*/cArgsManager.getNumArgs());
+    if (ret != OK) {
+        ALOGE("%s: Transaction error calling dump() on provider '%s'",
+                __FUNCTION__, mProviderName.c_str());
+        return ret;
+    }
+
+    return OK;
+}
+
 status_t AidlProviderInfo::notifyDeviceStateChange(int64_t newDeviceState) {
 
     mDeviceState = newDeviceState;
@@ -645,6 +684,12 @@ AidlProviderInfo::AidlDeviceInfo3::AidlDeviceInfo3(
         }
     }
 
+    res = addDeviceTypeTag(mCameraCharacteristics);
+    if (OK != res) {
+        ALOGE("%s: Unable to add device type tag: %s (%d)",
+            __FUNCTION__, strerror(-res), res);
+    }
+
     camera_metadata_entry flashAvailable =
             mCameraCharacteristics.find(ANDROID_FLASH_INFO_AVAILABLE);
     if (flashAvailable.count == 1 &&
@@ -750,6 +795,13 @@ AidlProviderInfo::AidlDeviceInfo3::AidlDeviceInfo3(
                             __FUNCTION__, strerror(-res), res);
                 }
             }
+
+            res = addDeviceTypeTag(mPhysicalCameraCharacteristics[id]);
+            if (OK != res) {
+                ALOGE("%s: Unable to add device type tag: %s (%d)",
+                    __FUNCTION__, strerror(-res), res);
+            }
+
         }
     }
 
@@ -763,7 +815,7 @@ AidlProviderInfo::AidlDeviceInfo3::AidlDeviceInfo3(
 
     std::filesystem::path sharedSessionConfigFilePath =
             std::string(SHARED_SESSION_FILE_PATH) + std::string(SHARED_SESSION_FILE_NAME);
-    if (flags::camera_multi_client() && std::filesystem::exists(sharedSessionConfigFilePath)
+    if (std::filesystem::exists(sharedSessionConfigFilePath)
             && mSystemCameraKind == SystemCameraKind::SYSTEM_ONLY_CAMERA) {
         addSharedSessionConfigurationTags(id);
     }
@@ -798,6 +850,30 @@ status_t AidlProviderInfo::AidlDeviceInfo3::turnOnTorchWithStrengthLevel(
         return mapToStatusT(s);
     }
     mTorchStrengthLevel = torchStrength;
+    return OK;
+}
+
+status_t AidlProviderInfo::AidlDeviceInfo3::warmUp() {
+    const std::shared_ptr<camera::device::ICameraDevice> interface = startDeviceInterface();
+    if (interface == nullptr) {
+        return DEAD_OBJECT;
+    }
+    int32_t interfaceVersion = 0;
+    auto status = interface->getInterfaceVersion(&interfaceVersion);
+    if (!status.isOk()) {
+        ALOGE("%s: Unable to obtain interface version for camera device %s: %s", __FUNCTION__,
+                mId.c_str(), status.getMessage());
+        return DEAD_OBJECT;
+    }
+
+    if (interfaceVersion >= 4) {
+        ::ndk::ScopedAStatus status = interface->warmUp();
+        if (!status.isOk()) {
+            ALOGE("%s: Couldn't call warmUp() for camera id %s: %s", __FUNCTION__,
+                    mId.c_str(), status.getMessage());
+            return mapToStatusT(status);
+        }
+    }
     return OK;
 }
 
@@ -1060,7 +1136,7 @@ status_t AidlProviderInfo::convertToAidlHALStreamCombinationAndCameraIdsLocked(
                 SessionConfigurationUtils::targetPerfClassPrimaryCamera(
                         perfClassPrimaryCameraIds, cameraId, targetSdkVersion);
         res = mManager->getCameraCharacteristicsLocked(cameraId, overrideForPerfClass, &deviceInfo,
-                hardware::ICameraService::ROTATION_OVERRIDE_NONE);
+                CameraCompatibilityInfo());
         if (res != OK) {
             return res;
         }
@@ -1069,7 +1145,7 @@ status_t AidlProviderInfo::convertToAidlHALStreamCombinationAndCameraIdsLocked(
                     CameraMetadata physicalDeviceInfo;
                     mManager->getCameraCharacteristicsLocked(
                             id, overrideForPerfClass, &physicalDeviceInfo,
-                            hardware::ICameraService::ROTATION_OVERRIDE_NONE);
+                            CameraCompatibilityInfo());
                     return physicalDeviceInfo;
                 };
         std::vector<std::string> physicalCameraIds;

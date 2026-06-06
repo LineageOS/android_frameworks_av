@@ -24,7 +24,9 @@
 #include <string>
 
 #include "aidl/android/companion/virtualcamera/Format.h"
+#include "aidl/android/companion/virtualcamera/SupportedStreamConfiguration.h"
 #include "aidl/android/hardware/camera/common/Status.h"
+#include "aidl/android/hardware/camera/device/Stream.h"
 #include "aidl/android/hardware/camera/device/StreamBuffer.h"
 #include "android/binder_auto_utils.h"
 #include "android/hardware_buffer.h"
@@ -35,10 +37,21 @@ namespace android {
 namespace companion {
 namespace virtualcamera {
 
-constexpr int kHardwareBufferUsage = AHARDWAREBUFFER_USAGE_GPU_FRAMEBUFFER |
+// The default format required for the input Surface provided to the Virtual Camera owner.
+constexpr int kDefaultInputSurfaceFormat = AHARDWAREBUFFER_FORMAT_Y8Cb8Cr8_420;
+
+// Usage flags for buffers that the GPU will render into.
+constexpr int kGpuFramebufferUsage = AHARDWAREBUFFER_USAGE_GPU_FRAMEBUFFER |
                                      AHARDWAREBUFFER_USAGE_CPU_READ_OFTEN |
                                      AHARDWAREBUFFER_USAGE_CPU_WRITE_OFTEN;
-constexpr int kHardwareBufferFormat = AHARDWAREBUFFER_FORMAT_Y8Cb8Cr8_420;
+
+// Usage flags for buffers that are only written/read by the CPU.
+constexpr int kCpuOnlyBufferUsage = AHARDWAREBUFFER_USAGE_CPU_READ_OFTEN |
+                                    AHARDWAREBUFFER_USAGE_CPU_WRITE_OFTEN;
+
+// Allocate shared AHardwareBuffer with given dimensions and format.
+std::shared_ptr<AHardwareBuffer> allocateHardwareBuffer(
+    int width, int height, uint32_t format, uint64_t usage);
 
 // RAII utility class to safely lock AHardwareBuffer and obtain android_ycbcr
 // structure describing YUV plane layout.
@@ -46,7 +59,8 @@ constexpr int kHardwareBufferFormat = AHARDWAREBUFFER_FORMAT_Y8Cb8Cr8_420;
 // Access to the buffer is locked immediatelly afer construction.
 class YCbCrLockGuard {
  public:
-  YCbCrLockGuard(std::shared_ptr<AHardwareBuffer> hwBuffer, uint32_t usageFlags);
+  YCbCrLockGuard(std::shared_ptr<AHardwareBuffer> hwBuffer, uint32_t usageFlags,
+                 sp<Fence> fence = nullptr);
   YCbCrLockGuard(YCbCrLockGuard&& other) = default;
   ~YCbCrLockGuard();
 
@@ -92,7 +106,7 @@ class PlanesLockGuard {
 
   // Disable copy.
   PlanesLockGuard(const PlanesLockGuard&) = delete;
-  PlanesLockGuard& operator=(const YCbCrLockGuard&) = delete;
+  PlanesLockGuard& operator=(const PlanesLockGuard&) = delete;
 
  private:
   std::shared_ptr<AHardwareBuffer> mHwBuffer;
@@ -100,11 +114,22 @@ class PlanesLockGuard {
   status_t mLockStatus = DEAD_OBJECT;
 };
 
+// Template for easily making simple deleters. Used to make the right deleter
+// type for the unique_ptr aliases, e.g. ScopedAImageReader
+template <typename T, void (*Deleter)(T*)>
+struct CustomDeleter {
+  void operator()(T* ptr) const {
+    if (ptr != nullptr) {
+      (*Deleter)(ptr);
+    }
+  }
+};
+
 // Converts camera AIDL status to ndk::ScopedAStatus
 inline ndk::ScopedAStatus cameraStatus(
     const ::aidl::android::hardware::camera::common::Status status) {
-  return ndk::ScopedAStatus::fromServiceSpecificError(
-      static_cast<int32_t>(status));
+  return ndk::ScopedAStatus::fromServiceSpecificErrorWithMessage(
+      static_cast<int32_t>(status), toString(status).c_str());
 }
 
 // Import Fence from AIDL NativeHandle.
@@ -115,13 +140,48 @@ sp<Fence> importFence(
     const ::aidl::android::hardware::common::NativeHandle& handle);
 
 // Returns true if specified pixel format is supported for virtual camera input.
-bool isPixelFormatSupportedForInput(
+bool isImageFormatSupportedForInput(
     ::aidl::android::companion::virtualcamera::Format format);
 
 // Returns true if specified format is supported for virtual camera input.
 bool isFormatSupportedForInput(
     int width, int height,
     ::aidl::android::companion::virtualcamera::Format format, int maxFps);
+
+// Returns true if specified format represents a BLOB type
+bool isBlobFormat(::aidl::android::companion::virtualcamera::Format format);
+
+// Returns true if specified HAL stream is HEIC
+bool isHeicStreamConfig(
+    const ::aidl::android::hardware::camera::device::Stream& stream);
+
+// Returns true if specified HAL stream a supported BLOB type
+bool isBlobStreamConfig(
+    const ::aidl::android::hardware::camera::device::Stream& stream);
+
+// Returns true if the HAL stream and the internal stream config represent
+// matching BLOB types
+bool areMatchingBlobTypes(
+    const ::aidl::android::hardware::camera::device::Stream& halStream,
+    const ::aidl::android::companion::virtualcamera::SupportedStreamConfiguration&
+        internalStreamConfig);
+
+// Returns true if the HAL stream and the internal stream config represent
+// matching BLOB types
+bool areMatchingBlobTypes(
+    const ::aidl::android::hardware::camera::device::Stream& a,
+    const ::aidl::android::hardware::camera::device::Stream& b);
+
+// Returns true if the HAL stream and the internal stream config represent
+// matching BLOB types
+bool areMatchingBlobTypes(
+    const ::aidl::android::companion::virtualcamera::Format a,
+    const ::aidl::android::companion::virtualcamera::Format b);
+
+// Returns true if both formats represent BLOB types and they match
+bool areDifferentBlobTypes(
+    const ::aidl::android::companion::virtualcamera::Format a,
+    const ::aidl::android::companion::virtualcamera::Format b);
 
 // Representation of resolution / size.
 struct Resolution {

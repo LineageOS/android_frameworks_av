@@ -36,6 +36,9 @@ cc_test {
     ],
 
     static_libs: [
+        "android.media.extractor.flags-aconfig-cc",
+        "libaconfig_storage_read_api_cc",
+        "libbase",
         "libdatasource",
         "libstagefright",
         "libstagefright_webm",
@@ -46,11 +49,6 @@ cc_test {
         "libbinder",
         "liblog",
         "libutils",
-    ],
-
-    cflags: [
-        "-Werror",
-        "-Wall",
     ],
 
     sanitize: {

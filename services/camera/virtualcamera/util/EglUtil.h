@@ -27,6 +27,12 @@ bool checkEglError(const char* operation = "EGL operation");
 // Returns true if the GL extension is supported, false otherwise.
 bool isGlExtensionSupported(const char* extension);
 
+// Returns true if below three extensions are supported.
+// - GL_EXT_YUV_target
+// - GL_OES_EGL_image_external
+// - GL_OES_EGL_image_external_essl3
+bool isYuvTargetExtensionSupported();
+
 int getMaximumTextureSize();
 
 }  // namespace virtualcamera

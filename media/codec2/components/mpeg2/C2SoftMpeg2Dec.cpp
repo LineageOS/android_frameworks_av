@@ -964,6 +964,14 @@ void C2SoftMpeg2Dec::process(
               s_decode_op.u4_num_bytes_consumed);
         if (IMPEG2D_UNSUPPORTED_DIMENSIONS == s_decode_op.u4_error_code) {
             ALOGV("unsupported resolution : %dx%d", s_decode_op.u4_pic_wd, s_decode_op.u4_pic_ht);
+            if (s_decode_op.u4_pic_wd > kMaxDimension || s_decode_op.u4_pic_ht > kMaxDimension) {
+                ALOGE("Unsupported dimensions: %dx%d exceeds max %zu",
+                      s_decode_op.u4_pic_wd, s_decode_op.u4_pic_ht, kMaxDimension);
+                mSignalledError = true;
+                work->workletsProcessed = 1u;
+                work->result = C2_CORRUPTED;
+                return;
+            }
             drainInternal(DRAIN_COMPONENT_NO_EOS, pool, work);
             resetPlugin();
             work->workletsProcessed = 0u;

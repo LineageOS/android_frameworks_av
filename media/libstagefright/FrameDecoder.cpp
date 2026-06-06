@@ -304,6 +304,10 @@ void AsyncCodecHandler::onMessageReceived(const sp<AMessage>& msg) {
                     msg->findString("detail", &detail);
                     ALOGI("Codec reported error(0x%x/%s), actionCode(%d), detail(%s)", err,
                           StrMediaError(err).c_str(), actionCode, detail.c_str());
+                    sp<FrameDecoder> frameDecoder = mFrameDecoder.promote();
+                    if (frameDecoder != nullptr) {
+                        frameDecoder->onDecoderError(err);
+                    }
                     break;
                 }
                 case MediaCodec::CB_REQUIRED_RESOURCES_CHANGED:
@@ -660,80 +664,139 @@ status_t FrameDecoder::extractInternal() {
     return err;
 }
 
-status_t FrameDecoder::extractInternalUsingBlockModel() {
-    status_t err = OK;
-    MediaBufferBase* mediaBuffer = NULL;
-    int64_t ptsUs = 0LL;
-    uint32_t flags = 0;
-    int32_t index;
-    mHandleOutputBufferAsyncDone = false;
+void FrameDecoder::onDecoderError(status_t err) {
+    std::unique_lock lock(mMutex);
+    mDecoderError = true;
+    mDecoderErrorCode = err;
+    mOutputFramePending.notify_one();
+}
 
-    err = mSource->read(&mediaBuffer, &mReadOptions);
-    mReadOptions.clearSeekTo();
-    if (err != OK) {
-        ALOGW("Input Error: err=%d", err);
-        if (mediaBuffer) {
+status_t FrameDecoder::sendInputFramesUsingBlockModel(bool isInterlaced) {
+    std::shared_ptr<C2LinearBlock> outBlock;
+    bool isFirstSample = true;
+    // We will enqueue 2 frames for interlaced and
+    // only one frame frame normal media.
+    int32_t nInputFrames = 1 + isInterlaced;
+    status_t err = OK;
+    while (err == OK && nInputFrames-- > 0) {
+        outBlock.reset();
+        MediaBufferBase* mediaBuffer = NULL;
+        bool sendEos = (nInputFrames == 0);
+        size_t inputSize = 0;
+        uint32_t flags = 0;
+        int64_t ptsUs = 0;
+
+        err = mSource->read(&mediaBuffer, &mReadOptions);
+        mReadOptions.clearSeekTo();
+
+        if (err != OK) {
+            ALOGW("%s: Input Error: err=%d", __func__, err);
+            if (mediaBuffer) {
+                mediaBuffer->release();
+            }
+            mediaBuffer = NULL;
+            flags |= MediaCodec::BUFFER_FLAG_EOS;
+            // 0-sized buffer for sending EOS when errored
+            outBlock = MediaCodec::FetchLinearBlock(
+                    inputSize, {std::string{mComponentName.c_str()}});
+            if (outBlock == NULL) {
+                ALOGE("%s: Fatal Error: FetchLinearBlock returned NULL", __func__);
+                return NO_MEMORY;
+            }
+        } else if (mediaBuffer != NULL) {
+            // We copy the mediaBuffer to LinearBlock and
+            // populate with the correct flags.
+            inputSize = mediaBuffer->range_length();
+            outBlock = MediaCodec::FetchLinearBlock(
+                    inputSize, {std::string{mComponentName.c_str()}});
+            if (outBlock == NULL) {
+                ALOGE("%s: Fatal error: FetchLinearBlock returned NULL", __func__);
+                mediaBuffer->release();
+                return NO_MEMORY;
+            }
+            C2WriteView view{outBlock->map().get()};
+            if (view.error() != C2_OK) {
+                ALOGE("%s: Fatal error: failed to allocate and map a block", __func__);
+                mediaBuffer->release();
+                return NO_MEMORY;
+            }
+            if (inputSize > view.capacity()) {
+                ALOGE("Fatal error: allocated block is too small "
+                      "(input size %zu; block cap %u)",
+                      inputSize, view.capacity());
+                mediaBuffer->release();
+                return BAD_VALUE;
+            }
+            CHECK(mediaBuffer->meta_data().findInt64(kKeyTime, &ptsUs));
+            memcpy(view.base(), (const uint8_t*)mediaBuffer->data() + mediaBuffer->range_offset(),
+                   inputSize);
+            onInputReceived(
+                    view.base(), inputSize, mediaBuffer->meta_data(), isFirstSample, &flags);
             mediaBuffer->release();
+            isFirstSample = false;
+
+            // onInputReceived could add this flag, but we want to handle EOS on our own.
+            flags &= ~MediaCodec::BUFFER_FLAG_EOS;
+            if (sendEos) {
+                flags |= MediaCodec::BUFFER_FLAG_EOS;
+            }
+        } else {
+            ALOGE("%s: Cannot get buffers from source", __func__);
+            return ERROR_MALFORMED;
+        }
+
+        int32_t index;
+        if (!mInputBufferIndexQueue.dequeue(&index, kAsyncBufferTimeOutUs)) {
+            return TIMED_OUT;
+        }
+
+        std::vector<AccessUnitInfo> infoVec;
+        infoVec.emplace_back(flags, inputSize, ptsUs);
+        sp<BufferInfosWrapper> infos = new BufferInfosWrapper{std::move(infoVec)};
+
+        AString errorDetailMsg;
+        ALOGV("%s: QueueLinearBlock: index=%d size=%zu ts=%" PRId64 " us flags=%x",
+                __func__, index, inputSize, ptsUs, flags);
+        err = mDecoder->queueBuffer(
+                index,
+                C2Buffer::CreateLinearBuffer(outBlock->share(0, inputSize, C2Fence{})),
+                infos,
+                nullptr,
+                &errorDetailMsg);
+        if (err != OK) {
+            ALOGE("%s: failed to queueBuffer (err %d): %s", __func__, err, errorDetailMsg.c_str());
+            return err;
+        }
+    }
+    return err;
+}
+
+status_t FrameDecoder::extractInternalUsingBlockModel() {
+    mHandleOutputBufferAsyncDone = false;
+    mDecoderError = false;
+
+    // For now, send 2 frames for all video formats as a workaround for interlaced videos.
+    // TODO: get the interlaced flag from the extractor.
+    status_t err = sendInputFramesUsingBlockModel(true /* isInterlaced */);
+    if (err != OK) {
+        if (err == ERROR_END_OF_STREAM) {
+            // This can happen if the source is empty. No thumbnail can be
+            // generated in this case.
+            ALOGE("%s, end of stream reached, cannot extract thumbnail", __func__);
+        } else if (err == TIMED_OUT) {
+            ALOGE("%s failed to send buffer (err=%d)", __func__, err);
         }
         return err;
     }
 
-    size_t inputSize = mediaBuffer->range_length();
-    std::shared_ptr<C2LinearBlock> block =
-            MediaCodec::FetchLinearBlock(inputSize, {std::string{mComponentName.c_str()}});
-    if (block == NULL) {
-        ALOGE("Fatal error: FetchLinearBlock returned NULL");
-        mediaBuffer->release();
-        return NO_MEMORY;
-    }
-    C2WriteView view{block->map().get()};
-    if (view.error() != C2_OK) {
-        ALOGE("Fatal error: failed to allocate and map a block");
-        mediaBuffer->release();
-        return NO_MEMORY;
-    }
-    if (inputSize > view.capacity()) {
-        ALOGE("Fatal error: allocated block is too small "
-              "(input size %zu; block cap %u)",
-              inputSize, view.capacity());
-        mediaBuffer->release();
-        return BAD_VALUE;
-    }
-    CHECK(mediaBuffer->meta_data().findInt64(kKeyTime, &ptsUs));
-    memcpy(view.base(), (const uint8_t*)mediaBuffer->data() + mediaBuffer->range_offset(),
-           inputSize);
-    std::shared_ptr<C2Buffer> c2Buffer =
-            C2Buffer::CreateLinearBuffer(block->share(0, inputSize, C2Fence{}));
-    onInputReceived(view.base(), inputSize, mediaBuffer->meta_data(), true /* firstSample */,
-                    &flags);
-    flags |= MediaCodec::BUFFER_FLAG_EOS;
-    mediaBuffer->release();
-
-    std::vector<AccessUnitInfo> infoVec;
-    infoVec.emplace_back(flags, inputSize, ptsUs);
-    sp<BufferInfosWrapper> infos = new BufferInfosWrapper{std::move(infoVec)};
-
-    if (!mInputBufferIndexQueue.dequeue(&index, kAsyncBufferTimeOutUs)) {
-        ALOGE("No available input buffer index for async mode.");
-        return TIMED_OUT;
-    }
-
-    AString errorDetailMsg;
-    ALOGD("QueueLinearBlock: index=%d size=%zu ts=%" PRId64 " us flags=%x",
-            index, inputSize, ptsUs,flags);
-    err = mDecoder->queueBuffer(index, c2Buffer, infos, nullptr, &errorDetailMsg);
-    if (err != OK) {
-        ALOGE("failed to queueBuffer (err %d): %s", err, errorDetailMsg.c_str());
-        return err;
-    }
-
-    // wait for handleOutputBufferAsync() to finish
+    // wait for output.
     std::unique_lock _lk(mMutex);
-    if (!mOutputFramePending.wait_for(_lk, std::chrono::microseconds(kAsyncBufferTimeOutUs),
-                                 [this] { return mHandleOutputBufferAsyncDone; })) {
+    if (!mOutputFramePending.wait_for(
+            _lk, std::chrono::microseconds(kAsyncBufferTimeOutUs),
+            [this] { return mHandleOutputBufferAsyncDone || mDecoderError; })) {
         ALOGE("%s timed out waiting for handleOutputBufferAsync() to complete.", __func__);
     }
-    return mHandleOutputBufferAsyncDone ? OK : TIMED_OUT;
+    return mDecoderError ? mDecoderErrorCode : (mHandleOutputBufferAsyncDone ? OK : TIMED_OUT);
 }
 
 //////////////////////////////////////////////////////////////////////
@@ -819,7 +882,7 @@ status_t FrameDecoder::handleOutputBufferAsync(int32_t index, int64_t timeUs) {
     }
 
     if (err == OK && onOutputReceivedDone) {
-        std::lock_guard _lm(mMutex);
+        std::unique_lock lock(mMutex);
         mHandleOutputBufferAsyncDone = true;
         mOutputFramePending.notify_one();
     }
@@ -1339,15 +1402,50 @@ status_t MediaImageDecoder::onOutputReceived(
         height = slice_height;
     }
 
-    int32_t crop_width, crop_height;
-    crop_width = crop_right - crop_left + 1;
-    crop_height = crop_bottom - crop_top + 1;
+    if (crop_left < 0 || crop_top < 0 || crop_right < crop_left || crop_bottom < crop_top
+            || width <= 0 || height <= 0 || crop_bottom >= height || crop_right >= width
+            || stride < 0) {
+        ALOGE("Invalid crop, width and height in outputFormat. crop_left: %d, crop_right: %d,"
+                " crop_top: %d, crop_bottom: %d, width: %d, height: %d", crop_left, crop_right,
+                crop_top, crop_bottom, width, height);
+        return ERROR_MALFORMED;
+    }
+    if (stride < 0 || (stride & 1) != 0) {
+        // stride could be zero and must be even.
+        // If the client set the stride to zero,
+        // the BitmapParams constructor calculates it based on width and bpp.
+        ALOGE("Invalid stride in outputFormat: %d", stride);
+        return ERROR_MALFORMED;
+    }
 
-    int32_t dstLeft, dstTop, dstRight, dstBottom;
-    dstLeft = mTilesDecoded % mGridCols * crop_width;
-    dstTop = mTilesDecoded / mGridCols * crop_height;
-    dstRight = dstLeft + crop_width - 1;
-    dstBottom = dstTop + crop_height - 1;
+    int32_t crop_width = crop_right - crop_left + 1;
+    int32_t crop_height = crop_bottom - crop_top + 1;
+
+    // Ensure codec crop dimensions are sane.
+    if (crop_width <= 0 || crop_height <= 0) {
+        ALOGE("Invalid codec crop size: %dx%d", crop_width, crop_height);
+        return ERROR_MALFORMED;
+    }
+
+    int32_t dstLeft, dstTop;
+    // Use overflow-safe multiplication for tile placement.
+    if (__builtin_mul_overflow((int32_t)(mTilesDecoded % mGridCols), crop_width, &dstLeft) ||
+        __builtin_mul_overflow((int32_t)(mTilesDecoded / mGridCols), crop_height, &dstTop)) {
+        ALOGE("Tile destination coordinates overflowed");
+        return ERROR_MALFORMED;
+    }
+
+    if (dstLeft >= mWidth || dstTop >= mHeight) {
+        // Tile lies entirely outside the output image — codec crop disagrees
+        // with grid metadata. Skip it.
+        ALOGW("HEIF grid tile %d (left=%d, top=%d) outside image (w=%d, h=%d)",
+              mTilesDecoded, dstLeft, dstTop, mWidth, mHeight);
+        *done = (++mTilesDecoded >= mTargetTiles);
+        return OK;
+    }
+
+    int32_t dstRight = dstLeft + crop_width - 1;
+    int32_t dstBottom = dstTop + crop_height - 1;
 
     // apply crop on bottom-right
     // TODO: need to move this into the color converter itself.

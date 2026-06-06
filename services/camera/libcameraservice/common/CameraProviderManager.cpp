@@ -46,6 +46,7 @@
 #include <camera_metadata_hidden.h>
 #include <android-base/parseint.h>
 #include <android-base/logging.h>
+#include <android/content/res/CameraCompatibilityInfo.h>
 #include <cutils/properties.h>
 #include <hwbinder/IPCThreadState.h>
 #include <utils/Trace.h>
@@ -60,6 +61,7 @@ namespace android {
 
 using namespace ::android::hardware::camera;
 using namespace ::android::camera3;
+using android::content::res::CameraCompatibilityInfo;
 using android::hardware::camera::common::V1_0::Status;
 using namespace camera3::SessionConfigurationUtils;
 using std::literals::chrono_literals::operator""s;
@@ -434,14 +436,14 @@ status_t CameraProviderManager::getResourceCost(const std::string &id,
 }
 
 status_t CameraProviderManager::getCameraInfo(const std::string &id,
-         int rotationOverride, int *portraitRotation,
+         const CameraCompatibilityInfo& compatInfo, int *portraitRotation,
          hardware::CameraInfo* info) const {
     std::lock_guard<std::mutex> lock(mInterfaceMutex);
 
     auto deviceInfo = findDeviceInfoLocked(id);
     if (deviceInfo == nullptr) return NAME_NOT_FOUND;
 
-    return deviceInfo->getCameraInfo(rotationOverride, portraitRotation, info);
+    return deviceInfo->getCameraInfo(compatInfo, portraitRotation, info);
 }
 
 status_t CameraProviderManager::isSessionConfigurationSupported(const std::string& id,
@@ -458,7 +460,7 @@ status_t CameraProviderManager::isSessionConfigurationSupported(const std::strin
         CameraMetadata metadata;
         this->getCameraCharacteristicsLocked(id, overrideForPerfClass,
                                              &metadata,
-                                             hardware::ICameraService::ROTATION_OVERRIDE_NONE);
+                                             CameraCompatibilityInfo());
         return metadata;
     };
     return deviceInfo->isSessionConfigurationSupported(configuration,
@@ -497,18 +499,19 @@ status_t  CameraProviderManager::createDefaultRequest(const std::string& cameraI
 
 status_t CameraProviderManager::getSessionCharacteristics(
         const std::string& id, const SessionConfiguration& configuration, bool overrideForPerfClass,
-        int rotationOverride, CameraMetadata* sessionCharacteristics /*out*/) const {
+        const CameraCompatibilityInfo& compatInfo,
+        CameraMetadata* sessionCharacteristics /*out*/) const {
     std::lock_guard<std::mutex> lock(mInterfaceMutex);
     auto deviceInfo = findDeviceInfoLocked(id);
     if (deviceInfo == nullptr) {
         return NAME_NOT_FOUND;
     }
 
-    metadataGetter getMetadata = [this, rotationOverride](const std::string& id,
+    metadataGetter getMetadata = [this, compatInfo](const std::string& id,
                                                             bool overrideForPerfClass) {
         CameraMetadata metadata;
         status_t ret = this->getCameraCharacteristicsLocked(id, overrideForPerfClass, &metadata,
-                                                            rotationOverride);
+                                                            compatInfo);
         if (ret != OK) {
             ALOGE("%s: Could not get CameraCharacteristics for device %s", __FUNCTION__,
                   id.c_str());
@@ -537,10 +540,9 @@ status_t CameraProviderManager::getCameraIdIPCTransport(const std::string &id,
 
 status_t CameraProviderManager::getCameraCharacteristics(const std::string &id,
         bool overrideForPerfClass, CameraMetadata* characteristics,
-        int rotationOverride) const {
+        const CameraCompatibilityInfo& compatInfo) const {
     std::lock_guard<std::mutex> lock(mInterfaceMutex);
-    return getCameraCharacteristicsLocked(id, overrideForPerfClass, characteristics,
-            rotationOverride);
+    return getCameraCharacteristicsLocked(id, overrideForPerfClass, characteristics, compatInfo);
 }
 
 status_t CameraProviderManager::getHighestSupportedVersion(const std::string &id,
@@ -1288,11 +1290,6 @@ status_t CameraProviderManager::ProviderInfo::DeviceInfo3::deriveHeicUltraHDRTag
     const int32_t scalerSizesTag =
               SessionConfigurationUtils::getAppropriateModeTag(
                       ANDROID_SCALER_AVAILABLE_STREAM_CONFIGURATIONS, maxResolution);
-    const int32_t scalerMinFrameDurationsTag = SessionConfigurationUtils::getAppropriateModeTag(
-            ANDROID_SCALER_AVAILABLE_MIN_FRAME_DURATIONS, maxResolution);
-    const int32_t scalerStallDurationsTag =
-                 SessionConfigurationUtils::getAppropriateModeTag(
-                        ANDROID_SCALER_AVAILABLE_STALL_DURATIONS, maxResolution);
 
     const int32_t heicUltraHDRSizesTag =
             SessionConfigurationUtils::getAppropriateModeTag(
@@ -1322,7 +1319,6 @@ status_t CameraProviderManager::ProviderInfo::DeviceInfo3::deriveHeicUltraHDRTag
 
     getSupportedSizes(c, scalerSizesTag,
             static_cast<android_pixel_format_t>(HAL_PIXEL_FORMAT_YCBCR_P010), &supportedP010Sizes);
-    auto it = supportedP010Sizes.begin();
     if (supportedP010Sizes.empty()) {
         // Nothing to do in this case.
         return OK;
@@ -1448,11 +1444,6 @@ status_t CameraProviderManager::ProviderInfo::DeviceInfo3::deriveJpegRTags(bool 
     const int32_t scalerSizesTag =
               SessionConfigurationUtils::getAppropriateModeTag(
                       ANDROID_SCALER_AVAILABLE_STREAM_CONFIGURATIONS, maxResolution);
-    const int32_t scalerMinFrameDurationsTag = SessionConfigurationUtils::getAppropriateModeTag(
-            ANDROID_SCALER_AVAILABLE_MIN_FRAME_DURATIONS, maxResolution);
-    const int32_t scalerStallDurationsTag =
-                 SessionConfigurationUtils::getAppropriateModeTag(
-                        ANDROID_SCALER_AVAILABLE_STALL_DURATIONS, maxResolution);
 
     const int32_t jpegRSizesTag =
             SessionConfigurationUtils::getAppropriateModeTag(
@@ -2093,7 +2084,7 @@ status_t CameraProviderManager::ProviderInfo::DeviceInfo3::addSessionConfigQuery
     }
 
     int deviceVersion = HARDWARE_DEVICE_API_VERSION(mVersion.get_major(), mVersion.get_minor());
-    if (deviceVersion == CAMERA_DEVICE_API_VERSION_1_3) {
+    if (deviceVersion >= CAMERA_DEVICE_API_VERSION_1_3) {
         versionCode = ANDROID_INFO_SESSION_CONFIGURATION_QUERY_VERSION_VANILLA_ICE_CREAM;
         if (getVNDKVersion() > 35) {
             versionCode = ANDROID_INFO_SESSION_CONFIGURATION_QUERY_VERSION_BAKLAVA;
@@ -2115,70 +2106,68 @@ bool CameraProviderManager::ProviderInfo::DeviceInfo3::isAutomotiveDevice() {
 status_t CameraProviderManager::ProviderInfo::DeviceInfo3::addSharedSessionConfigurationTags(
         const std::string &cameraId) {
     status_t res = OK;
-    if (flags::camera_multi_client()) {
-        SharedSessionConfigReader configReader;
-        ErrorCode status =
-                configReader.parseSharedSessionConfig(
-                                    (std::string(SHARED_SESSION_FILE_PATH)
-                                     + std::string(SHARED_SESSION_FILE_NAME)).c_str());
-        if (status != 0) {
-            ALOGE("%s: failed to initialize SharedSessionConfigReader with ErrorCode %s",
-                  __FUNCTION__, SharedSessionConfigUtils::toString(status));
-            return BAD_VALUE;
-        }
-        const int32_t sharedColorSpaceTag = ANDROID_SHARED_SESSION_COLOR_SPACE;
-        const int32_t sharedOutputConfigurationsTag = ANDROID_SHARED_SESSION_OUTPUT_CONFIGURATIONS;
-        auto& c = mCameraCharacteristics;
-        int32_t colorSpace = ANDROID_REQUEST_AVAILABLE_COLOR_SPACE_PROFILES_MAP_UNSPECIFIED;
-
-        status = configReader.getColorSpace(&colorSpace);
-        if (status != 0) {
-            ALOGE("%s: failed to get color space from config reader with ErrorCode %s",
-                  __FUNCTION__, SharedSessionConfigUtils::toString(status));
-            return BAD_VALUE;
-        }
-
-        res = c.update(sharedColorSpaceTag, &colorSpace, 1);
-        if (res != OK) {
-            ALOGE("%s: failed to update sharedColorSpaceTag with error %d", __FUNCTION__, res);
-            return res;
-        }
-
-        std::vector<SharedSessionConfigReader::SharedSessionConfig> outputConfigurations;
-        status = configReader.getAvailableSharedSessionConfigs(cameraId.c_str(),
-                                                               &outputConfigurations);
-        if (status != 0) {
-            ALOGE("%s: failed to get output configurations from config reader with ErrorCode %s",
-                  __FUNCTION__, SharedSessionConfigUtils::toString(status));
-            return BAD_VALUE;
-        }
-
-        std::vector<int64_t> sharedOutputConfigEntries;
-
-        for (auto outputConfig : outputConfigurations) {
-            sharedOutputConfigEntries.push_back(outputConfig.surfaceType);
-            sharedOutputConfigEntries.push_back(outputConfig.width);
-            sharedOutputConfigEntries.push_back(outputConfig.height);
-            sharedOutputConfigEntries.push_back(outputConfig.format);
-            sharedOutputConfigEntries.push_back(outputConfig.mirrorMode);
-            sharedOutputConfigEntries.push_back(outputConfig.useReadoutTimestamp);
-            sharedOutputConfigEntries.push_back(outputConfig.timestampBase);
-            sharedOutputConfigEntries.push_back(outputConfig.dataSpace);
-            sharedOutputConfigEntries.push_back(outputConfig.usage);
-            sharedOutputConfigEntries.push_back(outputConfig.streamUseCase);
-            if (strcmp(outputConfig.physicalCameraId.c_str(), "")) {
-                sharedOutputConfigEntries.push_back(outputConfig.physicalCameraId.length());
-                for (char c : outputConfig.physicalCameraId) {
-                    sharedOutputConfigEntries.push_back(c);
-                }
-            } else {
-                sharedOutputConfigEntries.push_back(/* physical camera id len */ 0);
-            }
-        }
-
-        res = c.update(sharedOutputConfigurationsTag, sharedOutputConfigEntries.data(),
-                       sharedOutputConfigEntries.size());
+    SharedSessionConfigReader configReader;
+    ErrorCode status =
+            configReader.parseSharedSessionConfig(
+                                (std::string(SHARED_SESSION_FILE_PATH)
+                                  + std::string(SHARED_SESSION_FILE_NAME)).c_str());
+    if (status != 0) {
+        ALOGE("%s: failed to initialize SharedSessionConfigReader with ErrorCode %s",
+              __FUNCTION__, SharedSessionConfigUtils::toString(status));
+        return BAD_VALUE;
     }
+    const int32_t sharedColorSpaceTag = ANDROID_SHARED_SESSION_COLOR_SPACE;
+    const int32_t sharedOutputConfigurationsTag = ANDROID_SHARED_SESSION_OUTPUT_CONFIGURATIONS;
+    auto& c = mCameraCharacteristics;
+    int32_t colorSpace = ANDROID_REQUEST_AVAILABLE_COLOR_SPACE_PROFILES_MAP_UNSPECIFIED;
+
+    status = configReader.getColorSpace(&colorSpace);
+    if (status != 0) {
+        ALOGE("%s: failed to get color space from config reader with ErrorCode %s",
+              __FUNCTION__, SharedSessionConfigUtils::toString(status));
+        return BAD_VALUE;
+    }
+
+    res = c.update(sharedColorSpaceTag, &colorSpace, 1);
+    if (res != OK) {
+        ALOGE("%s: failed to update sharedColorSpaceTag with error %d", __FUNCTION__, res);
+        return res;
+    }
+
+    std::vector<SharedSessionConfigReader::SharedSessionConfig> outputConfigurations;
+    status = configReader.getAvailableSharedSessionConfigs(cameraId.c_str(),
+                                                            &outputConfigurations);
+    if (status != 0) {
+        ALOGE("%s: failed to get output configurations from config reader with ErrorCode %s",
+              __FUNCTION__, SharedSessionConfigUtils::toString(status));
+        return BAD_VALUE;
+    }
+
+    std::vector<int64_t> sharedOutputConfigEntries;
+
+    for (auto outputConfig : outputConfigurations) {
+        sharedOutputConfigEntries.push_back(outputConfig.surfaceType);
+        sharedOutputConfigEntries.push_back(outputConfig.width);
+        sharedOutputConfigEntries.push_back(outputConfig.height);
+        sharedOutputConfigEntries.push_back(outputConfig.format);
+        sharedOutputConfigEntries.push_back(outputConfig.mirrorMode);
+        sharedOutputConfigEntries.push_back(outputConfig.useReadoutTimestamp);
+        sharedOutputConfigEntries.push_back(outputConfig.timestampBase);
+        sharedOutputConfigEntries.push_back(outputConfig.dataSpace);
+        sharedOutputConfigEntries.push_back(outputConfig.usage);
+        sharedOutputConfigEntries.push_back(outputConfig.streamUseCase);
+        if (strcmp(outputConfig.physicalCameraId.c_str(), "")) {
+            sharedOutputConfigEntries.push_back(outputConfig.physicalCameraId.length());
+            for (char c : outputConfig.physicalCameraId) {
+                sharedOutputConfigEntries.push_back(c);
+            }
+        } else {
+            sharedOutputConfigEntries.push_back(/* physical camera id len */ 0);
+        }
+    }
+
+    res = c.update(sharedOutputConfigurationsTag, sharedOutputConfigEntries.data(),
+                    sharedOutputConfigEntries.size());
     return res;
 }
 
@@ -2805,12 +2794,14 @@ std::set<pid_t> CameraProviderManager::getProviderPids() {
     return pids;
 }
 
-status_t CameraProviderManager::ProviderInfo::dump(int fd, const Vector<String16>&) const {
+status_t CameraProviderManager::ProviderInfo::dump(int fd, const Vector<String16>& args) {
     dprintf(fd, "== Camera Provider HAL %s (v2.%d, %s) static info: %zu devices: ==\n",
             mProviderInstance.c_str(),
             mMinorVersion,
             mIsRemote ? "remote" : "passthrough",
             mDevices.size());
+
+    dumpInterface(fd, args);
 
     for (auto& device : mDevices) {
         dprintf(fd, "== Camera HAL device %s (v%d.%d) static information: ==\n", device->mName.c_str(),
@@ -2830,9 +2821,7 @@ status_t CameraProviderManager::ProviderInfo::dump(int fd, const Vector<String16
                 device->hasFlashUnit() ? "true" : "false");
         hardware::CameraInfo info;
         int portraitRotation;
-        status_t res = device->getCameraInfo(
-                /*rotationOverride*/hardware::ICameraService::ROTATION_OVERRIDE_NONE,
-                &portraitRotation, &info);
+        status_t res = device->getCameraInfo(CameraCompatibilityInfo(), &portraitRotation, &info);
         if (res != OK) {
             dprintf(fd, "   <Error reading camera info: %s (%d)>\n",
                     strerror(-res), res);
@@ -2843,7 +2832,7 @@ status_t CameraProviderManager::ProviderInfo::dump(int fd, const Vector<String16
         }
         CameraMetadata info2;
         res = device->getCameraCharacteristics(true /*overrideForPerfClass*/, &info2,
-                hardware::ICameraService::ROTATION_OVERRIDE_NONE);
+                CameraCompatibilityInfo());
         if (res == INVALID_OPERATION) {
             dprintf(fd, "  API2 not directly supported\n");
         } else if (res != OK) {
@@ -3120,16 +3109,73 @@ void CameraProviderManager::ProviderInfo::DeviceInfo3::notifyDeviceStateChange(i
     }
 }
 
+status_t CameraProviderManager::ProviderInfo::DeviceInfo3::addAvailableKeyIfMissing(
+    CameraMetadata& characteristics, int32_t availableTag, int32_t keyToAdd) {
+    status_t res = OK;
+
+    auto availableEntry = characteristics.find(availableTag);
+    if (availableEntry.count == 0) {
+        ALOGE("%s: No supported availability tag key %d!", __FUNCTION__, availableTag);
+        return BAD_VALUE;
+    }
+    bool hasKeyToAdd = std::find(availableEntry.data.i32,
+            availableEntry.data.i32 + availableEntry.count, keyToAdd) !=
+            (availableEntry.data.i32 + availableEntry.count);
+
+    if (!hasKeyToAdd) {
+        std::vector<int32_t> supportedTags;
+        supportedTags.reserve(availableEntry.count + 1);
+        supportedTags.insert(supportedTags.end(), availableEntry.data.i32,
+                availableEntry.data.i32 + availableEntry.count);
+        supportedTags.push_back(keyToAdd);
+
+        res = characteristics.update(availableTag, supportedTags.data(),
+                supportedTags.size());
+        if (res != OK) {
+            ALOGE("%s: Failed to update availability tag key %d for key %d: %s(%d)",
+                    __FUNCTION__, availableTag, keyToAdd, strerror(-res), res);
+            return res;
+        }
+    }
+
+    return res;
+}
+
+status_t CameraProviderManager::ProviderInfo::DeviceInfo3::addDeviceTypeTag(CameraMetadata& c) {
+    if (!flags::camera_device_type_api()) return OK;
+    status_t res = OK;
+    auto entry = c.find(ANDROID_INFO_DEVICE_TYPE);
+    if (entry.count == 0) {
+        auto levelEntry = c.find(ANDROID_INFO_SUPPORTED_HARDWARE_LEVEL);
+        bool isExternalLevel = levelEntry.count > 0 &&
+                levelEntry.data.u8[0] == ANDROID_INFO_SUPPORTED_HARDWARE_LEVEL_EXTERNAL;
+
+        uint8_t deviceType = isExternalLevel ?
+                ANDROID_INFO_DEVICE_TYPE_EXTERNAL :
+                ANDROID_INFO_DEVICE_TYPE_BUILT_IN;
+        res = c.update(ANDROID_INFO_DEVICE_TYPE, &deviceType, 1);
+        if (res != OK) {
+            ALOGE("%s: Failed to update ANDROID_INFO_DEVICE_TYPE: %s (%d)",
+                    __FUNCTION__, strerror(-res), res);
+            return res;
+        }
+
+        res = addAvailableKeyIfMissing(c, ANDROID_REQUEST_AVAILABLE_CHARACTERISTICS_KEYS,
+                ANDROID_INFO_DEVICE_TYPE);
+        if (res != OK) return res;
+
+        res = addAvailableKeyIfMissing(c, ANDROID_REQUEST_AVAILABLE_RESULT_KEYS,
+                ANDROID_INFO_DEVICE_TYPE);
+        if (res != OK) return res;
+    }
+    return res;
+}
+
 status_t CameraProviderManager::ProviderInfo::DeviceInfo3::getCameraInfo(
-        int rotationOverride, int *portraitRotation,
+        const CameraCompatibilityInfo& compatInfo, int *portraitRotation,
         hardware::CameraInfo *info) const {
     if (info == nullptr) return BAD_VALUE;
 
-    bool freeform_compat_enabled = wm_flags::enable_camera_compat_for_desktop_windowing();
-    if (!freeform_compat_enabled &&
-            rotationOverride > hardware::ICameraService::ROTATION_OVERRIDE_OVERRIDE_TO_PORTRAIT) {
-        ALOGW("Camera compat freeform flag disabled but rotation override is %d", rotationOverride);
-    }
     camera_metadata_ro_entry facing =
             mCameraCharacteristics.find(ANDROID_LENS_FACING);
     if (facing.count == 1) {
@@ -3157,36 +3203,33 @@ status_t CameraProviderManager::ProviderInfo::DeviceInfo3::getCameraInfo(
         return NAME_NOT_FOUND;
     }
 
-    bool rotationAndSensorOverride = rotationOverride ==
-            hardware::ICameraService::ROTATION_OVERRIDE_OVERRIDE_TO_PORTRAIT;
-    bool rotationOnlyOverride = rotationOverride ==
-            hardware::ICameraService::ROTATION_OVERRIDE_ROTATION_ONLY;
-    bool reverseRotationOnlyOverride =
-            wm_flags::enable_camera_compat_check_device_rotation_bugfix() && rotationOverride ==
-                    hardware::ICameraService::ROTATION_OVERRIDE_ROTATION_ONLY_REVERSE;
-    if (rotationAndSensorOverride && (info->orientation == 0 || info->orientation == 180)) {
+    *portraitRotation = 0;
+    // TODO(b/432651608): checking info->orientation is needed when a static
+    //  CameraManager#sLandscapeToPortrait override is used. Find a way to performantly check camera
+    //  orientation before requesting static rotate and crop.
+    //  Note: this doesn't impact dynamic camera compat request from WM, as WM takes into the
+    //  account camera's orientation before requesting rotate and crop.
+    if (compatInfo.shouldRotateAndCrop() && compatInfo.shouldOverrideSensorOrientation()
+        && (info->orientation == 0 || info->orientation == 180)) {
         *portraitRotation = 90;
         if (info->facing == hardware::CAMERA_FACING_FRONT) {
             info->orientation = (360 + info->orientation - 90) % 360;
         } else {
             info->orientation = (360 + info->orientation + 90) % 360;
         }
-    } else if (freeform_compat_enabled &&
-            (rotationOnlyOverride || reverseRotationOnlyOverride) &&
-                    (info->orientation == 90 || info->orientation == 270)) {
+    } else if (compatInfo.shouldRotateAndCrop() && !compatInfo.shouldOverrideSensorOrientation()
+            && (info->orientation == 90 || info->orientation == 270)) {
         // Check device rotation: display rotation will be sandboxed, therefore rotate-and-crop
         // needs to take display rotation into account.
-        if (rotationOnlyOverride) {
-            *portraitRotation = info->facing == hardware::CAMERA_FACING_BACK ? 90 : 270;
-        } else {
-            *portraitRotation = info->facing == hardware::CAMERA_FACING_BACK ? 270 : 90;
-        }
-    } else {
-        *portraitRotation = 0;
+        int rotateAndCropDegrees = ui::toRotationInt(
+                compatInfo.getRotateAndCropRotation().value()) * 90;
+        *portraitRotation = info->facing == hardware::CAMERA_FACING_BACK ? rotateAndCropDegrees
+                : 360 - rotateAndCropDegrees;
     }
 
     return OK;
 }
+
 bool CameraProviderManager::ProviderInfo::DeviceInfo3::isAPI1Compatible() const {
     // Do not advertise NIR cameras to API1 camera app.
     camera_metadata_ro_entry cfa = mCameraCharacteristics.find(
@@ -3211,7 +3254,7 @@ bool CameraProviderManager::ProviderInfo::DeviceInfo3::isAPI1Compatible() const 
 
 status_t CameraProviderManager::ProviderInfo::DeviceInfo3::getCameraCharacteristics(
         bool overrideForPerfClass, CameraMetadata *characteristics,
-        int rotationOverride) {
+        const CameraCompatibilityInfo& compatInfo) {
     if (characteristics == nullptr) return BAD_VALUE;
 
     if (!overrideForPerfClass && mCameraCharNoPCOverride != nullptr) {
@@ -3220,7 +3263,7 @@ status_t CameraProviderManager::ProviderInfo::DeviceInfo3::getCameraCharacterist
         *characteristics = mCameraCharacteristics;
     }
 
-    if (rotationOverride == hardware::ICameraService::ROTATION_OVERRIDE_OVERRIDE_TO_PORTRAIT) {
+    if (compatInfo.shouldRotateAndCrop() && compatInfo.shouldOverrideSensorOrientation()) {
         const auto &lensFacingEntry = characteristics->find(ANDROID_LENS_FACING);
         const auto &sensorOrientationEntry = characteristics->find(ANDROID_SENSOR_ORIENTATION);
         uint8_t lensFacing = lensFacingEntry.data.u8[0];
@@ -3336,6 +3379,41 @@ status_t CameraProviderManager::ProviderInfo::DeviceInfo3::filterSmallJpegSizes(
     }
     if (newStallDurations.size() == 0 || largeJpegCount == 0) {
         return BAD_VALUE;
+    }
+
+    // Make sure RECOMMENDED stream configurations do not contain small JPEG
+    // sizes
+    camera_metadata_entry recommendedStreams =
+            mCameraCharacteristics.find(ANDROID_SCALER_AVAILABLE_RECOMMENDED_STREAM_CONFIGURATIONS);
+    if (recommendedStreams.count > 0) {
+        std::vector<int32_t> newRecommendedStreams;
+        largeJpegCount = 0;
+        for (size_t i = 0; i < recommendedStreams.count; i += 5) {
+            int32_t width = recommendedStreams.data.i32[i];
+            int32_t height = recommendedStreams.data.i32[i+1];
+            int32_t format = recommendedStreams.data.i32[i+2];
+            if (format == HAL_PIXEL_FORMAT_BLOB) {
+                if (width * height < thresholdW * thresholdH) {
+                    continue;
+                } else {
+                    largeJpegCount++;
+                }
+            }
+            newRecommendedStreams.insert(newRecommendedStreams.end(),
+                                         recommendedStreams.data.i32 + i,
+                                         recommendedStreams.data.i32 + i + 5);
+        }
+        if (largeJpegCount == 0) {
+            ALOGE("%s: AVAILABLE_RECOMMENDED_STREAM_CONFIGURATIONS do not contain large JPEG size."
+                  " Removing!", __FUNCTION__);
+            mCameraCharacteristics.erase(
+                    ANDROID_SCALER_AVAILABLE_RECOMMENDED_STREAM_CONFIGURATIONS);
+        } else {
+            mCameraCharacteristics.update(
+                    ANDROID_SCALER_AVAILABLE_RECOMMENDED_STREAM_CONFIGURATIONS,
+                    newRecommendedStreams.data(),
+                    newRecommendedStreams.size());
+        }
     }
 
     mCameraCharacteristics.update(ANDROID_SCALER_AVAILABLE_STREAM_CONFIGURATIONS,
@@ -3535,6 +3613,16 @@ CameraProviderManager::getConcurrentCameraIds() const {
     return deviceIdCombinations;
 }
 
+status_t CameraProviderManager::warmUp(const std::string &id) {
+    std::lock_guard<std::mutex> lock(mInterfaceMutex);
+    auto deviceInfo = findDeviceInfoLocked(id);
+    if (deviceInfo != nullptr) {
+        return deviceInfo->warmUp();
+    }
+
+    return NAME_NOT_FOUND;
+}
+
 // Checks if the containing vector of sets has any set that contains all of the
 // camera ids in cameraIdsAndSessionConfigs.
 static bool checkIfSetContainsAll(
@@ -3581,11 +3669,11 @@ status_t CameraProviderManager::isConcurrentSessionConfigurationSupported(
 
 status_t CameraProviderManager::getCameraCharacteristicsLocked(const std::string &id,
         bool overrideForPerfClass, CameraMetadata* characteristics,
-        int rotationOverride) const {
+        const CameraCompatibilityInfo& compatInfo) const {
     auto deviceInfo = findDeviceInfoLocked(id);
     if (deviceInfo != nullptr) {
         return deviceInfo->getCameraCharacteristics(overrideForPerfClass, characteristics,
-                rotationOverride);
+                 compatInfo);
     }
 
     // Find hidden physical camera characteristics
@@ -3621,9 +3709,8 @@ void CameraProviderManager::filterLogicalCameraIdsLocked(
 
         hardware::CameraInfo info;
         int portraitRotation;
-        status_t res = deviceInfo->getCameraInfo(
-                /*rotationOverride*/hardware::ICameraService::ROTATION_OVERRIDE_NONE,
-                &portraitRotation, &info);
+        status_t res = deviceInfo->getCameraInfo(CameraCompatibilityInfo(), &portraitRotation,
+                                                 &info);
         if (res != OK) {
             ALOGE("%s: Error reading camera info: %s (%d)", __FUNCTION__, strerror(-res), res);
             continue;

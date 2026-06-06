@@ -20,10 +20,6 @@ license {
 
 cc_library_shared {
     name: "libmediaextractorservice",
-    cflags: [
-        "-Wall",
-        "-Werror",
-    ],
     srcs: ["MediaExtractorService.cpp"],
 
     shared_libs: [
@@ -55,11 +51,6 @@ cc_binary {
         "libavservices_minijail",
     ],
     init_rc: ["mediaextractor.rc"],
-
-    cflags: [
-        "-Wall",
-        "-Werror",
-    ],
 
     required: ["mediaextractor.policy"],
 }
@@ -108,6 +99,5 @@ cc_fuzz {
         cc: [
             "android-media-playback+bugs@google.com",
         ],
-        triage_assignee: "waghpawan@google.com",
     },
 }

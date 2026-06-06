@@ -56,6 +56,17 @@ sp<ABuffer> ABuffer::CreateAsCopy(const void *data, size_t capacity)
     return res;
 }
 
+// static
+std::unique_ptr<ABuffer> ABuffer::CreateAsUniqueCopy(const void *data, size_t capacity)
+{
+    std::unique_ptr<ABuffer> res = std::make_unique<ABuffer>(capacity);
+    if (res == NULL || res->base() == NULL) {
+        return NULL;
+    }
+    memcpy(res->data(), data, capacity);
+    return res;
+}
+
 ABuffer::~ABuffer() {
     if (mOwnsData) {
         if (mData != NULL) {
@@ -71,6 +82,18 @@ void ABuffer::setRange(size_t offset, size_t size) {
 
     mRangeOffset = offset;
     mRangeLength = size;
+}
+
+status_t ABuffer::setRangeWithStatus(size_t offset, size_t size) {
+    if (mData == nullptr) {
+        return NO_MEMORY;
+    }
+    if (offset > mCapacity || size > mCapacity - offset) {
+        return BAD_VALUE;
+    }
+
+    setRange(offset, size);
+    return OK;
 }
 
 sp<AMessage> ABuffer::meta() {

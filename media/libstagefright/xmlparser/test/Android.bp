@@ -37,12 +37,7 @@ cc_test {
         "libstagefright_xmlparser",
     ],
 
-    cflags: [
-        "-Werror",
-        "-Wall",
-    ],
-
-    data: [":xmlparsertest_test_files",],
+    data: [":xmlparsertest_test_files"],
 
     sanitize: {
         misc_undefined: [

@@ -47,17 +47,14 @@ cc_test {
     ],
 
     static_libs: [
+        "android.media.extractor.flags-aconfig-cc",
+        "libaconfig_storage_read_api_cc",
         "libstagefright",
         "libstagefright_foundation",
     ],
 
     // TODO: (b/150181583)
     compile_multilib: "first",
-
-    cflags: [
-        "-Werror",
-        "-Wall",
-    ],
 
     sanitize: {
         cfi: true,

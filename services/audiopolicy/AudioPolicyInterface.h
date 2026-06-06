@@ -22,6 +22,7 @@
 #include <android/media/audio/common/AudioConfigBase.h>
 #include <android/media/audio/common/AudioMMapPolicyInfo.h>
 #include <android/media/audio/common/AudioMMapPolicyType.h>
+#include <android/media/audio/common/FlushFromFrameSupport.h>
 #include <android/media/GetInputForAttrResponse.h>
 #include <android/content/AttributionSourceState.h>
 #include <error/BinderResult.h>
@@ -236,19 +237,27 @@ public:
                                                     int &index) = 0;
 
     /**
-    * Set the volume index for a given volume group and device.
-    *
-    * @param groupId the volume group id
-    * @param index the volume index to set
-    * @param muted state of the volume group
-    * @param device the device to set the volume index for
-    * @return NO_ERROR if the call is successful, otherwise an error code
-    */
-    virtual status_t setVolumeIndexForGroup(volume_group_t groupId, int index,
+     * Set the volume index for a given volume group, uid and device.
+     * <p>Notes:
+     * -By convention, specifying AUDIO_DEVICE_OUT_DEFAULT_FOR_VOLUME means
+     *      setting volume for all devices.
+     * -UID is given since routing rules may be added for either a UID or User ID, inferring
+     * a different device on which the volume shall be set. As AudioPolicy will recompute the
+     * affected device regardless of device given by caller, it is necessary to provide the UID).
+     * -Managing volume per UID does not really make sense, User ID is highly recommended.
+     *
+     * @param groupId the volume group id
+     * @param uid the uid of the client
+     * @param index the volume index to set
+     * @param muted state of the volume group
+     * @param device the device to set the volume index for
+     * @return NO_ERROR if the call is successful, otherwise an error code
+     */
+    virtual status_t setVolumeIndexForGroup(volume_group_t groupId, uid_t uid, int index,
             bool muted, audio_devices_t device) = 0;
 
     /**
-     * Get the volume index for a given volume group and device.
+     * Get the volume index for a given volume group.
      *
      * @param groupId the volume group id
      * @param index the volume index to get
@@ -295,12 +304,20 @@ public:
     virtual status_t setMinVolumeIndexForGroup(volume_group_t groupId, int index) = 0;
 
     // return the strategy corresponding to a given stream type
-    virtual product_strategy_t getStrategyForStream(audio_stream_type_t stream) = 0;
+    virtual product_strategy_t getStrategyForStream(audio_stream_type_t stream, uid_t uid) = 0;
 
-    // retrieves the list of enabled output devices for the given audio attributes
-    virtual status_t getDevicesForAttributes(const audio_attributes_t &attr,
-                                             AudioDeviceTypeAddrVector *devices,
-                                             bool forVolume) = 0;
+    /**
+     * retrieves the list of enabled output devices for the given audio attributes.
+     *
+     * @param[in] attr to consider
+     * @param[in] uid to consider
+     * @param[in] forVolume true if the request is to manage volume.
+     * @param[out] devices
+     * @return
+     */
+    virtual status_t getDevicesForAttributes(const audio_attributes_t &attr, uid_t uid,
+                                             bool forVolume,
+                                             AudioDeviceTypeAddrVector *devices) = 0;
 
     // Audio effect management
     virtual audio_io_handle_t getOutputForEffect(const effect_descriptor_t *desc) = 0;
@@ -327,10 +344,9 @@ public:
                                          const audio_attributes_t& attributes) = 0;
 
     virtual status_t listAudioPorts(audio_port_role_t role,
-                                    audio_port_type_t type,
-                                    unsigned int *num_ports,
-                                    struct audio_port_v7 *ports,
-                                    unsigned int *generation) = 0;
+                                            audio_port_type_t type,
+                                            std::vector<audio_port_v7>& ports,
+                                            unsigned int *generation) = 0;
     virtual status_t listDeclaredDevicePorts(media::AudioPortRole role,
                                              std::vector<media::AudioPortFw>* result) = 0;
     virtual status_t getAudioPort(struct audio_port_v7 *port) = 0;
@@ -339,8 +355,7 @@ public:
                                        uid_t uid) = 0;
     virtual status_t releaseAudioPatch(audio_patch_handle_t handle,
                                           uid_t uid) = 0;
-    virtual status_t listAudioPatches(unsigned int *num_patches,
-                                      struct audio_patch *patches,
+    virtual status_t listAudioPatches(std::vector<audio_patch>& patches,
                                       unsigned int *generation) = 0;
     virtual status_t setAudioPortConfig(const struct audio_port_config *config) = 0;
     virtual void releaseResourcesForUid(uid_t uid) = 0;
@@ -405,6 +420,8 @@ public:
                 const audio_attributes_t &attributes) = 0;
 
     virtual status_t listAudioProductStrategies(AudioProductStrategyVector &strategies) = 0;
+    virtual status_t setProductStrategiesZoneIdForUserId(userid_t userId, int zoneId) = 0;
+    virtual status_t resetProductStrategiesZoneIdForUserId(userid_t userId) = 0;
 
     virtual status_t getProductStrategyFromAudioAttributes(
             const audio_attributes_t &aa, product_strategy_t &productStrategy,
@@ -498,17 +515,27 @@ public:
     /**
      * Query how the direct playback is currently supported on the device.
      * @param attr audio attributes describing the playback use case
+     * @param uid the uid of the client
      * @param config audio configuration for the playback
      * @param directMode out: a set of flags describing how the direct playback is currently
      *        supported on the device
      * @return NO_ERROR in case of success, DEAD_OBJECT, NO_INIT, BAD_VALUE, PERMISSION_DENIED
      *         in case of error.
      */
-    virtual audio_direct_mode_t getDirectPlaybackSupport(const audio_attributes_t *attr,
-                                                         const audio_config_t *config) = 0;
+    virtual audio_direct_mode_t getDirectPlaybackSupport(const audio_attributes_t *attr, uid_t uid,
+            const audio_config_t *config) = 0;
 
-    // retrieves the list of available direct audio profiles for the given audio attributes
-    virtual status_t getDirectProfilesForAttributes(const audio_attributes_t* attr,
+    /**
+     * Query which direct audio profiles are available for the specified audio attributes.
+     * Note: UID is given since routing rules may have been added for either a UID or User ID.
+     *
+     * @param attr audio attributes describing the playback use case
+     * @param uid the uid of the client
+     * @param audioProfiles out: a vector of audio profiles
+     * @return NO_ERROR in case of success, DEAD_OBJECT, NO_INIT, BAD_VALUE, PERMISSION_DENIED
+     *         in case of error.
+     */
+    virtual status_t getDirectProfilesForAttributes(const audio_attributes_t* attr, uid_t uid,
                                                     AudioProfileVector& audioProfiles) = 0;
 
     virtual status_t getSupportedMixerAttributes(
@@ -520,6 +547,7 @@ public:
             const audio_mixer_attributes_t* mixerAttributes) = 0;
     virtual status_t getPreferredMixerAttributes(const audio_attributes_t* attr,
                                                  audio_port_handle_t portId,
+                                                 uid_t uid,
                                                  audio_mixer_attributes_t* mixerAttributes) = 0;
     virtual status_t clearPreferredMixerAttributes(const audio_attributes_t* attr,
                                                    audio_port_handle_t portId,
@@ -531,6 +559,15 @@ public:
     virtual status_t getMmapPolicyForDevice(
             media::audio::common::AudioMMapPolicyType policyType,
             media::audio::common::AudioMMapPolicyInfo *policyInfo) = 0;
+
+    virtual status_t getFlushFromFrameSupport(
+            const audio_config_base_t& config,
+            const audio_attributes_t& attr,
+            uid_t uid,
+            audio_output_flags_t flags,
+            media::audio::common::FlushFromFrameSupport* support) = 0;
+
+    virtual status_t useMmapForPcmOffload(bool* result) = 0;
 };
 
 // Audio Policy client Interface
@@ -646,7 +683,7 @@ public:
     /* Set audio port configuration */
     virtual status_t setAudioPortConfig(const struct audio_port_config *config, int delayMs) = 0;
 
-    virtual void onAudioPortListUpdate() = 0;
+    virtual void onAudioPortListUpdate(audio_port_type_t type) = 0;
 
     virtual void onAudioPatchListUpdate() = 0;
 
@@ -726,6 +763,11 @@ public:
 
     virtual error::BinderResult<bool> checkPermissionForInput(const AttributionSourceState& attr,
                                                               const PermissionReqs& req) = 0;
+
+    virtual status_t getFlushFromFrameSupport(
+            audio_module_handle_t module,
+            const media::audio::common::AudioPortConfig& config,
+            media::audio::common::FlushFromFrameSupport* support) const = 0;
 };
 
     // These are the signatures of createAudioPolicyManager/destroyAudioPolicyManager

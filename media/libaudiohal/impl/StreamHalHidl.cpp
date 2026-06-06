@@ -27,7 +27,7 @@
 #include <mediautils/TimeCheck.h>
 #include <utils/Log.h>
 #if MAJOR_VERSION >= 4
-#include <media/AidlConversion.h>
+#include <media/AidlConversionCppNdk.h>
 #endif
 
 #include PATH(android/hardware/audio/CORE_TYPES_FILE_VERSION/IStreamOutCallback.h)
@@ -437,8 +437,10 @@ status_t StreamOutHalHidl::setVolume(float left, float right) {
     return processReturn("setVolume", mStream->setVolume(left, right));
 }
 
-#if MAJOR_VERSION == 2
 status_t StreamOutHalHidl::selectPresentation(int presentationId, int programId) {
+    // Do not use selectPresentation as AudioTrack client was not updated during <= Android 16 to
+    // use this method, but used setParameters only. Retain backwards compatibility (some HIDL HALs
+    // may not implement selectPresentation).
     TIME_CHECK();
     if (mStream == 0) return NO_INIT;
     std::vector<ParameterValue> parameters;
@@ -448,14 +450,6 @@ status_t StreamOutHalHidl::selectPresentation(int presentationId, int programId)
     parametersToHal(hidl_vec<ParameterValue>(parameters), &halParameters);
     return setParameters(halParameters);
 }
-#elif MAJOR_VERSION >= 4
-status_t StreamOutHalHidl::selectPresentation(int presentationId, int programId) {
-    TIME_CHECK();
-    if (mStream == 0) return NO_INIT;
-    return processReturn("selectPresentation",
-            mStream->selectPresentation(presentationId, programId));
-}
-#endif
 
 status_t StreamOutHalHidl::write(const void *buffer, size_t bytes, size_t *written) {
     // TIME_CHECK();  // TODO(b/243839867) reenable only when optimized.
@@ -1219,7 +1213,7 @@ status_t StreamInHalHidl::getCapturePosition(int64_t *frames, int64_t *time) {
 
 #if MAJOR_VERSION == 2
 status_t StreamInHalHidl::getActiveMicrophones(
-        std::vector<media::MicrophoneInfoFw> *microphones __unused) {
+        std::vector<MicrophoneInfoHal> *microphones __unused) {
     if (mStream == 0) return NO_INIT;
     return INVALID_OPERATION;
 }
@@ -1232,7 +1226,7 @@ status_t StreamInHalHidl::updateSinkMetadata(
 
 #elif MAJOR_VERSION >= 4
 status_t StreamInHalHidl::getActiveMicrophones(
-        std::vector<media::MicrophoneInfoFw> *microphonesInfo) {
+        std::vector<MicrophoneInfoHal> *microphonesInfo) {
     TIME_CHECK();
     if (!mStream) return NO_INIT;
     Result retval;
@@ -1243,13 +1237,15 @@ status_t StreamInHalHidl::getActiveMicrophones(
             // Convert via legacy.
             audio_microphone_characteristic_t dst;
             (void)CoreUtils::microphoneInfoToHal(micArrayHal[k], &dst);
-            auto conv = legacy2aidl_audio_microphone_characteristic_t_MicrophoneInfoFw(dst);
-            if (conv.ok()) {
-                microphonesInfo->push_back(conv.value());
+            MicrophoneInfoHal info;
+            status_t status = legacy2aidl_audio_microphone_characteristic_t_MicrophoneInfos(
+                    dst, &info.info, &info.dynamic);
+            if (status == OK) {
+                microphonesInfo->push_back(std::move(info));
             } else {
                 ALOGW("getActiveMicrophones: could not convert %s to AIDL: %d",
-                        toString(micArrayHal[k]).c_str(), conv.error());
-                microphonesInfo->push_back(media::MicrophoneInfoFw{});
+                        toString(micArrayHal[k]).c_str(), status);
+                microphonesInfo->push_back(MicrophoneInfoHal{});
             }
         }
     });

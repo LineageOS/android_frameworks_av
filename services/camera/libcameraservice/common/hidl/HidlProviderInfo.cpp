@@ -303,6 +303,11 @@ status_t HidlProviderInfo::setUpVendorTags() {
     return OK;
 }
 
+status_t HidlProviderInfo::dumpInterface(int, const Vector<String16>&) {
+    // Unsupported in HIDL interfaces
+    return OK;
+}
+
 status_t HidlProviderInfo::notifyDeviceStateChange(int64_t newDeviceState) {
     mDeviceState = mapToHidlDeviceState(newDeviceState);
     if (mMinorVersion >= 5) {
@@ -691,6 +696,14 @@ HidlProviderInfo::HidlDeviceInfo3::HidlDeviceInfo3(
         }
     }
 
+    if (flags::camera_device_type_api()) {
+        res = addDeviceTypeTag(mCameraCharacteristics);
+        if (OK != res) {
+            ALOGE("%s: Unable to add device type tag: %s (%d)",
+                __FUNCTION__, strerror(-res), res);
+        }
+    }
+
     camera_metadata_entry flashAvailable =
             mCameraCharacteristics.find(ANDROID_FLASH_INFO_AVAILABLE);
     if (flashAvailable.count == 1 &&
@@ -806,6 +819,14 @@ HidlProviderInfo::HidlDeviceInfo3::HidlDeviceInfo3(
                 if (OK != res) {
                     ALOGE("%s: Unable to add COLOR_CORRECTION_AVAILABLE_MODES tag: %s (%d)",
                             __FUNCTION__, strerror(-res), res);
+                }
+            }
+
+            if (flags::camera_device_type_api()) {
+                res = addDeviceTypeTag(mPhysicalCameraCharacteristics[id]);
+                if (OK != res) {
+                    ALOGE("%s: Unable to add device type tag: %s (%d)",
+                        __FUNCTION__, strerror(-res), res);
                 }
             }
         }
@@ -976,7 +997,7 @@ status_t HidlProviderInfo::convertToHALStreamCombinationAndCameraIdsLocked(
                 SessionConfigurationUtils::targetPerfClassPrimaryCamera(
                         perfClassPrimaryCameraIds, cameraId, targetSdkVersion);
         res = mManager->getCameraCharacteristicsLocked(cameraId, overrideForPerfClass, &deviceInfo,
-                 hardware::ICameraService::ROTATION_OVERRIDE_NONE);
+                CameraCompatibilityInfo());
         if (res != OK) {
             return res;
         }
@@ -984,7 +1005,7 @@ status_t HidlProviderInfo::convertToHALStreamCombinationAndCameraIdsLocked(
                 [this](const std::string &id, bool overrideForPerfClass) {
                     CameraMetadata physicalDeviceInfo;
                     mManager->getCameraCharacteristicsLocked(id, overrideForPerfClass,
-                            &physicalDeviceInfo, hardware::ICameraService::ROTATION_OVERRIDE_NONE);
+                            &physicalDeviceInfo, CameraCompatibilityInfo());
                     return physicalDeviceInfo;
                 };
         std::vector<std::string> physicalCameraIds;

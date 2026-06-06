@@ -959,6 +959,16 @@ void C2SoftApvDec::process(const std::unique_ptr<C2Work>& work,
             work->result = C2_CORRUPTED;
             return;
         }
+        for (int i = 0; i < aui.num_frms; i++) {
+            if (aui.frm_info[i].profile_idc != OAPV_PROFILE_422_10 &&
+                // While 12-bit is not technically supported, the lower 2 bits will be ignored later
+                // when handling P210 format.
+                aui.frm_info[i].profile_idc != OAPV_PROFILE_422_12) {
+                ALOGE("Unsupported profile %d", aui.frm_info[i].profile_idc);
+                work->result = C2_CORRUPTED;
+                return;
+            }
+        }
 
         /* create decoding frame buffers */
         mOutFrames.num_frms = aui.num_frms;
@@ -972,17 +982,20 @@ void C2SoftApvDec::process(const std::unique_ptr<C2Work>& work,
             oapv_frm_info_t* finfo = &aui.frm_info[i];
             oapv_frm_t* frm = &mOutFrames.frm[i];
 
-            if (mWidth != finfo->w || mHeight != finfo->h) {
-                mWidth = finfo->w;
-                mHeight = finfo->h;
-                reportResolutionChange = true;
-            }
-
-            if (mWidth > MAX_SUPPORTED_WIDTH || mHeight > MAX_SUPPORTED_HEIGHT) {
-                ALOGE("Stream resolution of %dx%d is not supported.", mWidth, mHeight);
+            if (finfo->w > MAX_SUPPORTED_WIDTH || finfo->h > MAX_SUPPORTED_HEIGHT) {
+                ALOGE("Stream resolution of %dx%d is not supported.", finfo->w, finfo->h);
                 work->result = C2_CORRUPTED;
                 return;
             }
+
+            if (finfo->pbu_type == OAPV_PBU_TYPE_PRIMARY_FRAME && !reportResolutionChange) {
+                if (mWidth != finfo->w || mHeight != finfo->h) {
+                    mWidth = finfo->w;
+                    mHeight = finfo->h;
+                    reportResolutionChange = true;
+                }
+            }
+
 
             if (frm->imgb != NULL && (frm->imgb->w[0] != finfo->w || frm->imgb->h[0] != finfo->h)) {
                 frm->imgb->release(frm->imgb);
@@ -1168,7 +1181,7 @@ void C2SoftApvDec::getHDR10PlusInfoData(const struct ApvHdrInfo *buffer,
     size_t payloadSize = buffer->itut_t35.payload_size;
     if (payloadSize > 0) {
         payload.push_back(buffer->itut_t35.country_code);
-        if (buffer->itut_t35.country_code == 0xFF) {
+        if ((unsigned char)buffer->itut_t35.country_code == 0xFF) {
             payload.push_back(buffer->itut_t35.country_code_extension_byte);
         }
         payload.insert(payload.end(), buffer->itut_t35.payload_bytes,
@@ -1245,7 +1258,7 @@ void C2SoftApvDec::getHdrInfo(struct ApvHdrInfo *hdrInfo, int groupId) {
         int readSize = size;
         hdrInfo->itut_t35.country_code = *data++;
         readSize--;
-        if(hdrInfo->itut_t35.country_code == 0xFF) {
+        if((unsigned char)hdrInfo->itut_t35.country_code == 0xFF) {
             hdrInfo->itut_t35.country_code_extension_byte = *data++;
             readSize--;
         }
@@ -1332,6 +1345,22 @@ status_t C2SoftApvDec::outputBuffer(const std::shared_ptr<C2BlockPool>& pool,
     ALOGV("mHalPixelFormat: %u, format: %d", mHalPixelFormat, format);
 
     C2MemoryUsage usage = {C2MemoryUsage::CPU_READ, C2MemoryUsage::CPU_WRITE};
+
+    uint32_t outWidth = imgbOutput->w[0];
+    uint32_t outHeight = imgbOutput->h[0];
+    if (outWidth == 0 || outHeight == 0 || outWidth > MAX_SUPPORTED_WIDTH ||
+        outHeight > MAX_SUPPORTED_HEIGHT) {
+        ALOGE("Primary-frame imgb dimensions invalid: %ux%u", outWidth, outHeight);
+        work->result = C2_CORRUPTED;
+        return UNKNOWN_ERROR;
+    }
+
+    if (outWidth != mWidth || outHeight != mHeight) {
+        ALOGW("Output dimensions mismatch: imgb(%ux%u) vs mWidth/mHeight(%ux%u)", outWidth,
+              outHeight, mWidth, mHeight);
+        mWidth = outWidth;
+        mHeight = outHeight;
+    }
 
     // check. align height to 2 times does not work.
     c2_status_t err =

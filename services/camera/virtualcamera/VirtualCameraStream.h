@@ -16,11 +16,9 @@
 #ifndef ANDROID_COMPANION_VIRTUALCAMERA_VIRTUALCAMERASTREAM_H
 #define ANDROID_COMPANION_VIRTUALCAMERA_VIRTUALCAMERASTREAM_H
 
-#include <cstdint>
 #include <functional>
 #include <memory>
 #include <mutex>
-#include <tuple>
 #include <unordered_map>
 
 #include "EGL/egl.h"
@@ -59,6 +57,10 @@ class VirtualCameraStream {
   // Un-maps the previously mapped buffer and removes it from the stream cache.
   // Returns true if removal is successful, false otherwise.
   bool removeBuffer(int bufferId) EXCLUDES(mLock);
+
+  // Drop cached EglFrameBuffer wrappers; preserves the imported
+  // AHardwareBuffer cache so reconfiguration does not re-import buffers.
+  void clearEglFramebuffers() EXCLUDES(mLock);
 
   // Returns AIDL Stream instance containing configuration of this stream.
   ::aidl::android::hardware::camera::device::Stream getStreamConfig() const;

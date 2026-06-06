@@ -65,6 +65,7 @@ cc_library {
         "C2Config.cpp",
         "C2DmaBufAllocator.cpp",
         "C2Fence.cpp",
+        "C2LinearBufferMapperRegistry.cpp",
         "C2PlatformStorePluginLoader.cpp",
         "C2Store.cpp",
         "platform/C2BqBuffer.cpp",
@@ -105,7 +106,6 @@ cc_library {
         "android.hardware.common.fmq-V1-ndk",
         "android.hardware.media.bufferpool@2.0",
         "android.hardware.media.bufferpool2-V2-ndk",
-        "android.hardware.media.c2-V1-ndk",
         "libbase",
         "libbinder_ndk",
         "libcutils",
@@ -114,7 +114,6 @@ cc_library {
         "libfmq",
         "libgralloctypes",
         "libhidlbase",
-        "libion",
         "liblog",
         "libnativewindow",
         "libstagefright_foundation",
@@ -125,12 +124,20 @@ cc_library {
     ],
 
     static_libs: [
+        "android.media.codec-aconfig-cc",
         "android.media.swcodec.flags-aconfig-cc",
+        // original was shared, but it's small and we're carrying forward
+        // this legacy copy solely for our needs, not to support other users
+        "libion_legacy",
     ],
 
-    cflags: [
-        "-Werror",
-        "-Wall",
+    // when we stopped referencing libion, the build broke. some device-specific makefiles
+    // were referencing the library in a way that confused the build system.
+    // Rather than go change all of those device configuration files, we'll continue to
+    // have the media stack say "yes, please build libion" even though we aren't going to
+    // use that copy of the library.
+    required: [
+        "libion",
     ],
 }
 
@@ -144,7 +151,7 @@ cc_defaults {
 
     static_libs: [
         "liblog",
-        "libion",
+        "libion_legacy",
         "libfmq",
         "libbase",
         "libutils",
@@ -169,7 +176,6 @@ cc_defaults {
         "android.hardware.common-V2-ndk",
         "android.hardware.common.fmq-V1-ndk",
         "android.hardware.media.bufferpool2-V2-ndk",
-        "android.hardware.media.c2-V1-ndk",
     ],
 
     shared_libs: [

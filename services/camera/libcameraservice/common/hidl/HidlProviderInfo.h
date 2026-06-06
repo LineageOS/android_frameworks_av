@@ -54,6 +54,7 @@ struct HidlProviderInfo : public CameraProviderManager::ProviderInfo,
     virtual int64_t getDeviceState() override {return mDeviceState;};
 
     virtual status_t setUpVendorTags() override;
+    virtual status_t dumpInterface(int fd, const Vector<String16>& args) override;
     virtual status_t notifyDeviceStateChange(int64_t) override;
 
     /**
@@ -100,6 +101,8 @@ struct HidlProviderInfo : public CameraProviderManager::ProviderInfo,
         virtual status_t setTorchMode(bool enabled) override;
         virtual status_t turnOnTorchWithStrengthLevel(int32_t torchStrength) override;
         virtual status_t getTorchStrengthLevel(int32_t *torchStrength) override;
+
+        virtual status_t warmUp() override {return OK;};// Not implemented
 
         virtual status_t dumpState(int fd) override;
 

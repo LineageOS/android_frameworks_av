@@ -33,8 +33,6 @@ cc_library {
     relative_install_path: "soundfx",
 
     cflags: [
-        "-Wall",
-        "-Werror",
         "-Wno-address-of-packed-member",
         "-fvisibility=hidden",
     ],
@@ -66,8 +64,6 @@ cc_library {
     relative_install_path: "soundfx",
 
     cflags: [
-        "-Wall",
-        "-Werror",
         "-fvisibility=hidden",
     ],
 

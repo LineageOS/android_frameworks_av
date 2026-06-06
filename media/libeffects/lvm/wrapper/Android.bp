@@ -34,9 +34,6 @@ cc_library {
 
     cppflags: [
         "-fvisibility=hidden",
-
-        "-Wall",
-        "-Werror",
     ],
 
     relative_install_path: "soundfx",
@@ -73,9 +70,6 @@ cc_library {
 
     cppflags: [
         "-fvisibility=hidden",
-
-        "-Wall",
-        "-Werror",
     ],
 
     relative_install_path: "soundfx",
@@ -105,7 +99,6 @@ cc_library {
 cc_library_shared {
     name: "libbundleaidl",
     srcs: [
-        ":effectCommonFile",
         "Aidl/BundleContext.cpp",
         "Aidl/EffectBundleAidl.cpp",
     ],
@@ -131,13 +124,13 @@ cc_library_shared {
     relative_install_path: "soundfx",
     visibility: [
         "//hardware/interfaces/audio/aidl/default:__subpackages__",
+        "//vendor:__subpackages__",
     ],
 }
 
 cc_library_shared {
     name: "libreverbaidl",
     srcs: [
-        ":effectCommonFile",
         "Reverb/aidl/EffectReverb.cpp",
         "Reverb/aidl/ReverbContext.cpp",
     ],
@@ -162,5 +155,6 @@ cc_library_shared {
     relative_install_path: "soundfx",
     visibility: [
         "//hardware/interfaces/audio/aidl/default:__subpackages__",
+        "//vendor:__subpackages__",
     ],
 }

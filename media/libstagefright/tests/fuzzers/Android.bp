@@ -13,9 +13,6 @@ cc_defaults {
     name: "libstagefright_fuzzer_defaults",
     cflags: [
         "-Wno-multichar",
-        "-Werror",
-        "-Wno-error=deprecated-declarations",
-        "-Wall",
     ],
     shared_libs: [
         "libstagefright",

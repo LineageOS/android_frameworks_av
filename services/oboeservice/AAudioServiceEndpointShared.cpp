@@ -66,19 +66,18 @@ aaudio_result_t AAudioServiceEndpointShared::open(const aaudio::AAudioStreamRequ
     copyFrom(configuration);
     mRequestedDeviceId = android::getFirstDeviceId(configuration.getDeviceIds());
 
-    AudioStreamBuilder builder;
-    builder.copyFrom(configuration);
+    AAudioStreamOpenRequest openRequest(&configuration,
+            // Don't fall back to SHARED because that would cause recursion.
+            true /*isSharingModeMatchRequired*/);
 
-    builder.setSharingMode(AAUDIO_SHARING_MODE_EXCLUSIVE);
-    // Don't fall back to SHARED because that would cause recursion.
-    builder.setSharingModeMatchRequired(true);
+    openRequest.setSharingMode(AAUDIO_SHARING_MODE_EXCLUSIVE);
 
-    builder.setBufferCapacity(DEFAULT_BUFFER_CAPACITY);
+    openRequest.setBufferCapacity(DEFAULT_BUFFER_CAPACITY);
 
     // Each shared stream will use its own SRC.
-    builder.setSampleRate(AAUDIO_UNSPECIFIED);
+    openRequest.setSampleRate(AAUDIO_UNSPECIFIED);
 
-    result = mStreamInternal->open(builder);
+    result = mStreamInternal->open(openRequest);
 
     setSampleRate(mStreamInternal->getSampleRate());
     setChannelMask(mStreamInternal->getChannelMask());
@@ -147,7 +146,7 @@ aaudio_result_t aaudio::AAudioServiceEndpointShared::stopSharingThread() {
 
 aaudio_result_t AAudioServiceEndpointShared::startStream(
         sp<AAudioServiceStreamBase> sharedStream,
-        audio_port_handle_t *clientHandle)
+        audio_port_handle_t clientHandle)
         NO_THREAD_SAFETY_ANALYSIS {
     aaudio_result_t result = AAUDIO_OK;
 
@@ -168,9 +167,7 @@ aaudio_result_t AAudioServiceEndpointShared::startStream(
     }
 
     if (result == AAUDIO_OK) {
-        const audio_attributes_t attr = getAudioAttributesFrom(sharedStream.get());
-        result = getStreamInternal()->startClient(
-                sharedStream->getAudioClient(), &attr, clientHandle);
+        result = getStreamInternal()->startClient(clientHandle);
         if (result != AAUDIO_OK) {
             if (--mRunningStreamCount == 0) { // atomic
                 stopSharingThread();
@@ -192,6 +189,20 @@ aaudio_result_t AAudioServiceEndpointShared::stopStream(
         getStreamInternal()->systemStopFromApp();
     }
     return AAUDIO_OK;
+}
+
+aaudio_result_t AAudioServiceEndpointShared::createClient(const android::AudioClient& client,
+                                                          const audio_attributes_t& attr,
+                                                          audio_port_handle_t* clientHandle,
+                                                          audio_io_handle_t* ioHandle,
+                                                          android::media::SharedFileRegion*
+                                                                  sharedFileRegion) {
+    return getStreamInternal()->createClient(client, attr, clientHandle, ioHandle,
+                                             sharedFileRegion);
+}
+
+aaudio_result_t AAudioServiceEndpointShared::releaseClient(audio_port_handle_t clientHandle) {
+    return getStreamInternal()->releaseClient(clientHandle);
 }
 
 // Get timestamp that was written by the real-time service thread, eg. mixer.
@@ -225,10 +236,11 @@ void AAudioServiceEndpointShared::handleDisconnectRegisteredStreamsAsync() {
     // When there is a routing changed, mmap stream should be disconnected. Set `mConnected`
     // as false here so that there won't be a new stream connected to this endpoint.
     mConnected.store(false);
-    std::thread asyncTask([holdEndpoint]() {
+    AAudioThread::getAsyncCommandThread().add(
+            "EndpointShared::handleDisconnectRegisteredStreamsAsync",
+            [holdEndpoint]() {
         // When handling disconnection, the service side has disconnected. In that case,
         // it should be safe to release all registered streams.
         holdEndpoint->releaseRegisteredStreams();
     });
-    asyncTask.detach();
 }

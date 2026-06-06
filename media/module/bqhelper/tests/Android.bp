@@ -17,10 +17,6 @@ cc_test {
         "libstagefright_bufferqueue_helper",
         "libutils",
     ],
-    cflags: [
-        "-Werror",
-        "-Wall",
-    ],
     compile_multilib: "first",
 
 }

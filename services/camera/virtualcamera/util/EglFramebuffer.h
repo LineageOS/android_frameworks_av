@@ -61,10 +61,16 @@ class EglFrameBuffer {
   EGLImageKHR mEglImageKhr{EGL_NO_IMAGE_KHR};
   GLuint mTextureId;
   GLuint mFramebufferId;
+  GLenum mTextureTarget;
 
   int mWidth;
   int mHeight;
 };
+
+// Allocates a hardware buffer and returns an EglFrameBuffer wrapping it.
+std::shared_ptr<EglFrameBuffer> allocateEglFrameBuffer(
+    EGLDisplay eglDisplay, int width, int height, uint32_t format,
+    uint64_t usage);
 
 }  // namespace virtualcamera
 }  // namespace companion

@@ -36,12 +36,6 @@ cc_binary {
     header_libs: [
         "libmedia_headers",
     ],
-
-    cflags: [
-        "-Werror",
-        "-Wall",
-        "-Wno-error=deprecated-declarations",
-    ],
 }
 
 prebuilt_etc {
@@ -104,14 +98,7 @@ cc_binary {
     required: [
         "mediacodec.policy",
     ],
-
-    cflags: [
-        "-Werror",
-        "-Wall",
-        "-Wno-error=deprecated-declarations",
-    ],
 }
-
 
 prebuilt_etc {
     name: "mediacodec.policy",

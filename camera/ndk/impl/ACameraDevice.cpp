@@ -720,7 +720,7 @@ CameraDevice::configureStreamsLocked(const ACaptureSessionOutputContainer* outpu
         }
         // Surface sharing cannot be enabled when a camera has been opened
         // in shared mode.
-        if (flags::camera_multi_client() && mSharedMode && outConfig.mIsShared) {
+        if (mSharedMode && outConfig.mIsShared) {
             return ACAMERA_ERROR_INVALID_PARAMETER;
         }
         ParcelableSurfaceType pSurface = flagtools::convertSurfaceTypeToParcelable(surface);
@@ -751,7 +751,7 @@ CameraDevice::configureStreamsLocked(const ACaptureSessionOutputContainer* outpu
 
     // If device is opened in shared mode, there can be multiple clients accessing the
     // camera device. So do not wait for idle if the device is opened in shared mode.
-    if ((!flags::camera_multi_client()) || (!mSharedMode)) {
+    if (!mSharedMode) {
         ret = waitUntilIdleLocked();
         if (ret != ACAMERA_OK) {
             ALOGE("Camera device %s wait until idle failed, ret %d", getId(), ret);
@@ -1026,7 +1026,9 @@ CameraDevice::onCaptureErrorLocked(
 }
 
 void CameraDevice::stopLooperAndDisconnect() {
-    Mutex::Autolock _l(mDeviceLock);
+    // This method must only be called from ~ACameraDevice()
+    // For details see b/135641415.
+    mDeviceLock.lock();
     sp<ACameraCaptureSession> session = mCurrentSession.promote();
     if (!isClosed()) {
         disconnectLocked(session);
@@ -1035,10 +1037,19 @@ void CameraDevice::stopLooperAndDisconnect() {
 
     if (mCbLooper != nullptr) {
       mCbLooper->unregisterHandler(mHandler->id());
+      // Unlock device lock before stopping looper
+      // since its possible that ~ACameraCaptureSession()
+      // or other such methods run on the Looper thread which need
+      // the device lock. This would result in a deadlock.
+      // The Looper thread methods don't (and shouldn't) assume they
+      // already have the device lock.
+      mDeviceLock.unlock();
       mCbLooper->stop();
+      mDeviceLock.lock();
     }
     mCbLooper.clear();
     mHandler.clear();
+    mDeviceLock.unlock();
 }
 
 CameraDevice::CallbackHandler::CallbackHandler(const char* id) : mId(id) {
@@ -1101,9 +1112,6 @@ void CameraDevice::CallbackHandler::onMessageReceived(
 
         case kWhatClientSharedAccessPriorityChanged:
         {
-            if (!flags::camera_multi_client()) {
-                break;
-            }
             ACameraDevice* dev;
             found = msg->findPointer(kDeviceKey, (void**) &dev);
             if (!found || dev == nullptr) {
@@ -1753,9 +1761,6 @@ binder::Status
 CameraDevice::ServiceCallback::onClientSharedAccessPriorityChanged(bool primaryClient) {
     ALOGV("onClientSharedAccessPriorityChanged received. primaryClient = %d", primaryClient);
     binder::Status ret = binder::Status::ok();
-    if (!flags::camera_multi_client()) {
-        return ret;
-    }
     sp<CameraDevice> dev = mDevice.promote();
     if (dev == nullptr) {
         return ret; // device has been closed

@@ -16,15 +16,21 @@
 
 #define LOG_TAG "IsochronousClockModel"
 //#define LOG_NDEBUG 0
-#include <log/log.h>
 
+#include "IsochronousClockModel.h"
+
+// go/keep-sorted start
+#include <audio_utils/Time.h>
+#include <log/log.h>
+#include <utility/AAudioUtilities.h>
+#include <utility/AudioClock.h>
+// go/keep-sorted end
+
+// go/keep-sorted start
+#include <algorithm>
 #include <inttypes.h>
 #include <stdint.h>
-#include <algorithm>
-
-#include "utility/AudioClock.h"
-#include "utility/AAudioUtilities.h"
-#include "IsochronousClockModel.h"
+// go/keep-sorted end
 
 using namespace aaudio;
 
@@ -253,11 +259,15 @@ void IsochronousClockModel::update() {
 }
 
 int64_t IsochronousClockModel::convertDeltaPositionToTime(int64_t framesDelta) const {
-    return (AAUDIO_NANOS_PER_SECOND * framesDelta) / mSampleRate / mPlaybackSpeed;
+    return mPlaybackSpeed == 1.f
+            ? (AAUDIO_NANOS_PER_SECOND * framesDelta) / mSampleRate
+            : (AAUDIO_NANOS_PER_SECOND * framesDelta) / mSampleRate / (double) mPlaybackSpeed;
 }
 
 int64_t IsochronousClockModel::convertDeltaTimeToPosition(int64_t nanosDelta) const {
-    return (mSampleRate * nanosDelta) / AAUDIO_NANOS_PER_SECOND * mPlaybackSpeed;
+    return mPlaybackSpeed == 1.f
+            ? (mSampleRate * nanosDelta) / AAUDIO_NANOS_PER_SECOND
+            : (mSampleRate * nanosDelta) / AAUDIO_NANOS_PER_SECOND * (double) mPlaybackSpeed;
 }
 
 int64_t IsochronousClockModel::convertPositionToTime(int64_t framePosition) const {
@@ -272,6 +282,13 @@ int64_t IsochronousClockModel::convertPositionToTime(int64_t framePosition) cons
 //    ALOGD("%s(): pos = %" PRId64 " --> time = %" PRId64, __func__,
 //            framePosition, time);
     return time;
+}
+
+int64_t IsochronousClockModel::convertPositionToBootTime(int64_t framePosition) {
+    // Computes the offset to convert montonic time to boottime.
+    android::audio_utils::adjustTimeOffset(
+            SYSTEM_TIME_MONOTONIC, SYSTEM_TIME_BOOTTIME, &mBoottimeOffset);
+    return convertPositionToTime(framePosition) + mBoottimeOffset;
 }
 
 int64_t IsochronousClockModel::convertTimeToPosition(int64_t nanoTime) const {
@@ -306,6 +323,7 @@ int64_t IsochronousClockModel::convertLatestTimeToPosition(int64_t nanoTime) con
 void IsochronousClockModel::dump() const {
     ALOGD("mMarkerFramePosition = %" PRId64, mMarkerFramePosition);
     ALOGD("mMarkerNanoTime      = %" PRId64, mMarkerNanoTime);
+    ALOGD("mBoottimeOffset      = %jd", mBoottimeOffset);
     ALOGD("mSampleRate          = %6d", mSampleRate);
     ALOGD("mFramesPerBurst      = %6d", mFramesPerBurst);
     ALOGD("mMaxMeasuredLatenessNanos = %6" PRId64, mMaxMeasuredLatenessNanos);

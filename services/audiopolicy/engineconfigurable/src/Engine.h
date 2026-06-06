@@ -65,9 +65,15 @@ public:
     status_t setDeviceConnectionState(const sp<DeviceDescriptor> devDesc,
                                       audio_policy_dev_state_t state) override;
 
-    DeviceVector getOutputDevicesForAttributes(const audio_attributes_t &attr,
-                                               const sp<DeviceDescriptor> &preferedDevice = nullptr,
-                                               bool fromCache = false) const override;
+    DeviceVector getOutputDevicesForAttributes(
+            const audio_attributes_t &attributes, uid_t uid = 0,
+            const sp<DeviceDescriptor> &preferredDevice = nullptr,
+            bool fromCache = false) const override;
+
+    DeviceVector getOutputDevicesForStrategy(
+            product_strategy_t strategy,
+            const sp<DeviceDescriptor> &preferredDevice = nullptr,
+            bool fromCache = false) const override;
 
     DeviceVector getOutputDevicesForStream(audio_stream_type_t stream,
                                            bool fromCache = false) const override;
@@ -156,11 +162,16 @@ private:
     /// from EngineBase
     ///
     DeviceVector getDevicesForProductStrategy(product_strategy_t strategy) const override;
+    product_strategy_t mCommunicationStrategyId;
 
     /**
      * Policy Parameter Manager hidden through a wrapper.
      */
     std::unique_ptr<ParameterManagerWrapper> mPolicyParameterMgr;
+
+    audio_devices_t getPreferredDeviceTypeForProductStrategy(
+            const DeviceVector& availableOutputDevices, product_strategy_t legacyStrategy) const;
+    bool isBtScoActive(const DeviceVector& availableOutputDevices) const;
 };
 
 } // namespace audio_policy

@@ -30,15 +30,9 @@
 #include <utils/SortedVector.h>
 #include <utils/threads.h>
 
-#include <android/media/BnMediaMetricsService.h> // for direct Binder access
-#include <android/media/IMediaMetricsService.h>
 #include <binder/IServiceManager.h>
 #include <media/MediaMetricsItem.h>
 #include <private/android_filesystem_config.h>
-
-// Max per-property string size before truncation in toString().
-// Do not make too large, as this is used for dumpsys purposes.
-static constexpr size_t kMaxPropertyStringSize = 4096;
 
 namespace android::mediametrics {
 

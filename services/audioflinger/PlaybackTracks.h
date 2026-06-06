@@ -97,7 +97,9 @@ public:
                                 size_t frameCountToBeReady = SIZE_MAX,
                                 float speed = 1.0f,
                                 bool isSpatialized = false,
-                                bool isBitPerfect = false);
+                                bool isBitPerfect = false,
+                                const std::string& codecProvenance = {}) REQUIRES(
+            audio_utils::AudioFlinger_Mutex, audio_utils::ThreadBase_Mutex);
     ~Track() override;
     status_t initCheck() const final;
     void appendDumpHeader(String8& result) const final;
@@ -108,6 +110,11 @@ public:
     void stop() override;
     void pause() final;
     void flush() final;
+    status_t flushFromFrame(media::audio::common::FlushFromFrameAccuracy accuracy,
+            int64_t requestedPosition, int64_t* actualFlushedPosition) final;
+    status_t doFlushFromFrame(
+            media::audio::common::FlushFromFrameAccuracy accuracy,
+            int64_t requestedPosition, int64_t* actualFlushedPosition) final;
     void destroy() final;
     uint32_t sampleRate() const final;
     audio_stream_type_t streamType() const final {
@@ -273,6 +280,7 @@ protected:
     void signalClientFlag(int32_t flag);
 
     void triggerEvents(AudioSystem::sync_event_t type) final;
+    void poison() final;
     void invalidate() final;
     void disable() final;
     bool isDisabled() const final;
@@ -358,7 +366,10 @@ protected:
     float mHapticMaxAmplitude = NAN;
     class AudioVibrationController : public os::BnExternalVibrationController {
     public:
-        explicit AudioVibrationController(Track* track) : mTrack(track) {}
+        explicit AudioVibrationController(Track* track) : mTrack(track) {
+            setMinSchedulerPolicy(SCHED_NORMAL, ANDROID_PRIORITY_AUDIO);
+            setInheritRt(true);
+        }
         binder::Status mute(/*out*/ bool *ret) override;
         binder::Status unmute(/*out*/ bool *ret) override;
     private:
@@ -513,12 +524,15 @@ public:
                                    void *buffer,
                                    size_t bufferSize,
                                    audio_output_flags_t flags,
+                                   audio_port_handle_t portId,
                                    const Timeout& timeout = {},
                                    size_t frameCountToBeReady = 1, /** Default behaviour is to start
                                                                     *  as soon as possible to have
                                                                     *  the lowest possible latency
                                                                     *  even if it might glitch. */
-                                   float speed = 1.0f);
+            float speed = 1.0f) REQUIRES(
+            audio_utils::AudioFlinger_Mutex, audio_utils::ThreadBase_Mutex);
+
     ~PatchTrack() override;
 
     size_t framesReady() const final;

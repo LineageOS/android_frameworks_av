@@ -24,11 +24,6 @@ cc_test {
     name: "libmediandk_test",
     test_suites: ["device-tests"],
 
-    cflags: [
-        "-Werror",
-        "-Wall",
-    ],
-
     shared_libs: [
         "liblog",
         "libmediandk",

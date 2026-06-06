@@ -31,10 +31,7 @@ cc_test {
         "libbase",
         "libmtp",
         "liblog",
-    ],
-    cflags: [
-        "-Wall",
-        "-Wextra",
-        "-Werror",
+        "server_configurable_flags",
+        "android.hardware.usb.flags-aconfig-cc-lib",
     ],
 }

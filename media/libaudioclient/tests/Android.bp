@@ -11,10 +11,6 @@ package {
 cc_defaults {
     name: "libaudioclient_tests_defaults",
     test_suites: ["device-tests"],
-    cflags: [
-        "-Wall",
-        "-Werror",
-    ],
     shared_libs: [
         "android.media.audiopolicy-aconfig-cc",
         "libbinder",
@@ -38,10 +34,12 @@ cc_defaults {
     ],
     static_libs: [
         "audioclient-types-aidl-cpp",
+        "audiopolicy-types-aidl-cpp",
         "av-types-aidl-cpp",
         "libaudio_aidl_conversion_common_cpp",
         "libaudioclient_aidl_conversion",
         "libstagefright_foundation",
+        "libaudiopolicy",
     ],
 }
 
@@ -50,7 +48,10 @@ cc_test {
     defaults: [
         "audio_aidl_conversion_test_defaults",
     ],
-    srcs: ["audio_aidl_legacy_conversion_tests.cpp"],
+    srcs: [
+        "audio_aidl_legacy_conversion_tests.cpp",
+        "policy_aidl_conversion_tests.cpp",
+    ],
 }
 
 cc_test {
@@ -64,7 +65,10 @@ cc_test {
 
 cc_test {
     name: "test_create_audiotrack",
-    defaults: ["libaudioclient_tests_defaults"],
+    defaults: [
+        "libaudioclient_tests_defaults",
+        "libaudioclient_client",
+    ],
     srcs: [
         "test_create_audiotrack.cpp",
         "test_create_utils.cpp",
@@ -73,16 +77,15 @@ cc_test {
         "libmedia_headers",
         "libmediametrics_headers",
     ],
-    shared_libs: [
-        "framework-permission-aidl-cpp",
-        "libaudioclient",
-    ],
     data: ["track_test_input_*.txt"],
 }
 
 cc_test {
     name: "test_create_audiorecord",
-    defaults: ["libaudioclient_tests_defaults"],
+    defaults: [
+        "libaudioclient_tests_defaults",
+        "libaudioclient_client",
+    ],
     srcs: [
         "test_create_audiorecord.cpp",
         "test_create_utils.cpp",
@@ -91,10 +94,6 @@ cc_test {
         "libmedia_headers",
         "libmediametrics_headers",
     ],
-    shared_libs: [
-        "framework-permission-aidl-cpp",
-        "libaudioclient",
-    ],
     data: ["record_test_input_*.txt"],
 }
 
@@ -102,10 +101,10 @@ cc_defaults {
     name: "libaudioclient_gtests_defaults",
     defaults: [
         "audio_aidl_conversion_test_defaults",
+        "libaudioclient_client",
     ],
     shared_libs: [
         "capture_state_listener-aidl-cpp",
-        "framework-permission-aidl-cpp",
         "libaudioutils",
         "libbase",
         "libdl",
@@ -113,10 +112,9 @@ cc_defaults {
         "libmedia_helper",
         "libmediametrics",
         "libmediautils",
-        "libnblog",
         "libprocessgroup",
         "libshmemcompat",
-        "mediametricsservice-aidl-cpp",
+        "mediametricsservice-aidl-V1-cpp",
         "packagemanager_aidl-cpp",
         "shared-file-region-aidl-cpp",
     ],
@@ -124,22 +122,21 @@ cc_defaults {
         "android.hardware.audio.common@7.0-enums",
         "audio-permission-aidl-cpp",
         "audioclient-types-aidl-cpp",
-        "audioflinger-aidl-cpp",
-        "audiopolicy-aidl-cpp",
         "audiopolicy-types-aidl-cpp",
         "av-types-aidl-cpp",
         "effect-aidl-cpp",
-        "libaudioclient",
         "libaudiofoundation",
         "libaudiomanager",
         "libaudiopolicy",
+        "libflagtest",
     ],
     cflags: [
         "-Wthread-safety",
     ],
     data: [
         "bbb*.raw",
-        "sine960hz_48000_3s.ape",
+        "sine960hz_48000_3s.ape", // Unused in CI but can be helpful for local testing
+        "sine960hz_48000_3s_id3v1.mp3",
     ],
     srcs: [
         "audio_test_utils.cpp",

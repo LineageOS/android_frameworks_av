@@ -47,11 +47,6 @@ cc_test {
         "libstagefright_foundation_headers",
     ],
 
-    cflags: [
-        "-Werror",
-        "-Wall",
-    ],
-
     sanitize: {
         misc_undefined: [
             "unsigned-integer-overflow",

@@ -35,6 +35,7 @@ cc_library {
         "framework-permission-aidl-cpp",
     ],
     shared_libs: [
+        "libaudioutils",
         "libbase",
         "libbinder",
         "liblog",
@@ -50,13 +51,10 @@ cc_library {
     cflags: [
         "-DANDROID_BASE_UNIQUE_FD_DISABLE_IMPLICIT_CONVERSION",
         "-DANDROID_UTILS_REF_BASE_DISABLE_IMPLICIT_CONSTRUCTION",
-        "-Wall",
         "-Wconditional-uninitialized",
         "-Wdeprecated",
-        "-Werror",
         "-Werror=format",
         "-Werror=reorder-init-list",
-        "-Wextra",
         "-Wextra-semi",
         "-Wimplicit-fallthrough",
         "-Wreorder-init-list",

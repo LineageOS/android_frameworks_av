@@ -34,7 +34,6 @@ const std::map<audio_devices_t, spatialization_mode_t> SpatializerHelper::sDevic
     {AUDIO_DEVICE_OUT_ANLG_DOCK_HEADSET, SPATIALIZATION_MODE_TRANSAURAL},
     {AUDIO_DEVICE_OUT_DGTL_DOCK_HEADSET, SPATIALIZATION_MODE_TRANSAURAL},
     {AUDIO_DEVICE_OUT_USB_ACCESSORY, SPATIALIZATION_MODE_TRANSAURAL},
-    {AUDIO_DEVICE_OUT_USB_DEVICE, SPATIALIZATION_MODE_TRANSAURAL},
     {AUDIO_DEVICE_OUT_LINE, SPATIALIZATION_MODE_TRANSAURAL},
     {AUDIO_DEVICE_OUT_SPDIF, SPATIALIZATION_MODE_TRANSAURAL},
     {AUDIO_DEVICE_OUT_AUX_LINE, SPATIALIZATION_MODE_TRANSAURAL},
@@ -42,7 +41,8 @@ const std::map<audio_devices_t, spatialization_mode_t> SpatializerHelper::sDevic
     {AUDIO_DEVICE_OUT_USB_HEADSET, SPATIALIZATION_MODE_BINAURAL},
     {AUDIO_DEVICE_OUT_BLE_HEADSET, SPATIALIZATION_MODE_BINAURAL},
     {AUDIO_DEVICE_OUT_BLE_SPEAKER, SPATIALIZATION_MODE_TRANSAURAL},
-    {AUDIO_DEVICE_OUT_BLE_BROADCAST, SPATIALIZATION_MODE_BINAURAL}
+    {AUDIO_DEVICE_OUT_BLE_BROADCAST, SPATIALIZATION_MODE_BINAURAL},
+    {AUDIO_DEVICE_OUT_BLE_HEARING_AID, SPATIALIZATION_MODE_BINAURAL}
 };
 
 bool SpatializerHelper::isModeCompatibleWithDevices(spatialization_mode_t mode,
@@ -63,9 +63,6 @@ bool SpatializerHelper::isStereoSpatializationFeatureEnabled(DeviceTypeSet devic
         return true;
     }
 
-    if (!com_android_media_audio_stereo_spatialization_binaural_transaural()) {
-        return false;
-    }
     return (isModeCompatibleWithDevices(SPATIALIZATION_MODE_BINAURAL, devices)
                 && property_get_bool("ro.audio.stereo_spatialization_binaural_enabled", false))
             || (isModeCompatibleWithDevices(SPATIALIZATION_MODE_TRANSAURAL, devices)

@@ -38,11 +38,6 @@ cc_library_shared {
         "ReflectedParamUpdater.cpp",
     ],
 
-    cflags: [
-        "-Werror",
-        "-Wall",
-    ],
-
     header_libs: [
         "libcodec2_internal",
         "libmediadrm_headers",
@@ -75,6 +70,7 @@ cc_library_shared {
         "libgui",
         "libhidlallocatorutils",
         "libhidlbase",
+        "libhidlmemory",
         "liblog",
         "libmedia_codeclist",
         "libmedia_omx",

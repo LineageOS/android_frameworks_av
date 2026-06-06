@@ -19,10 +19,12 @@
 
 #include <atomic>
 #include <functional>
+#include <memory>
 #include <mutex>
 #include <vector>
 
 #include <android-base/thread_annotations.h>
+#include <android/media/SharedFileRegion.h>
 #include <android/media/audio/common/AudioPlaybackRate.h>
 #include <audio_utils/TimerQueue.h>
 
@@ -64,14 +66,21 @@ public:
             EXCLUDES(mLockStreams);
 
     virtual aaudio_result_t startStream(android::sp<AAudioServiceStreamBase> stream,
-                                        audio_port_handle_t *clientHandle) = 0;
+                                        audio_port_handle_t clientHandle) = 0;
 
     virtual aaudio_result_t stopStream(android::sp<AAudioServiceStreamBase> stream,
                                        audio_port_handle_t clientHandle) = 0;
 
-    virtual aaudio_result_t startClient(const android::AudioClient& /*client*/,
-                                        const audio_attributes_t* /*attr*/,
-                                        audio_port_handle_t* /*clientHandle*/) {
+    virtual aaudio_result_t createClient(const android::AudioClient& /*client*/,
+                                         const audio_attributes_t& /*attr*/,
+                                         audio_port_handle_t* /*portHandlePtr*/,
+                                         audio_io_handle_t* /*ioHandlePtr*/,
+                                         android::media::SharedFileRegion* /*sharedFileRegion*/) {
+        ALOGD("AAudioServiceEndpoint::createClient(...) AAUDIO_ERROR_UNAVAILABLE");
+        return AAUDIO_ERROR_UNAVAILABLE;
+    }
+
+    virtual aaudio_result_t startClient(audio_port_handle_t /*clientHandle*/) {
         ALOGD("AAudioServiceEndpoint::startClient(...) AAUDIO_ERROR_UNAVAILABLE");
         return AAUDIO_ERROR_UNAVAILABLE;
     }
@@ -81,6 +90,16 @@ public:
         return AAUDIO_ERROR_UNAVAILABLE;
     }
 
+    virtual aaudio_result_t releaseClient(audio_port_handle_t /*clientHandle*/) {
+        ALOGD("AAudioServiceEndpoint::releaseClient(...) AAUDIO_ERROR_UNAVAILABLE");
+        return AAUDIO_ERROR_UNAVAILABLE;
+    }
+
+    // This is used for deferring close. Currently, it is only used by offload playback.
+    // Offload playback is only in exclusive mode. But consider that it may extend to shared
+    // in the future, adding a client handle here as an input parameters.
+    virtual void releaseClientWhenWakeUp(audio_port_handle_t /*clientHandle*/) { }
+
     virtual aaudio_result_t standby() {
         ALOGD("AAudioServiceEndpoint::standby() AAUDIO_ERROR_UNAVAILABLE");
         return AAUDIO_ERROR_UNAVAILABLE;
@@ -88,6 +107,16 @@ public:
 
     virtual aaudio_result_t exitStandby(AudioEndpointParcelable* /*parcelable*/) {
         ALOGD("AAudioServiceEndpoint::exitStandby() AAUDIO_ERROR_UNAVAILABLE");
+        return AAUDIO_ERROR_UNAVAILABLE;
+    }
+
+    /**
+     * Update the counter to the endpoint if it is allocated from audioflinger. This will only
+     * be called once after successfully open the stream.
+     */
+    virtual aaudio_result_t updateCounterMemory(
+            std::shared_ptr<android::media::SharedFileRegion>& /*sharedFileRegion*/) {
+        ALOGD("AAudioServiceEndpoint::updateCounterMemory() AAUDIO_ERROR_UNAVAILABLE");
         return AAUDIO_ERROR_UNAVAILABLE;
     }
 

@@ -58,9 +58,6 @@ cc_binary {
     ],
     compile_multilib: "first",
     cflags: [
-        "-Wall",
-        "-Wextra",
-        "-Werror",
         "-Wno-unused-parameter",
     ],
 

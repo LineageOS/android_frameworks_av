@@ -26,7 +26,10 @@ cc_defaults {
         "libcodec2_internal",
     ],
 
-    srcs: ["ApexCodecs.cpp"],
+    srcs: [
+        "ApexCodecs.cpp",
+        "ApexCodecsImpl.cpp",
+    ],
 
     shared_libs: [
         "libbase",
@@ -46,7 +49,6 @@ cc_defaults {
         "libbase",
         "libnativewindow",
     ],
-
 }
 
 cc_library_headers {
@@ -59,26 +61,74 @@ cc_library_headers {
 }
 
 cc_library {
-    name: "libcom.android.media.swcodec.apexcodecs-testing",
-    defaults: ["libcom.android.media.swcodec.apexcodecs-defaults"],
-
-    srcs: ["tests/ApexCodecsStoreTestImpl.cpp"],
-
-    visibility: [
-        ":__subpackages__",
-    ],
-}
-
-cc_library {
     name: "libcom.android.media.swcodec.apexcodecs",
-    defaults: ["libcom.android.media.swcodec.apexcodecs-defaults"],
+    defaults: [
+        "libcom.android.media.swcodec.apexcodecs-defaults",
+    ],
 
     visibility: [
         "//frameworks/av/apex:__subpackages__",
         "//frameworks/av/media/codec2/hal/client",
+        ":__subpackages__",
     ],
 
-    srcs: ["ApexCodecsStoreImpl.cpp"],
+    srcs: [
+        "ApexCodecsStoreImpl.cpp",
+    ] + select(release_flag("RELEASE_APEX_CODECS"), {
+        true: [
+            "C2ApexAacDec.cpp",
+            "DrcPresModeWrapRustAac.cpp",
+        ],
+        default: [],
+    }),
+
+    shared_libs: select(release_flag("RELEASE_APEX_CODECS"), {
+        true: [
+            "libaconfig_storage_read_api_cc",
+            "libcodec2_soft_common",
+            "libcodec2_vndk",
+            "liblog", // for ALOG
+            "libstagefright_foundation", // for ColorUtils and MIME
+            "libcutils", // for <cutils/properties.h>
+        ],
+        default: [],
+    }),
+
+    cflags: select(release_flag("RELEASE_APEX_CODECS"), {
+        true: [
+            "-DENABLE_APEX_CODECS",
+            "-Wno-unused-function",
+        ],
+        default: [],
+    }),
+
+    static_libs: [
+        "android.media.codec-aconfig-cc",
+    ] + select(release_flag("RELEASE_APEX_CODECS"), {
+        true: [
+            "libaac_ffi",
+        ],
+        default: [],
+    }),
+
+    arch: {
+        arm64: {
+            lfi_supported: true,
+            static_libs: select(release_flag("RELEASE_APEX_CODECS"), {
+                true: [
+                    "liblfi",
+                    "libopus_lfi",
+                ],
+                default: [],
+            }),
+            srcs: select(release_flag("RELEASE_APEX_CODECS"), {
+                true: [
+                    "C2ApexOpusDec.cpp",
+                ],
+                default: [],
+            }),
+        },
+    },
 
     min_sdk_version: "apex_inherit",
     version_script: "libcom.android.media.swcodec.apexcodecs.map.txt",

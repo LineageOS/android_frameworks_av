@@ -16,6 +16,7 @@
 
 #include <cstring>
 #include <memory>
+#include <set>
 #include <string>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -31,6 +32,7 @@
 #include <android_media_audiopolicy.h>
 #include <com_android_media_audio.h>
 #include <com_android_media_audioserver.h>
+#include <cutils/multiuser.h>
 #include <cutils/properties.h>
 #include <flag_macros.h>
 #include <hardware/audio_effect.h>
@@ -39,8 +41,8 @@
 #include <media/RecordingActivityTracker.h>
 #include <media/TypeConverter.h>
 #include <utils/Log.h>
+#include <utils/Unicode.h>
 #include <utils/Vector.h>
-#include <cutils/multiuser.h>
 
 #include "AudioPolicyInterface.h"
 #include "AudioPolicyManagerTestClient.h"
@@ -52,6 +54,7 @@ using namespace android;
 using testing::UnorderedElementsAre;
 using testing::IsEmpty;
 using android::content::AttributionSourceState;
+using media::audio::common::FlushFromFrameSupport;
 
 namespace {
 
@@ -176,6 +179,7 @@ class AudioPolicyManagerTest : public testing::Test {
     constexpr static uint32_t k384000SamplingRate = 384000;
     constexpr static uint32_t k48000SamplingRate = 48000;
     constexpr static uint32_t k96000SamplingRate = 96000;
+    constexpr static uint32_t k8000SamplingRate = 8000;
 
   protected:
     void SetUp() override;
@@ -348,18 +352,11 @@ void AudioPolicyManagerTest::getInputForAttr(
 
 void AudioPolicyManagerTest::getAudioPorts(audio_port_type_t type, audio_port_role_t role,
         std::vector<audio_port_v7>* ports) {
-    uint32_t numPorts = 0;
-    uint32_t generation1;
+    uint32_t generation;
     status_t ret;
 
-    ret = mManager->listAudioPorts(role, type, &numPorts, nullptr, &generation1);
+    ret = mManager->listAudioPorts(role, type, *ports, &generation);
     ASSERT_EQ(NO_ERROR, ret) << "mManager->listAudioPorts returned error";
-
-    uint32_t generation2;
-    ports->resize(numPorts);
-    ret = mManager->listAudioPorts(role, type, &numPorts, ports->data(), &generation2);
-    ASSERT_EQ(NO_ERROR, ret) << "mManager->listAudioPorts returned error";
-    ASSERT_EQ(generation1, generation2) << "Generations changed during ports retrieval";
 }
 
 bool AudioPolicyManagerTest::findDevicePort(audio_port_role_t role,
@@ -503,6 +500,7 @@ class AudioPolicyManagerTestMsd : public AudioPolicyManagerTest,
     sp<DeviceDescriptor> mSpdifDevice;
 
     sp<DeviceDescriptor> mHdmiInputDevice;
+    const uid_t mUid = 8675;
 };
 
 AudioPolicyManagerTestMsd::AudioPolicyManagerTestMsd()
@@ -628,7 +626,7 @@ void AudioPolicyManagerTestMsd::TearDown() {
 AudioProfileVector AudioPolicyManagerTestMsd::getDirectProfilesForAttributes(
                                                     const audio_attributes_t& attr) {
     AudioProfileVector audioProfilesVector;
-    mManager->getDirectProfilesForAttributes(&attr, audioProfilesVector);
+    mManager->getDirectProfilesForAttributes(&attr, mUid, audioProfilesVector);
     return audioProfilesVector;
 }
 
@@ -923,18 +921,18 @@ TEST_P(AudioPolicyManagerTestMsd, GetDirectPlaybackSupportWithMsd) {
     msdNonDirectConfig.channel_mask = AUDIO_CHANNEL_OUT_STEREO;
 
     ASSERT_EQ(AUDIO_DIRECT_BITSTREAM_SUPPORTED,
-                mManager->getDirectPlaybackSupport(&attr, &directConfig));
+                mManager->getDirectPlaybackSupport(&attr, mUid, &directConfig));
     ASSERT_EQ(AUDIO_DIRECT_NOT_SUPPORTED,
-                mManager->getDirectPlaybackSupport(&attr, &nonDirectConfig));
+                mManager->getDirectPlaybackSupport(&attr, mUid, &nonDirectConfig));
     ASSERT_EQ(AUDIO_DIRECT_NOT_SUPPORTED,
-                mManager->getDirectPlaybackSupport(&attr, &nonExistentConfig));
+                mManager->getDirectPlaybackSupport(&attr, mUid, &nonExistentConfig));
     // before setting MSD patches the direct MSD configs return AUDIO_DIRECT_NOT_SUPPORTED
     ASSERT_EQ(AUDIO_DIRECT_NOT_SUPPORTED,
-                mManager->getDirectPlaybackSupport(&attr, &msdDirectConfig1));
+                mManager->getDirectPlaybackSupport(&attr, mUid, &msdDirectConfig1));
     ASSERT_EQ(AUDIO_DIRECT_NOT_SUPPORTED,
-                mManager->getDirectPlaybackSupport(&attr, &msdDirectConfig2));
+                mManager->getDirectPlaybackSupport(&attr, mUid, &msdDirectConfig2));
     ASSERT_EQ(AUDIO_DIRECT_NOT_SUPPORTED,
-                mManager->getDirectPlaybackSupport(&attr, &msdNonDirectConfig));
+                mManager->getDirectPlaybackSupport(&attr, mUid, &msdNonDirectConfig));
 
     DeviceVector outputDevices = mManager->getAvailableOutputDevices();
     // Remove MSD output device to avoid patching to itself
@@ -942,40 +940,51 @@ TEST_P(AudioPolicyManagerTestMsd, GetDirectPlaybackSupportWithMsd) {
     mManager->setMsdOutputPatches(&outputDevices);
 
     ASSERT_EQ(AUDIO_DIRECT_BITSTREAM_SUPPORTED,
-                mManager->getDirectPlaybackSupport(&attr, &directConfig));
+                mManager->getDirectPlaybackSupport(&attr, mUid, &directConfig));
     ASSERT_EQ(AUDIO_DIRECT_NOT_SUPPORTED,
-                mManager->getDirectPlaybackSupport(&attr, &nonDirectConfig));
+                mManager->getDirectPlaybackSupport(&attr, mUid, &nonDirectConfig));
     ASSERT_EQ(AUDIO_DIRECT_NOT_SUPPORTED,
-                mManager->getDirectPlaybackSupport(&attr, &nonExistentConfig));
+                mManager->getDirectPlaybackSupport(&attr, mUid, &nonExistentConfig));
     // after setting MSD patches the direct MSD configs return values according to their flags
     ASSERT_EQ(AUDIO_DIRECT_OFFLOAD_SUPPORTED,
-                mManager->getDirectPlaybackSupport(&attr, &msdDirectConfig1));
+                mManager->getDirectPlaybackSupport(&attr, mUid, &msdDirectConfig1));
     ASSERT_EQ(AUDIO_DIRECT_BITSTREAM_SUPPORTED,
-                mManager->getDirectPlaybackSupport(&attr, &msdDirectConfig2));
+                mManager->getDirectPlaybackSupport(&attr, mUid, &msdDirectConfig2));
     ASSERT_EQ(AUDIO_DIRECT_NOT_SUPPORTED,
-                mManager->getDirectPlaybackSupport(&attr, &msdNonDirectConfig));
+                mManager->getDirectPlaybackSupport(&attr, mUid, &msdNonDirectConfig));
 
     mManager->releaseMsdOutputPatches(outputDevices);
 
     ASSERT_EQ(AUDIO_DIRECT_BITSTREAM_SUPPORTED,
-                mManager->getDirectPlaybackSupport(&attr, &directConfig));
+                mManager->getDirectPlaybackSupport(&attr, mUid, &directConfig));
     ASSERT_EQ(AUDIO_DIRECT_NOT_SUPPORTED,
-                mManager->getDirectPlaybackSupport(&attr, &nonDirectConfig));
+                mManager->getDirectPlaybackSupport(&attr, mUid, &nonDirectConfig));
     ASSERT_EQ(AUDIO_DIRECT_NOT_SUPPORTED,
-                mManager->getDirectPlaybackSupport(&attr, &nonExistentConfig));
+                mManager->getDirectPlaybackSupport(&attr, mUid, &nonExistentConfig));
     // after releasing MSD patches the direct MSD configs return AUDIO_DIRECT_NOT_SUPPORTED
     ASSERT_EQ(AUDIO_DIRECT_NOT_SUPPORTED,
-                mManager->getDirectPlaybackSupport(&attr, &msdDirectConfig1));
+                mManager->getDirectPlaybackSupport(&attr, mUid, &msdDirectConfig1));
     ASSERT_EQ(AUDIO_DIRECT_NOT_SUPPORTED,
-                mManager->getDirectPlaybackSupport(&attr, &msdDirectConfig2));
+                mManager->getDirectPlaybackSupport(&attr, mUid, &msdDirectConfig2));
     ASSERT_EQ(AUDIO_DIRECT_NOT_SUPPORTED,
-                mManager->getDirectPlaybackSupport(&attr, &msdNonDirectConfig));
+                mManager->getDirectPlaybackSupport(&attr, mUid, &msdNonDirectConfig));
 }
 
 class AudioPolicyManagerTestWithConfigurationFile : public AudioPolicyManagerTest {
 protected:
     void SetUpManagerConfig() override;
     virtual std::string getConfigFile() { return sDefaultConfig; }
+
+    sp<DeviceDescriptor> getDefaultMic() {
+        auto devices = mManager->getAvailableInputDevices();
+        for (auto device : devices) {
+            if (device->type() == AUDIO_DEVICE_IN_BUILTIN_MIC
+                    && device->address().compare("mic_with_gain") != 0) {
+                return device;
+            }
+        }
+        return nullptr;
+    }
 
     static const std::string sExecutableDir;
     static const std::string sDefaultConfig;
@@ -1069,6 +1078,7 @@ TEST_F(AudioPolicyManagerTestWithConfigurationFile, HandleDeviceConfigChange) {
 TEST_F(AudioPolicyManagerTestWithConfigurationFile, PreferredMixerAttributes) {
     mClient->addSupportedFormat(AUDIO_FORMAT_PCM_16_BIT);
     mClient->addSupportedChannelMask(AUDIO_CHANNEL_OUT_STEREO);
+    mClient->addSupportedSamplingRate(k48000SamplingRate);
     ASSERT_EQ(NO_ERROR, mManager->setDeviceConnectionState(AUDIO_DEVICE_OUT_USB_DEVICE,
                                                            AUDIO_POLICY_DEVICE_STATE_AVAILABLE,
                                                            "", "", AUDIO_FORMAT_DEFAULT));
@@ -1114,12 +1124,14 @@ TEST_F(AudioPolicyManagerTestWithConfigurationFile, PreferredMixerAttributes) {
                   mManager->setPreferredMixerAttributes(&alarmAttr, usbPortId, uid, &attrToSet));
         // Nothing set yet, must get null when query
         EXPECT_EQ(NAME_NOT_FOUND,
-                  mManager->getPreferredMixerAttributes(&mediaAttr, usbPortId, &attrFromQuery));
+                  mManager->getPreferredMixerAttributes(
+                          &mediaAttr, usbPortId, uid, &attrFromQuery));
         EXPECT_EQ(NO_ERROR,
                   mManager->setPreferredMixerAttributes(
                           &mediaAttr, usbPortId, uid, &attrToSet));
         EXPECT_EQ(NO_ERROR,
-                  mManager->getPreferredMixerAttributes(&mediaAttr, usbPortId, &attrFromQuery));
+                  mManager->getPreferredMixerAttributes(
+                          &mediaAttr, usbPortId, uid, &attrFromQuery));
         EXPECT_EQ(attrToSet.config.format, attrFromQuery.config.format);
         EXPECT_EQ(attrToSet.config.sample_rate, attrFromQuery.config.sample_rate);
         EXPECT_EQ(attrToSet.config.channel_mask, attrFromQuery.config.channel_mask);
@@ -1140,6 +1152,7 @@ TEST_F(AudioPolicyManagerTestWithConfigurationFile, PreferredMixerAttributes) {
 TEST_F(AudioPolicyManagerTestWithConfigurationFile, RoutingChangedWithPreferredMixerAttributes) {
     mClient->addSupportedFormat(AUDIO_FORMAT_PCM_16_BIT);
     mClient->addSupportedChannelMask(AUDIO_CHANNEL_OUT_STEREO);
+    mClient->addSupportedSamplingRate(k48000SamplingRate);
     ASSERT_EQ(NO_ERROR, mManager->setDeviceConnectionState(AUDIO_DEVICE_OUT_USB_DEVICE,
                                                            AUDIO_POLICY_DEVICE_STATE_AVAILABLE,
                                                            "", "", AUDIO_FORMAT_DEFAULT));
@@ -1216,6 +1229,7 @@ bool hasDuplicates(const T& container) {
 TEST_F(AudioPolicyManagerTestWithConfigurationFile, UniqueSelectedDeviceIds) {
     mClient->addSupportedFormat(AUDIO_FORMAT_PCM_16_BIT);
     mClient->addSupportedChannelMask(AUDIO_CHANNEL_OUT_STEREO);
+    mClient->addSupportedSamplingRate(k48000SamplingRate);
     ASSERT_EQ(NO_ERROR, mManager->setDeviceConnectionState(AUDIO_DEVICE_OUT_USB_DEVICE,
                                                            AUDIO_POLICY_DEVICE_STATE_AVAILABLE,
                                                            "", "", AUDIO_FORMAT_DEFAULT));
@@ -1309,6 +1323,7 @@ TEST_F(AudioPolicyManagerTestWithConfigurationFile, CheckInputsForDeviceClosesSt
     mClient->addSupportedFormat(AUDIO_FORMAT_PCM_24_BIT_PACKED);
     mClient->addSupportedChannelMask(AUDIO_CHANNEL_IN_MONO);
     mClient->addSupportedChannelMask(AUDIO_CHANNEL_IN_STEREO);
+    mClient->addSupportedSamplingRate(k48000SamplingRate);
     // Since 'checkInputsForDevice' is called as part of the 'setDeviceConnectionState',
     // call it directly here, as we need to ensure that it does not keep all intermediate
     // streams opened, as it may cause a rejection from the HAL based on the cap.
@@ -1326,6 +1341,7 @@ TEST_F(AudioPolicyManagerTestWithConfigurationFile, SetDeviceConnectionStateClos
     mClient->addSupportedFormat(AUDIO_FORMAT_PCM_24_BIT_PACKED);
     mClient->addSupportedChannelMask(AUDIO_CHANNEL_IN_MONO);
     mClient->addSupportedChannelMask(AUDIO_CHANNEL_IN_STEREO);
+    mClient->addSupportedSamplingRate(k48000SamplingRate);
     const size_t streamCountBefore = mClient->getOpenedInputsCount();
     EXPECT_EQ(NO_ERROR, mManager->setDeviceConnectionState(AUDIO_DEVICE_IN_USB_DEVICE,
                                                            AUDIO_POLICY_DEVICE_STATE_AVAILABLE,
@@ -1340,13 +1356,7 @@ TEST_F(AudioPolicyManagerTestWithConfigurationFile, UpdateConfigFromInexactProfi
     const std::string expectedIOProfile = "primary input";
 
     auto devices = mManager->getAvailableInputDevices();
-    sp<DeviceDescriptor> mic = nullptr;
-    for (auto device : devices) {
-        if (device->type() == AUDIO_DEVICE_IN_BUILTIN_MIC) {
-            mic = device;
-            break;
-        }
-    }
+    sp<DeviceDescriptor> mic = getDefaultMic();
     EXPECT_NE(nullptr, mic);
 
     audio_format_t requestedFormat = AUDIO_FORMAT_PCM_16_BIT;
@@ -1368,13 +1378,7 @@ TEST_F(AudioPolicyManagerTestWithConfigurationFile, UpdateConfigFromExactProfile
     const std::string expectedIOProfile = "mixport_fast_input";
 
     auto devices = mManager->getAvailableInputDevices();
-    sp<DeviceDescriptor> mic = nullptr;
-    for (auto device : devices) {
-        if (device->type() == AUDIO_DEVICE_IN_BUILTIN_MIC) {
-            mic = device;
-            break;
-        }
-    }
+    sp<DeviceDescriptor> mic = getDefaultMic();
     EXPECT_NE(nullptr, mic);
 
     audio_format_t requestedFormat = AUDIO_FORMAT_PCM_16_BIT;
@@ -1397,13 +1401,7 @@ TEST_F(AudioPolicyManagerTestWithConfigurationFile, MatchesMoreInputFlagsWhenPos
     const std::string expectedIOProfile = "mixport_fast_input";
 
     auto devices = mManager->getAvailableInputDevices();
-    sp<DeviceDescriptor> mic = nullptr;
-    for (auto device : devices) {
-        if (device->type() == AUDIO_DEVICE_IN_BUILTIN_MIC) {
-            mic = device;
-        break;
-        }
-    }
+    sp<DeviceDescriptor> mic = getDefaultMic();
     EXPECT_NE(nullptr, mic);
 
     audio_format_t requestedFormat = AUDIO_FORMAT_PCM_24_BIT_PACKED;
@@ -1491,11 +1489,9 @@ TEST_F(AudioPolicyManagerTestWithConfigurationFile, SelectMMapOffloadOnlyWhenReq
                                                            "", "", AUDIO_FORMAT_DEFAULT));
 }
 
-TEST_F_WITH_FLAGS(AudioPolicyManagerTestWithConfigurationFile,
-                  MMapOffloadMutuallyExclusive,
-                  REQUIRES_FLAGS_ENABLED(
-                          ACONFIG_FLAG(com::android::media::audioserver,
-                                       mmap_pcm_offload_support))) {
+
+TEST_F(AudioPolicyManagerTestWithConfigurationFile,
+       MMapOffloadMutuallyExclusive) {
     ASSERT_EQ(NO_ERROR, mManager->setDeviceConnectionState(AUDIO_DEVICE_OUT_USB_DEVICE,
                                                            AUDIO_POLICY_DEVICE_STATE_AVAILABLE,
                                                            "", "", AUDIO_FORMAT_DEFAULT));
@@ -1606,6 +1602,7 @@ TEST_F(AudioPolicyManagerTestWithConfigurationFile, PreferConfigForInputDevice) 
     mClient->addSupportedFormat(AUDIO_FORMAT_PCM_16_BIT);
     mClient->addSupportedChannelMask(AUDIO_CHANNEL_IN_MONO);
     mClient->addSupportedChannelMask(AUDIO_CHANNEL_IN_STEREO);
+    mClient->addSupportedSamplingRate(k48000SamplingRate);
     const std::set<audio_channel_mask_t> kChannelMasks =
             {AUDIO_CHANNEL_IN_STEREO, AUDIO_CHANNEL_IN_MONO};
     const std::string usbAddress = "card=1;device=0";
@@ -1661,10 +1658,192 @@ TEST_F(AudioPolicyManagerTestWithConfigurationFile, PreferConfigForInputDevice) 
                                                            "", "", AUDIO_FORMAT_DEFAULT));
 }
 
+TEST_F(AudioPolicyManagerTestWithConfigurationFile, SystemEnforcement) {
+    mClient->addSupportedFormat(AUDIO_FORMAT_PCM_16_BIT);
+    mClient->addSupportedChannelMask(AUDIO_CHANNEL_OUT_STEREO);
+    mClient->addSupportedSamplingRate(k48000SamplingRate);
+    ASSERT_EQ(NO_ERROR, mManager->setDeviceConnectionState(AUDIO_DEVICE_OUT_USB_DEVICE,
+                                                           AUDIO_POLICY_DEVICE_STATE_AVAILABLE,
+                                                           "", "", AUDIO_FORMAT_DEFAULT));
+    auto devices = mManager->getAvailableOutputDevices();
+    audio_port_handle_t usbPortId = AUDIO_PORT_HANDLE_NONE;
+    audio_port_handle_t speakerPortId = AUDIO_PORT_HANDLE_NONE;
+    for (auto device : devices) {
+        if (device->type() == AUDIO_DEVICE_OUT_USB_DEVICE) {
+            usbPortId = device->getId();
+        }
+        if (device->type() == AUDIO_DEVICE_OUT_SPEAKER) {
+            speakerPortId = device->getId();
+        }
+    }
+    ASSERT_NE(AUDIO_PORT_HANDLE_NONE, usbPortId);
+    ASSERT_NE(AUDIO_PORT_HANDLE_NONE, speakerPortId);
+
+    mManager->setForceUse(AUDIO_POLICY_FORCE_FOR_SYSTEM, AUDIO_POLICY_FORCE_SYSTEM_ENFORCED);
+
+    mManager->setPhoneState(AUDIO_MODE_IN_CALL);
+
+    const uid_t uid = 1234;
+    const audio_attributes_t enforcedAttr = {
+            .content_type = AUDIO_CONTENT_TYPE_SONIFICATION,
+            .usage = AUDIO_USAGE_ASSISTANCE_SONIFICATION,
+            .source = AUDIO_SOURCE_DEFAULT,
+            .flags = AUDIO_FLAG_AUDIBILITY_ENFORCED,
+            .tags = ""
+    };
+
+    audio_io_handle_t output = AUDIO_IO_HANDLE_NONE;
+    DeviceIdVector selectedDeviceIds;
+    audio_port_handle_t portId = AUDIO_PORT_HANDLE_NONE;
+    ASSERT_NO_FATAL_FAILURE(getOutputForAttr(&selectedDeviceIds, AUDIO_FORMAT_PCM_16_BIT,
+                                             AUDIO_CHANNEL_OUT_STEREO, k48000SamplingRate,
+                                             AUDIO_OUTPUT_FLAG_NONE, &output, &portId,
+                                             enforcedAttr, AUDIO_SESSION_NONE, uid));
+
+    EXPECT_FALSE(selectedDeviceIds.empty());
+    EXPECT_NE(std::find(selectedDeviceIds.begin(), selectedDeviceIds.end(), usbPortId),
+              selectedDeviceIds.end());
+    EXPECT_NE(std::find(selectedDeviceIds.begin(), selectedDeviceIds.end(), speakerPortId),
+              selectedDeviceIds.end());
+
+    float volume;
+    bool muted;
+    EXPECT_EQ(NO_ERROR, mManager->startOutput(portId, &volume, &muted));
+    const auto outputDesc = mManager->getOutputs().valueFor(output);
+    EXPECT_NE(nullptr, outputDesc);
+    EXPECT_EQ(2, outputDesc->devices().size());
+    EXPECT_NE(nullptr, outputDesc->devices().getDeviceFromId(usbPortId));
+    EXPECT_NE(nullptr, outputDesc->devices().getDeviceFromId(speakerPortId));
+
+    ASSERT_EQ(NO_ERROR, mManager->setDeviceConnectionState(AUDIO_DEVICE_OUT_USB_DEVICE,
+                                                           AUDIO_POLICY_DEVICE_STATE_UNAVAILABLE,
+                                                           "", "", AUDIO_FORMAT_DEFAULT));
+}
+
+TEST_F(AudioPolicyManagerTestWithConfigurationFile, GetFlushFromFrameSupport) {
+    uid_t uid = 42;
+    audio_attributes_t mediaAttr = AUDIO_ATTRIBUTES_INITIALIZER;
+    mediaAttr.usage = AUDIO_USAGE_MEDIA;
+    const audio_config_base_t pcm16Bit = {
+            .sample_rate = k48000SamplingRate,
+            .channel_mask = AUDIO_CHANNEL_OUT_STEREO,
+            .format = AUDIO_FORMAT_PCM_16_BIT,
+    };
+    const audio_config_base_t pcm32Bit = {
+            .sample_rate = k48000SamplingRate,
+            .channel_mask = AUDIO_CHANNEL_OUT_STEREO,
+            .format = AUDIO_FORMAT_PCM_32_BIT,
+    };
+    const audio_config_base_t mp3 = {
+            .sample_rate = k48000SamplingRate,
+            .channel_mask = AUDIO_CHANNEL_OUT_STEREO,
+            .format = AUDIO_FORMAT_MP3,
+    };
+    const audio_output_flags_t offloadFlags = static_cast<audio_output_flags_t>(
+            AUDIO_OUTPUT_FLAG_COMPRESS_OFFLOAD | AUDIO_OUTPUT_FLAG_NON_BLOCKING);
+    const audio_output_flags_t mmapOffloadFlags = static_cast<audio_output_flags_t>(
+            AUDIO_OUTPUT_FLAG_COMPRESS_OFFLOAD | AUDIO_OUTPUT_FLAG_MMAP_NOIRQ);
+    const audio_output_flags_t fastFlags = AUDIO_OUTPUT_FLAG_FAST;
+
+    FlushFromFrameSupport support = FlushFromFrameSupport::UNSUPPORTED;
+    // Current routing is on speaker, which doesn't support offload, should return unsupported.
+    for (const auto& config : {pcm16Bit, pcm32Bit, mp3}) {
+        for (const auto flags : {offloadFlags, mmapOffloadFlags}) {
+            support = FlushFromFrameSupport::SUPPORTED;
+            EXPECT_EQ(NO_ERROR,
+                      mManager->getFlushFromFrameSupport(config, mediaAttr, uid, flags, &support));
+            EXPECT_EQ(FlushFromFrameSupport::UNSUPPORTED, support);
+        }
+    }
+
+    mClient->addSupportedFormat(AUDIO_FORMAT_PCM_16_BIT);
+    mClient->addSupportedChannelMask(AUDIO_CHANNEL_OUT_STEREO);
+    mClient->addSupportedSamplingRate(k48000SamplingRate);
+    ASSERT_EQ(NO_ERROR, mManager->setDeviceConnectionState(AUDIO_DEVICE_OUT_USB_DEVICE,
+                                                           AUDIO_POLICY_DEVICE_STATE_AVAILABLE,
+                                                           "", "", AUDIO_FORMAT_DEFAULT));
+
+    // Pcm 16 bit is currently supported for flushFromFrame
+
+    for (const auto flags : {offloadFlags, mmapOffloadFlags}) {
+        EXPECT_EQ(NO_ERROR,
+                  mManager->getFlushFromFrameSupport(pcm16Bit, mediaAttr, uid, flags, &support));
+        EXPECT_EQ(FlushFromFrameSupport::SUPPORTED, support);
+    }
+
+    support = FlushFromFrameSupport::SUPPORTED;
+    EXPECT_EQ(NO_ERROR,
+              mManager->getFlushFromFrameSupport(pcm16Bit, mediaAttr, uid, fastFlags, &support));
+    EXPECT_EQ(FlushFromFrameSupport::UNSUPPORTED, support);
+
+    // For MP3 and PCM32 bit, flushFromFrame is not supported.
+    for (const auto& config : {pcm32Bit, mp3}) {
+        for (const auto flags : {offloadFlags, mmapOffloadFlags}) {
+            support = FlushFromFrameSupport::SUPPORTED;
+            EXPECT_EQ(NO_ERROR,
+                      mManager->getFlushFromFrameSupport(config, mediaAttr, uid, flags, &support));
+            EXPECT_EQ(FlushFromFrameSupport::UNSUPPORTED, support);
+        }
+    }
+
+    ASSERT_EQ(NO_ERROR, mManager->setDeviceConnectionState(AUDIO_DEVICE_OUT_USB_DEVICE,
+                                                           AUDIO_POLICY_DEVICE_STATE_UNAVAILABLE,
+                                                           "", "", AUDIO_FORMAT_DEFAULT));
+}
+
+TEST_F(AudioPolicyManagerTestWithConfigurationFile, DeviceRoleForStrategy) {
+    // Connect a peripheral device.
+    mClient->addSupportedFormat(AUDIO_FORMAT_PCM_16_BIT);
+    mClient->addSupportedChannelMask(AUDIO_CHANNEL_OUT_STEREO);
+    mClient->addSupportedSamplingRate(k48000SamplingRate);
+    const std::string usbAddress = "card=1;device=0";
+    ASSERT_EQ(NO_ERROR, mManager->setDeviceConnectionState(
+            AUDIO_DEVICE_OUT_USB_DEVICE, AUDIO_POLICY_DEVICE_STATE_AVAILABLE,
+            usbAddress.c_str(), "", AUDIO_FORMAT_DEFAULT));
+
+    const auto mediaStrategy = mManager->getStrategyForStream(AUDIO_STREAM_MUSIC, 0);
+
+    // Set device role for strategy with a USB device with another address.
+    const std::string usbAddress2 = "card=2;device=0";
+    AudioDeviceTypeAddr usb1(AUDIO_DEVICE_OUT_USB_DEVICE, usbAddress);
+    AudioDeviceTypeAddr usb2(AUDIO_DEVICE_OUT_USB_DEVICE, usbAddress2);
+    AudioDeviceTypeAddrVector devicesRoleForStrategy = {usb1, usb2};
+    ASSERT_EQ(NO_ERROR, mManager->setDevicesRoleForStrategy(
+            mediaStrategy, DEVICE_ROLE_PREFERRED, devicesRoleForStrategy));
+
+    AudioDeviceTypeAddrVector devices;
+    ASSERT_EQ(NO_ERROR, mManager->getDevicesForRoleAndStrategy(
+            mediaStrategy, DEVICE_ROLE_PREFERRED, devices));
+    const std::set<AudioDeviceTypeAddr> expectedDevices(
+            devicesRoleForStrategy.begin(), devicesRoleForStrategy.end());
+    const std::set<AudioDeviceTypeAddr> actualDevices(devices.begin(), devices.end());
+    ASSERT_EQ(expectedDevices, actualDevices);
+
+    // Remove device role for strategy.
+    AudioDeviceTypeAddrVector devicesToRemove = {usb2};
+    ASSERT_EQ(NO_ERROR, mManager->removeDevicesRoleForStrategy(
+            mediaStrategy, DEVICE_ROLE_PREFERRED, devicesToRemove));
+    const std::set<AudioDeviceTypeAddr> expectedDevicesAfterRemove{usb1};
+    devices.clear();
+    ASSERT_EQ(NO_ERROR, mManager->getDevicesForRoleAndStrategy(
+            mediaStrategy, DEVICE_ROLE_PREFERRED, devices));
+    const std::set<AudioDeviceTypeAddr> actualDevicesAfterRemove(devices.begin(), devices.end());
+    ASSERT_EQ(expectedDevicesAfterRemove, actualDevicesAfterRemove);
+
+    // Clear device role for strategy.
+    ASSERT_EQ(NO_ERROR, mManager->clearDevicesRoleForStrategy(
+            mediaStrategy, DEVICE_ROLE_PREFERRED));
+    ASSERT_EQ(NAME_NOT_FOUND, mManager->getDevicesForRoleAndStrategy(
+            mediaStrategy, DEVICE_ROLE_PREFERRED, devices));
+
+    ASSERT_EQ(NO_ERROR, mManager->setDeviceConnectionState(AUDIO_DEVICE_OUT_USB_DEVICE,
+                                                           AUDIO_POLICY_DEVICE_STATE_UNAVAILABLE,
+                                                           "", "", AUDIO_FORMAT_DEFAULT));
+}
+
 class AudioPolicyManagerTestDynamicPolicy : public AudioPolicyManagerTestWithConfigurationFile {
 protected:
     void TearDown() override;
-
     status_t addPolicyMix(int mixType, int mixFlag, audio_devices_t deviceType,
             std::string mixAddress, const audio_config_t& audioConfig,
             const std::vector<AudioMixMatchCriterion>& matchCriteria);
@@ -2032,6 +2211,7 @@ void AudioPolicyManagerTestForHdmi::SetUp() {
     mClient->addSupportedFormat(AUDIO_FORMAT_AC3);
     mClient->addSupportedFormat(AUDIO_FORMAT_E_AC3);
     mClient->addSupportedChannelMask(AUDIO_CHANNEL_OUT_STEREO);
+    mClient->addSupportedSamplingRate(k48000SamplingRate);
     mManager->setDeviceConnectionState(
             AUDIO_DEVICE_OUT_HDMI, AUDIO_POLICY_DEVICE_STATE_AVAILABLE,
             "" /*address*/, "" /*name*/, AUDIO_FORMAT_DEFAULT);
@@ -2095,23 +2275,17 @@ std::vector<audio_format_t> AudioPolicyManagerTestForHdmi::getReportedSurroundFo
 
 std::unordered_set<audio_format_t>
         AudioPolicyManagerTestForHdmi::getFormatsFromPorts() {
-    uint32_t numPorts = 0;
-    uint32_t generation1;
+    uint32_t generation;
+    std::vector<audio_port_v7> ports;
     status_t ret;
     std::unordered_set<audio_format_t> formats;
     ret = mManager->listAudioPorts(
-            AUDIO_PORT_ROLE_SINK, AUDIO_PORT_TYPE_DEVICE, &numPorts, nullptr, &generation1);
+            AUDIO_PORT_ROLE_SINK, AUDIO_PORT_TYPE_DEVICE, ports, &generation);
     EXPECT_EQ(NO_ERROR, ret) << "mManager->listAudioPorts returned error";
     if (ret != NO_ERROR) {
         return formats;
     }
-    struct audio_port_v7 ports[numPorts];
-    ret = mManager->listAudioPorts(
-            AUDIO_PORT_ROLE_SINK, AUDIO_PORT_TYPE_DEVICE, &numPorts, ports, &generation1);
-    EXPECT_EQ(NO_ERROR, ret) << "mManager->listAudioPorts returned error";
-    if (ret != NO_ERROR) {
-        return formats;
-    }
+
     for (const auto &port : ports) {
         for (size_t i = 0; i < port.num_audio_profiles; ++i) {
             formats.insert(port.audio_profiles[i].format);
@@ -2906,6 +3080,72 @@ TEST_P(AudioPolicyManagerTestDeviceConnection, PassingExtraAudioDescriptors) {
     EXPECT_EQ(AUDIO_ENCAPSULATION_TYPE_IEC61937,
             devicePort->extra_audio_descriptors[0].encapsulation_type);
     EXPECT_NE(0, devicePort->extra_audio_descriptors[0].descriptor[0]);
+}
+
+bool isDevicePortNameValidUtf8String(const char* devicePortName) {
+    return utf8_to_utf16_length(reinterpret_cast<const uint8_t*>(devicePortName),
+                                strlen(devicePortName)) != -1;
+}
+
+std::vector<std::string> generateTestStrings() {
+    std::vector<std::string> testStrings;
+    const std::vector<std::string> multiByteChars = {
+            "\xC4\x80",         // 2 bytes
+            "\xEa\xB0\x80",     // 3 bytes
+            "\xF0\x90\x80\x80"  // 4 bytes
+    };
+
+    // Generate a 126-byte(AUDIO_PORT_MAX_NAME_LEN - 2) string with single byte characters and
+    // append multi-byte character at the end.
+    std::string singleByteCharString;
+    const int singleByteCharSize = AUDIO_PORT_MAX_NAME_LEN - 2;
+    for (int i = 0; i < singleByteCharSize; ++i) {
+        singleByteCharString += ('a' + (i % 26));
+    }
+    for (const auto& multiByteChar : multiByteChars) {
+        testStrings.push_back(singleByteCharString + multiByteChar);
+    }
+
+    // Generate strings of size >= AUDIO_PORT_MAX_NAME_LEN by repeatedly appending a multi-byte
+    // character.
+    for (const auto& multiByteChar : multiByteChars) {
+        std::string multiByteCharString;
+        while (multiByteCharString.length() < AUDIO_PORT_MAX_NAME_LEN) {
+            multiByteCharString += multiByteChar;
+        }
+        testStrings.push_back(multiByteCharString);
+    }
+
+    // Generate string of length AUDIO_PORT_MAX_NAME_LEN + 1 bytes using only single byte characters
+    while (singleByteCharString.length() <= AUDIO_PORT_MAX_NAME_LEN) {
+        singleByteCharString += ('a' + (singleByteCharString.length() % 26));
+    }
+    testStrings.push_back(singleByteCharString);
+    return testStrings;
+}
+
+TEST_P(AudioPolicyManagerTestDeviceConnection, InvalidDevicePortNamesTest) {
+    const audio_devices_t type = std::get<0>(GetParam());
+    const std::string address = std::get<2>(GetParam());
+    const std::vector<std::string> testDevicePortNames = generateTestStrings();
+    for (std::string devicePortName : testDevicePortNames) {
+        EXPECT_GE(devicePortName.length(), AUDIO_PORT_MAX_NAME_LEN)
+                << "Test doesn't detect invalid truncation. Device port name length is valid, less "
+                   "than the max supported length.";
+        android::media::AudioPortFw audioPort;
+        EXPECT_EQ(NO_ERROR, mManager->deviceToAudioPort(type, address.c_str(),
+                                                        devicePortName.c_str(), &audioPort));
+        android::media::audio::common::AudioPort& port = audioPort.hal;
+        EXPECT_EQ(NO_ERROR, mManager->setDeviceConnectionState(AUDIO_POLICY_DEVICE_STATE_AVAILABLE,
+                                                               port, AUDIO_FORMAT_DEFAULT, false));
+        const audio_port_v7* devicePort = mClient->getLastConnectedDevicePort();
+        EXPECT_TRUE(isDevicePortNameValidUtf8String((devicePort->name)))
+                << "Device port name is not properly truncated.";
+        // Disconnect the device
+        EXPECT_EQ(NO_ERROR, mManager->setDeviceConnectionState(
+                                    type, AUDIO_POLICY_DEVICE_STATE_UNAVAILABLE, "" /*address*/,
+                                    "" /*name*/, AUDIO_FORMAT_DEFAULT));
+    }
 }
 
 INSTANTIATE_TEST_CASE_P(
@@ -3888,6 +4128,182 @@ TEST_F(AudioPolicyManagerPhoneTest, HangupReevaluatesAndRestoresDevice) {
     EXPECT_EQ(normalDevice, initialDevice);
 }
 
+TEST_F(AudioPolicyManagerPhoneTest, VibrationUsagesMapToTtsStrategy) {
+    const std::map<audio_usage_t, audio_stream_type_t> vibrationUsageToStream = {
+            {AUDIO_USAGE_NOTIFICATION_VIBRATION, AUDIO_STREAM_TTS},
+            {AUDIO_USAGE_RINGTONE_VIBRATION, AUDIO_STREAM_TTS}};
+
+    for (const auto& [usage, expectedStream] : vibrationUsageToStream) {
+        audio_attributes_t attr = AUDIO_ATTRIBUTES_INITIALIZER;
+        attr.usage = usage;
+
+        audio_io_handle_t output = AUDIO_IO_HANDLE_NONE;
+        audio_port_handle_t portId = AUDIO_PORT_HANDLE_NONE;
+        audio_stream_type_t stream = AUDIO_STREAM_DEFAULT;
+        audio_output_flags_t flags = AUDIO_OUTPUT_FLAG_NONE;
+        DeviceIdVector selectedDeviceIds;
+        std::vector<audio_io_handle_t> secondaryOutputs;
+        AudioPolicyInterface::output_type_t outputType;
+        bool isSpatialized;
+        bool isBitPerfect;
+        audio_config_t config = AUDIO_CONFIG_INITIALIZER;
+        config.sample_rate = k48000SamplingRate;
+        config.channel_mask = AUDIO_CHANNEL_OUT_STEREO;
+        config.format = AUDIO_FORMAT_PCM_16_BIT;
+
+        // 2. Query the manager for an output.
+        // This invokes the Engine to perform usage -> strategy -> stream mapping.
+        ASSERT_EQ(OK, mManager->getOutputForAttr(&attr, &output, AUDIO_SESSION_NONE, &stream,
+                                                 createAttributionSourceState(0), &config, &flags,
+                                                 &selectedDeviceIds, &portId, &secondaryOutputs,
+                                                 &outputType, &isSpatialized, &isBitPerfect))
+                << "getOutputForAttr failed for usage: " << usage;
+
+        // 3. Verify Mapping Correctness:
+        EXPECT_EQ(expectedStream, stream) << "Usage " << usage << " should map to stream "
+                                          << expectedStream << " per custom strategies XML.";
+
+        // 4. Verify Output Routing:
+        EXPECT_NO_FATAL_FAILURE(verifyMixPortNameAndFlags(output, "primary output"));
+
+        // 5. Verify output device should be the built-in speaker.
+        auto availableDevices = mManager->getAvailableOutputDevices();
+        ASSERT_FALSE(selectedDeviceIds.empty()) << "No device selected for usage: " << usage;
+        auto selectedDevice = availableDevices.getDeviceFromId(selectedDeviceIds[0]);
+        ASSERT_NE(nullptr, selectedDevice);
+        EXPECT_EQ(AUDIO_DEVICE_OUT_SPEAKER, selectedDevice->type())
+                << "Vibration sounds must be restricted to built-in speakers via "
+                << "STRATEGY_TRANSMITTED_THROUGH_SPEAKER.";
+
+        // 5. Clean up
+        mManager->releaseOutput(portId);
+    }
+}
+
+class AudioPolicyManagerPhoneLegacyUsbTest : public AudioPolicyManagerTestWithConfigurationFile {
+protected:
+    std::string getConfigFile() override { return sPhoneLegacyUsbConfig; }
+    static const std::string sPhoneLegacyUsbConfig;
+};
+
+const std::string AudioPolicyManagerPhoneLegacyUsbTest::sPhoneLegacyUsbConfig =
+        AudioPolicyManagerPhoneLegacyUsbTest::sExecutableDir + "test_phone_legacy_usb_apm_conf.xml";
+
+TEST_F(AudioPolicyManagerPhoneLegacyUsbTest, InitSuccess) {
+    // SetUp must finish with no assertions.
+}
+
+TEST_F(AudioPolicyManagerPhoneLegacyUsbTest, Dump) {
+    dumpToLog();
+}
+
+TEST_F(AudioPolicyManagerPhoneLegacyUsbTest, RecordAtLowSamplingRatePrimary) {
+    audio_port_v7 micDevicePort;
+    ASSERT_TRUE(findDevicePort(AUDIO_PORT_ROLE_SOURCE, AUDIO_DEVICE_IN_BUILTIN_MIC,
+                               "bottom", &micDevicePort));
+
+    audio_port_handle_t otherInputPortId = AUDIO_PORT_HANDLE_NONE;
+    // Create first recording thread at 48k
+    {
+        audio_attributes_t attr = AUDIO_ATTRIBUTES_INITIALIZER;
+        attr.source = AUDIO_SOURCE_MIC;
+        audio_port_handle_t selectedDeviceId = micDevicePort.id;
+        audio_io_handle_t input = AUDIO_PORT_HANDLE_NONE;
+        ASSERT_NO_FATAL_FAILURE(getInputForAttr(attr, &input, OTHER_SESSION_ID, 2, &selectedDeviceId,
+                        AUDIO_FORMAT_PCM_16_BIT, AUDIO_CHANNEL_IN_MONO,
+                        k48000SamplingRate, AUDIO_INPUT_FLAG_NONE, &otherInputPortId));
+        ASSERT_NE(otherInputPortId, AUDIO_PORT_HANDLE_NONE);
+        ASSERT_EQ(micDevicePort.id, selectedDeviceId);
+    }
+    ASSERT_EQ(NO_ERROR, mManager->startInput(otherInputPortId));
+
+    {
+        auto patch = mClient->getLastAddedPatch();
+        ASSERT_NE(nullptr, patch);
+        ASSERT_EQ(1, patch->num_sources);
+        ASSERT_EQ(micDevicePort.id, patch->sources[0].id);
+        EXPECT_EQ(k48000SamplingRate, patch->sources[0].sample_rate);
+    }
+
+    audio_port_handle_t inputPortId = AUDIO_PORT_HANDLE_NONE;
+    // Create second recording thread at 8k
+    {
+        audio_attributes_t attr = AUDIO_ATTRIBUTES_INITIALIZER;
+        attr.source = AUDIO_SOURCE_MIC;
+        audio_port_handle_t selectedDeviceId = micDevicePort.id;
+        audio_io_handle_t input = AUDIO_PORT_HANDLE_NONE;
+        ASSERT_NO_FATAL_FAILURE(getInputForAttr(attr, &input, TEST_SESSION_ID, 1, &selectedDeviceId,
+                        AUDIO_FORMAT_PCM_16_BIT, AUDIO_CHANNEL_IN_MONO,
+                        k8000SamplingRate, AUDIO_INPUT_FLAG_NONE, &inputPortId));
+        ASSERT_NE(inputPortId, AUDIO_PORT_HANDLE_NONE);
+        ASSERT_EQ(micDevicePort.id, selectedDeviceId);
+    }
+    ASSERT_EQ(NO_ERROR, mManager->startInput(inputPortId));
+
+    // Since the device port lists no profiles, its default SR must be used.
+    {
+        auto patch = mClient->getLastAddedPatch();
+        ASSERT_NE(nullptr, patch);
+        ASSERT_EQ(1, patch->num_sources);
+        ASSERT_EQ(micDevicePort.id, patch->sources[0].id);
+        EXPECT_EQ(k48000SamplingRate, patch->sources[0].sample_rate);
+    }
+
+    ASSERT_EQ(NO_ERROR, mManager->stopInput(inputPortId));
+    mManager->releaseInput(inputPortId);
+    ASSERT_EQ(NO_ERROR, mManager->stopInput(otherInputPortId));
+    mManager->releaseInput(otherInputPortId);
+}
+
+TEST_F(AudioPolicyManagerPhoneLegacyUsbTest, RecordAtLowSamplingRateUsb) {
+    const std::string address = "card=1;device=0";
+
+    mClient->addSupportedFormat(AUDIO_FORMAT_PCM_16_BIT);
+    mClient->addSupportedChannelMask(AUDIO_CHANNEL_OUT_STEREO);
+    mClient->addSupportedChannelMask(AUDIO_CHANNEL_IN_MONO);
+    mClient->addSupportedSamplingRate(k8000SamplingRate);
+    mClient->addSupportedSamplingRate(k48000SamplingRate);
+
+    ASSERT_EQ(NO_ERROR, mManager->setDeviceConnectionState(AUDIO_DEVICE_OUT_USB_HEADSET,
+                    AUDIO_POLICY_DEVICE_STATE_AVAILABLE, address.c_str(), "",
+                    AUDIO_FORMAT_DEFAULT));
+    ASSERT_EQ(NO_ERROR, mManager->setDeviceConnectionState(AUDIO_DEVICE_IN_USB_HEADSET,
+                    AUDIO_POLICY_DEVICE_STATE_AVAILABLE, address.c_str(), "",
+                    AUDIO_FORMAT_DEFAULT));
+    audio_port_v7 usbDevicePort;
+    ASSERT_TRUE(findDevicePort(AUDIO_PORT_ROLE_SOURCE, AUDIO_DEVICE_IN_USB_HEADSET,
+                               address, &usbDevicePort));
+
+    audio_attributes_t attr = AUDIO_ATTRIBUTES_INITIALIZER;
+    attr.source = AUDIO_SOURCE_MIC;
+    audio_port_handle_t selectedDeviceId = usbDevicePort.id;
+    audio_io_handle_t input = AUDIO_PORT_HANDLE_NONE;
+    audio_port_handle_t inputPortId = AUDIO_PORT_HANDLE_NONE;
+    ASSERT_NO_FATAL_FAILURE(getInputForAttr(attr, &input, TEST_SESSION_ID, 1, &selectedDeviceId,
+                    AUDIO_FORMAT_PCM_16_BIT, AUDIO_CHANNEL_IN_MONO,
+                    k8000SamplingRate, AUDIO_INPUT_FLAG_NONE, &inputPortId));
+    ASSERT_NE(inputPortId, AUDIO_PORT_HANDLE_NONE);
+    ASSERT_EQ(usbDevicePort.id, selectedDeviceId);
+
+    ASSERT_EQ(NO_ERROR, mManager->startInput(inputPortId));
+
+    auto patch = mClient->getLastAddedPatch();
+    ASSERT_NE(nullptr, patch);
+    ASSERT_EQ(1, patch->num_sources);
+    ASSERT_EQ(usbDevicePort.id, patch->sources[0].id);
+    EXPECT_EQ(k8000SamplingRate, patch->sources[0].sample_rate);
+
+    ASSERT_EQ(NO_ERROR, mManager->stopInput(inputPortId));
+    mManager->releaseInput(inputPortId);
+
+    ASSERT_EQ(NO_ERROR, mManager->setDeviceConnectionState(AUDIO_DEVICE_IN_USB_HEADSET,
+                    AUDIO_POLICY_DEVICE_STATE_UNAVAILABLE, address.c_str(), "",
+                    AUDIO_FORMAT_DEFAULT));
+    ASSERT_EQ(NO_ERROR, mManager->setDeviceConnectionState(AUDIO_DEVICE_OUT_USB_HEADSET,
+                    AUDIO_POLICY_DEVICE_STATE_UNAVAILABLE, address.c_str(), "",
+                    AUDIO_FORMAT_DEFAULT));
+}
+
 enum {
     MIX_PORT_ATTR_EXPECTED_NAME_PARAMETER,
     MIX_PORT_ATTR_EXPECTED_NAME_WITH_DBFM_PARAMETER,
@@ -3964,7 +4380,7 @@ INSTANTIATE_TEST_CASE_P(AudioPolicyManagerOutputMixPortForAttrSelection,
                         AUDIO_FORMAT_PCM_FLOAT, AudioPolicyManagerTest::k384000SamplingRate),
                 std::make_tuple("deep buffer", nullptr, AUDIO_OUTPUT_FLAG_DEEP_BUFFER,
                         AUDIO_FORMAT_PCM_16_BIT, AudioPolicyManagerTest::k48000SamplingRate),
-                std::make_tuple("deep buffer", nullptr, AUDIO_OUTPUT_FLAG_DEEP_BUFFER,
+                std::make_tuple("direct", nullptr, AUDIO_OUTPUT_FLAG_DEEP_BUFFER,
                         AUDIO_FORMAT_PCM_FLOAT, AudioPolicyManagerTest::k384000SamplingRate),
                 std::make_tuple("compressed_offload", nullptr,
                         (audio_output_flags_t)(AUDIO_OUTPUT_FLAG_COMPRESS_OFFLOAD |
@@ -4578,6 +4994,7 @@ TEST_F(AudioPolicyManagerTestAbsoluteVolume, SetVolumeIndexForVoiceCallAttribute
 
     // setVoiceVolume is sent with actual value if no sco/ble device is connected
     EXPECT_GT(1.f, mVolumeCheckerClient->getLastVoiceVolume());
+    EXPECT_GT(1.f, mVolumeCheckerClient->getLastPortVolume(mOutputPortId));
 }
 
 TEST_F(AudioPolicyManagerTestAbsoluteVolume, SetVolumeIndexForVoiceCallAttributesOnSco) {
@@ -4589,7 +5006,7 @@ TEST_F(AudioPolicyManagerTestAbsoluteVolume, SetVolumeIndexForVoiceCallAttribute
     const AudioDeviceTypeAddr scoOutputDevice(AUDIO_DEVICE_OUT_BLUETOOTH_SCO, sDefBtAddress);
     const AudioDeviceTypeAddrVector outputDevices = {scoOutputDevice};
     ASSERT_EQ(NO_ERROR, mManager->setDevicesRoleForStrategy(
-            mManager->getStrategyForStream(AUDIO_STREAM_VOICE_CALL),
+            mManager->getStrategyForStream(AUDIO_STREAM_VOICE_CALL, 0),
             DEVICE_ROLE_PREFERRED, outputDevices));
 
     DeviceIdVector selectedDeviceIds;
@@ -4609,13 +5026,14 @@ TEST_F(AudioPolicyManagerTestAbsoluteVolume, SetVolumeIndexForVoiceCallAttribute
                                                               AUDIO_DEVICE_OUT_BLUETOOTH_SCO));
 
     EXPECT_EQ(1.f, mVolumeCheckerClient->getLastVoiceVolume());
+    EXPECT_EQ(1.f, mVolumeCheckerClient->getLastPortVolume(mOutputPortId));
 
     EXPECT_EQ(NO_ERROR, mManager->setDeviceConnectionState(AUDIO_DEVICE_OUT_BLUETOOTH_SCO,
                                                            AUDIO_POLICY_DEVICE_STATE_UNAVAILABLE,
                                                            sDefBtAddress, "",
                                                            AUDIO_FORMAT_DEFAULT));
     EXPECT_EQ(NO_ERROR, mManager->clearDevicesRoleForStrategy(
-            mManager->getStrategyForStream(AUDIO_STREAM_VOICE_CALL),
+            mManager->getStrategyForStream(AUDIO_STREAM_VOICE_CALL, 0),
             DEVICE_ROLE_PREFERRED));
 }
 
@@ -4628,7 +5046,7 @@ void AudioPolicyManagerTestAbsoluteVolume::setVolumeIndexForDtmfAttributesOnSco(
     const AudioDeviceTypeAddr scoOutputDevice(AUDIO_DEVICE_OUT_BLUETOOTH_SCO, sDefBtAddress);
     const AudioDeviceTypeAddrVector outputDevices = {scoOutputDevice};
     ASSERT_EQ(NO_ERROR, mManager->setDevicesRoleForStrategy(
-            mManager->getStrategyForStream(AUDIO_STREAM_VOICE_CALL),
+            mManager->getStrategyForStream(AUDIO_STREAM_VOICE_CALL, 0),
             DEVICE_ROLE_PREFERRED, outputDevices));
 
     DeviceIdVector selectedDeviceIds;
@@ -4658,7 +5076,7 @@ void AudioPolicyManagerTestAbsoluteVolume::setVolumeIndexForDtmfAttributesOnSco(
                                                            sDefBtAddress, "",
                                                            AUDIO_FORMAT_DEFAULT));
     EXPECT_EQ(NO_ERROR, mManager->clearDevicesRoleForStrategy(
-            mManager->getStrategyForStream(AUDIO_STREAM_VOICE_CALL),
+            mManager->getStrategyForStream(AUDIO_STREAM_VOICE_CALL, 0),
             DEVICE_ROLE_PREFERRED));
 }
 
@@ -4671,6 +5089,7 @@ class AudioPolicyManagerTestVolumeGroupID : public AudioPolicyManagerTestWithCon
 public:
     static constexpr int sMinIndex = 5;
     static constexpr int sMaxIndex = 10;
+    const uid_t mUid = 1979;
     static const std::vector<audio_stream_type_t> sStreams;
 protected:
     void SetUp() override;
@@ -4766,7 +5185,8 @@ TEST_F_WITH_FLAGS(AudioPolicyManagerTestVolumeGroupID, SetAndGetVolumeWithId,
         if (streamType >= AUDIO_STREAM_PUBLIC_CNT) continue;
         int setIndex;
 
-        EXPECT_EQ(OK, mManager->setVolumeIndexForGroup(vg, testIndex, /* muted= */ false, type));
+        EXPECT_EQ(OK, mManager->setVolumeIndexForGroup(vg, mUid, testIndex, /* muted= */ false,
+                                                       type));
         EXPECT_EQ(OK, mManager->getVolumeIndexForGroup(vg, setIndex, type));
 
         EXPECT_EQ(testIndex, setIndex) << "Set index for group " << group.getName().c_str();
@@ -4809,8 +5229,8 @@ TEST_F_WITH_FLAGS(AudioPolicyManagerTestVolumeGroupID, SetWithIDAndGetVolumeWith
         if (streamType >= AUDIO_STREAM_PUBLIC_CNT) continue;
         int setIndex;
 
-        EXPECT_EQ(OK, mManager->setVolumeIndexForGroup(vg, testIndex, /* muted= */ false, type));
-
+        EXPECT_EQ(OK, mManager->setVolumeIndexForGroup(vg, mUid, testIndex, /* muted= */ false,
+                                                       type));
         EXPECT_EQ(OK, mManager->getStreamVolumeIndex(streamType, &setIndex, type));
         EXPECT_EQ(testIndex, setIndex) << "Get index for stream in " << group.getName().c_str();
     }
@@ -4830,7 +5250,7 @@ TEST_F_WITH_FLAGS(AudioPolicyManagerTestVolumeGroupID, SetWithInvalidIndexVolume
         if (streamType >= AUDIO_STREAM_PUBLIC_CNT) continue;
 
         EXPECT_EQ(BAD_VALUE,
-                  mManager->setVolumeIndexForGroup(vg, testIndex, /* muted= */ false, type));
+                  mManager->setVolumeIndexForGroup(vg, mUid, testIndex, /* muted= */ false, type));
     }
 }
 
@@ -4839,7 +5259,7 @@ TEST_F_WITH_FLAGS(AudioPolicyManagerTestVolumeGroupID, SetWithInvalidId,
                                             volume_group_management_update))) {
     audio_devices_t type = AUDIO_DEVICE_OUT_SPEAKER;
 
-    EXPECT_EQ(BAD_VALUE, mManager->setVolumeIndexForGroup(VOLUME_GROUP_NONE, sMaxIndex,
+    EXPECT_EQ(BAD_VALUE, mManager->setVolumeIndexForGroup(VOLUME_GROUP_NONE, mUid, sMaxIndex,
                                                           /* muted= */ false, type));
 }
 
@@ -4868,6 +5288,66 @@ TEST_F_WITH_FLAGS(AudioPolicyManagerTestVolumeGroupID, SetMinMaxWithInvalidId,
 
     EXPECT_EQ(BAD_VALUE, mManager->setMinVolumeIndexForGroup(VOLUME_GROUP_NONE, index));
     EXPECT_EQ(BAD_VALUE, mManager->setMaxVolumeIndexForGroup(VOLUME_GROUP_NONE, index));
+}
+
+TEST_F(AudioPolicyManagerTest, GetStrategyForStreamWithUid) {
+    // In the default engine configuration, all UIDs should map to the same strategy for a given
+    // stream type.
+    const uid_t uid1 = 1001;
+    const uid_t uid2 = 1002;
+
+    product_strategy_t strategy1 = mManager->getStrategyForStream(AUDIO_STREAM_MUSIC, uid1);
+    product_strategy_t strategy2 = mManager->getStrategyForStream(AUDIO_STREAM_MUSIC, uid2);
+
+    EXPECT_EQ(strategy1, strategy2);
+}
+
+TEST_F(AudioPolicyManagerTestWithConfigurationFile, GetPreferredMixerAttributesWithUid) {
+    const uid_t uid = 1234;
+    const audio_attributes_t mediaAttr = {
+            .content_type = AUDIO_CONTENT_TYPE_MUSIC,
+            .usage = AUDIO_USAGE_MEDIA,
+    };
+    audio_port_handle_t usbPortId;
+    audio_mixer_attributes_t attrFromQuery = AUDIO_MIXER_ATTRIBUTES_INITIALIZER;
+
+    // Find a USB device port
+    std::vector<audio_port_v7> ports;
+    getAudioPorts(AUDIO_PORT_TYPE_DEVICE, AUDIO_PORT_ROLE_SINK, &ports);
+    bool foundUsb = false;
+    for (const auto &port : ports) {
+        if (port.ext.device.type == AUDIO_DEVICE_OUT_USB_DEVICE) {
+            usbPortId = port.id;
+            foundUsb = true;
+            break;
+        }
+    }
+    if (!foundUsb) {
+        GTEST_SKIP() << "No USB output device found, skipping test.";
+    }
+
+    // Set preferred mixer attributes for a specific UID
+    std::vector<audio_mixer_attributes_t> mixerAttributes;
+    EXPECT_EQ(NO_ERROR, mManager->getSupportedMixerAttributes(usbPortId, mixerAttributes));
+    if (mixerAttributes.empty()) {
+        GTEST_SKIP() << "No mixer attributes supported on USB device, skipping test.";
+    }
+    EXPECT_EQ(NO_ERROR,
+              mManager->setPreferredMixerAttributes(
+                      &mediaAttr, usbPortId, uid, &mixerAttributes[0]));
+
+    // Verify that we can retrieve the attributes with the correct UID
+    EXPECT_EQ(NO_ERROR,
+              mManager->getPreferredMixerAttributes(&mediaAttr, usbPortId, uid, &attrFromQuery));
+
+    // Verify that we cannot retrieve the attributes with an incorrect UID
+    const uid_t otherUid = 4321;
+    EXPECT_EQ(NAME_NOT_FOUND,
+              mManager->getPreferredMixerAttributes(
+                      &mediaAttr, usbPortId, otherUid, &attrFromQuery));
+
+    EXPECT_EQ(NO_ERROR,
+              mManager->clearPreferredMixerAttributes(&mediaAttr, usbPortId, uid));
 }
 
 class AudioPolicyManagerTestBitPerfectBase : public AudioPolicyManagerTestWithConfigurationFile {
@@ -4900,6 +5380,7 @@ void AudioPolicyManagerTestBitPerfectBase::SetUp() {
 
     mClient->addSupportedFormat(mBitPerfectFormat);
     mClient->addSupportedChannelMask(mBitPerfectChannelMask);
+    mClient->addSupportedSamplingRate(k48000SamplingRate);
     ASSERT_EQ(NO_ERROR, mManager->setDeviceConnectionState(AUDIO_DEVICE_OUT_USB_DEVICE,
                                                            AUDIO_POLICY_DEVICE_STATE_AVAILABLE,
                                                            "", "", AUDIO_FORMAT_DEFAULT));
@@ -5299,57 +5780,9 @@ class AudioPolicyManagerPortRoutingTest : public AudioPolicyManagerTestWithConfi
 
 TEST_F_WITH_FLAGS(
         AudioPolicyManagerPortRoutingTest,
-        RoutableReducesToSupportedWhenFlagDisabled,
-        REQUIRES_FLAGS_DISABLED(
-                ACONFIG_FLAG(com::android::media::audio, check_route_in_get_audio_mix_port),
-                ACONFIG_FLAG(com::android::media::audioserver, enable_strict_port_routing_checks))
-) {
-    mManager->setPhoneState(AUDIO_MODE_IN_COMMUNICATION);
-
-
-    const audio_devices_t kBtOutScoType = AUDIO_DEVICE_OUT_BLUETOOTH_SCO;
-    const char btAddress[] = "11:22:33:44:55:66";
-
-    sp<DeviceDescriptor> devDesc =
-          new DeviceDescriptor(AudioDeviceTypeAddr(kBtOutScoType, btAddress));
-
-    EXPECT_EQ(NO_ERROR, mManager->setDeviceConnectionState(
-            kBtOutScoType, AUDIO_POLICY_DEVICE_STATE_AVAILABLE,
-            btAddress, "", AUDIO_FORMAT_DEFAULT));
-
-    bool atLeastOneProfileContainsDevice = false;
-
-    for (const auto& hwModule : mManager->getHwModules()) {
-        for (size_t i = 0; i < hwModule->getOutputProfiles().size(); ++i) {
-            sp<IOProfile> outProfile = hwModule->getOutputProfiles()[i];
-
-            const auto& supportedDevices = outProfile->getSupportedDevices();
-            const auto& routableDevices = outProfile->getRoutableDevices();
-            EXPECT_EQ(supportedDevices, routableDevices);
-
-            if (supportedDevices.contains(devDesc)) {
-                atLeastOneProfileContainsDevice = true;
-                EXPECT_TRUE(outProfile->supportsDevice(devDesc));
-                EXPECT_TRUE(outProfile->routesToDevice(devDesc));
-            }
-        }
-    }
-
-    EXPECT_TRUE(atLeastOneProfileContainsDevice);
-
-    EXPECT_EQ(NO_ERROR, mManager->setDeviceConnectionState(
-            AUDIO_DEVICE_OUT_BLUETOOTH_SCO, AUDIO_POLICY_DEVICE_STATE_UNAVAILABLE,
-            btAddress, "", AUDIO_FORMAT_DEFAULT));
-
-    mManager->setPhoneState(AUDIO_MODE_NORMAL);
-}
-
-TEST_F_WITH_FLAGS(
-        AudioPolicyManagerPortRoutingTest,
         PortRoutingOverUsbIsRespected,
         REQUIRES_FLAGS_ENABLED(
-                ACONFIG_FLAG(com::android::media::audio, check_route_in_get_audio_mix_port),
-                ACONFIG_FLAG(com::android::media::audioserver, enable_strict_port_routing_checks))
+                ACONFIG_FLAG(com::android::media::audio, check_route_in_get_audio_mix_port))
 ) {
     // These values must match the number of input and output mix ports defined
     // for the "usb" module in the test_audio_policy_configuration.xml file:
@@ -5366,6 +5799,7 @@ TEST_F_WITH_FLAGS(
     mClient->addSupportedFormat(AUDIO_FORMAT_PCM_16_BIT);
     mClient->addSupportedChannelMask(AUDIO_CHANNEL_OUT_STEREO);
     mClient->addSupportedChannelMask(AUDIO_CHANNEL_IN_STEREO);
+    mClient->addSupportedSamplingRate(k48000SamplingRate);
 
     // This test is based on XML config parsing and does not have HAL IDs.
     // We assign some unique numbers to test this AIDL feature.
@@ -5499,6 +5933,216 @@ TEST_F_WITH_FLAGS(
                 kUsbOutHsType, AUDIO_POLICY_DEVICE_STATE_UNAVAILABLE,
                 usbAddrs[i].c_str(), "", AUDIO_FORMAT_DEFAULT));
     }
+}
+
+class AudioPolicyManagerTestHwAudioSource : public AudioPolicyManagerTestVolumeGroupID {
+protected:
+    void SetUp() override;
+    void TearDown() override;
+    void init();
+    audio_port_handle_t startSource(sp<DeviceDescriptor> sourceDevice);
+    sp<DeviceDescriptor> mMicDevice = nullptr;
+    sp<DeviceDescriptor> mMicDeviceWithGain = nullptr;
+    audio_attributes_t mMediaAttr;
+    volume_group_t mMediaVg;
+};
+
+void AudioPolicyManagerTestHwAudioSource::SetUp() {
+    ASSERT_NO_FATAL_FAILURE(AudioPolicyManagerTestVolumeGroupID::SetUp());
+    init();
+}
+
+void AudioPolicyManagerTestHwAudioSource::TearDown() {
+    mClient->resetPortVolumes();
+    mClient->resetPortConfigurations();
+    ASSERT_NO_FATAL_FAILURE(AudioPolicyManagerTestVolumeGroupID::TearDown());
+}
+
+void AudioPolicyManagerTestHwAudioSource::init() {
+    auto devices = mManager->getAvailableInputDevices();
+    for (auto device : devices) {
+        if (device->type() == AUDIO_DEVICE_IN_BUILTIN_MIC) {
+            if (device->address().compare("mic_with_gain") == 0) {
+                mMicDeviceWithGain = device;
+            } else {
+                mMicDevice = device;
+            }
+            if (mMicDevice != nullptr && mMicDeviceWithGain != nullptr) {
+                break;
+            }
+        }
+    }
+    ALOGI("%s: mMicDevice %s mMicDeviceWithGain %s",
+          __func__, mMicDevice == nullptr ? "none" : mMicDevice->toString().c_str(),
+          mMicDeviceWithGain == nullptr ? "none" : mMicDeviceWithGain->toString().c_str());
+    EXPECT_NE(nullptr, mMicDevice);
+    EXPECT_NE(nullptr, mMicDeviceWithGain);
+    mMediaAttr = AUDIO_ATTRIBUTES_INITIALIZER;
+    mMediaAttr.usage = AUDIO_USAGE_MEDIA;
+    mMediaAttr.source = AUDIO_SOURCE_INVALID;
+    status_t status = mManager->getVolumeGroupFromAudioAttributes(
+            mMediaAttr, mMediaVg, true /*fallbackOnDefault*/);
+    EXPECT_EQ(status, NO_ERROR);
+}
+
+audio_port_handle_t AudioPolicyManagerTestHwAudioSource::startSource(
+        sp<DeviceDescriptor> sourceDevice) {
+    struct audio_port_config micConfig;
+    sourceDevice->toAudioPortConfig(&micConfig);
+    audio_port_handle_t sourceId;
+    status_t status = mManager->startAudioSource(&micConfig,
+                                              &mMediaAttr,
+                                              &sourceId,
+                                              1234 /*uid*/);
+    EXPECT_EQ(status, OK);
+    EXPECT_NE(sourceId, AUDIO_PORT_HANDLE_NONE);
+    return sourceId;
+}
+
+TEST_F(AudioPolicyManagerTestHwAudioSource, StartSource) {
+    audio_port_handle_t sourceId = startSource(mMicDevice);
+    const struct audio_patch *lastPatch = mClient->getLastAddedPatch();
+    ASSERT_EQ(mMicDevice->getId(), lastPatch->sources[0].id);
+    mManager->stopAudioSource(sourceId);
+}
+
+TEST_F(AudioPolicyManagerTestHwAudioSource, SoftwareVolume) {
+    uid_t uid = 42;
+    int maxIndex;
+    status_t status = mManager->getMaxVolumeIndexForGroup(mMediaVg, maxIndex);
+    EXPECT_EQ(status, NO_ERROR);
+    int minIndex;
+    status = mManager->getMinVolumeIndexForGroup(mMediaVg, minIndex);
+    EXPECT_EQ(status, NO_ERROR);
+    EXPECT_GT(maxIndex, minIndex);
+    audio_port_handle_t sourceId = startSource(mMicDevice);
+    const struct audio_patch *lastPatch = mClient->getLastAddedPatch();
+    audio_devices_t mediaDeviceType = lastPatch->sinks[0].ext.device.type;
+    status = mManager->setVolumeIndexForGroup(mMediaVg, uid, minIndex, false /*muted*/,
+                                              mediaDeviceType);
+    EXPECT_EQ(status, NO_ERROR);
+    mClient->resetPortVolumes();
+    status = mManager->setVolumeIndexForGroup(mMediaVg, uid, maxIndex, false /*muted*/,
+                                              mediaDeviceType);
+    EXPECT_EQ(status, NO_ERROR);
+    float volume = mClient->getPortVolume(mMicDevice->getId());
+    ASSERT_NE(-1., volume);
+    mManager->stopAudioSource(sourceId);
+}
+
+TEST_F(AudioPolicyManagerTestHwAudioSource, HardwareVolume) {
+    uid_t uid = 42;
+    int maxIndex;
+    status_t status = mManager->getMaxVolumeIndexForGroup(mMediaVg, maxIndex);
+    EXPECT_EQ(status, NO_ERROR);
+    int minIndex;
+    status = mManager->getMinVolumeIndexForGroup(mMediaVg, minIndex);
+    EXPECT_EQ(status, NO_ERROR);
+    EXPECT_GT(maxIndex, minIndex);
+    audio_port_handle_t sourceId = startSource(mMicDeviceWithGain);
+    const struct audio_patch *lastPatch = mClient->getLastAddedPatch();
+    audio_devices_t mediaDeviceType = lastPatch->sinks[0].ext.device.type;
+    status = mManager->setVolumeIndexForGroup(mMediaVg, uid, minIndex, false /*muted*/,
+                                              mediaDeviceType);
+    EXPECT_EQ(status, NO_ERROR);
+    mClient->resetPortConfigurations();
+    status = mManager->setVolumeIndexForGroup(mMediaVg, uid, maxIndex, false /*muted*/,
+                                              mediaDeviceType);
+    EXPECT_EQ(status, NO_ERROR);
+    struct audio_port_config *config = mClient->getPortConfiguration(mMicDeviceWithGain->getId());
+    ASSERT_NE(nullptr, config);
+    ASSERT_NE(0, (config->config_mask & AUDIO_PORT_CONFIG_GAIN));
+    mManager->stopAudioSource(sourceId);
+}
+
+TEST_F(AudioPolicyManagerTestWithConfigurationFile, StopSourceWithSharedPreferredDevice) {
+    // Connect a USB headset so that we have an alternative higher-priority output mix
+    const std::string address = "card=1;device=0";
+    mClient->addSupportedFormat(AUDIO_FORMAT_PCM_16_BIT);
+    mClient->addSupportedChannelMask(AUDIO_CHANNEL_OUT_STEREO);
+    mClient->addSupportedSamplingRate(k48000SamplingRate);
+    ASSERT_EQ(NO_ERROR,
+              mManager->setDeviceConnectionState(AUDIO_DEVICE_OUT_USB_HEADSET,
+                                                 AUDIO_POLICY_DEVICE_STATE_AVAILABLE,
+                                                 address.c_str(), "", AUDIO_FORMAT_DEFAULT));
+
+    auto devices = mManager->getAvailableOutputDevices();
+    audio_port_handle_t usbHeadsetPortId = AUDIO_PORT_HANDLE_NONE;
+    audio_port_handle_t speakerPortId = AUDIO_PORT_HANDLE_NONE;
+    for (auto device : devices) {
+        if (device->type() == AUDIO_DEVICE_OUT_USB_HEADSET) {
+            usbHeadsetPortId = device->getId();
+        } else if (device->type() == AUDIO_DEVICE_OUT_SPEAKER) {
+            speakerPortId = device->getId();
+        }
+    }
+    ASSERT_NE(AUDIO_PORT_HANDLE_NONE, usbHeadsetPortId);
+    ASSERT_NE(AUDIO_PORT_HANDLE_NONE, speakerPortId);
+
+    const uid_t uid = 1234;
+    audio_attributes_t mediaAttr = AUDIO_ATTRIBUTES_INITIALIZER;
+    mediaAttr.usage = AUDIO_USAGE_MEDIA;
+    mediaAttr.content_type = AUDIO_CONTENT_TYPE_MUSIC;
+
+    // Start Client 1 with preferred device Speaker (lower priority) on primary output mix
+    audio_io_handle_t output1 = AUDIO_IO_HANDLE_NONE;
+    audio_port_handle_t portId1 = AUDIO_PORT_HANDLE_NONE;
+    DeviceIdVector selectedDeviceIds1 = {speakerPortId};
+    ASSERT_NO_FATAL_FAILURE(getOutputForAttr(&selectedDeviceIds1, AUDIO_FORMAT_PCM_16_BIT,
+                                             AUDIO_CHANNEL_OUT_STEREO, k48000SamplingRate,
+                                             AUDIO_OUTPUT_FLAG_NONE, &output1, &portId1,
+                                             mediaAttr, AUDIO_SESSION_NONE, uid));
+    float volume;
+    bool muted;
+    ASSERT_EQ(NO_ERROR, mManager->startOutput(portId1, &volume, &muted));
+
+    // Start Client 2 with preferred device Speaker (lower priority) on the same output mix
+    audio_io_handle_t output2 = AUDIO_IO_HANDLE_NONE;
+    audio_port_handle_t portId2 = AUDIO_PORT_HANDLE_NONE;
+    DeviceIdVector selectedDeviceIds2 = {speakerPortId};
+    ASSERT_NO_FATAL_FAILURE(getOutputForAttr(&selectedDeviceIds2, AUDIO_FORMAT_PCM_16_BIT,
+                                             AUDIO_CHANNEL_OUT_STEREO, k48000SamplingRate,
+                                             AUDIO_OUTPUT_FLAG_NONE, &output2, &portId2,
+                                             mediaAttr, AUDIO_SESSION_NONE, uid));
+    ASSERT_EQ(output1, output2);
+    ASSERT_EQ(NO_ERROR, mManager->startOutput(portId2, &volume, &muted));
+
+    // Start Client 3 with NO preferred device. Since Client 1 and Client 2 are active with
+    // preferred device Speaker, and all are the same UID, the engine routes Strategy 0 to Speaker.
+    // Thus Client 3 ends up on Speaker (primary output).
+    audio_io_handle_t output3 = AUDIO_IO_HANDLE_NONE;
+    audio_port_handle_t portId3 = AUDIO_PORT_HANDLE_NONE;
+    DeviceIdVector selectedDeviceIds3 = {};
+    ASSERT_NO_FATAL_FAILURE(getOutputForAttr(&selectedDeviceIds3, AUDIO_FORMAT_PCM_16_BIT,
+                                             AUDIO_CHANNEL_OUT_STEREO, k48000SamplingRate,
+                                             AUDIO_OUTPUT_FLAG_NONE, &output3, &portId3,
+                                             mediaAttr, AUDIO_SESSION_NONE, uid));
+    ASSERT_EQ(output1, output3);
+    ASSERT_EQ(NO_ERROR, mManager->startOutput(portId3, &volume, &muted));
+
+    // Reset the invalidate tracks counter
+    mClient->resetInvalidateTracksCounter();
+
+    // Stop Client 1 (preferred device Speaker, but Client 2 is still active with preferred
+    // device Speaker)
+    ASSERT_EQ(NO_ERROR, mManager->stopOutput(portId1));
+
+    // Verify that track invalidation WAS completely SKIPPED.
+    EXPECT_EQ(0, mClient->getInvalidateTracksCounter());
+
+    // Stop Client 2 (the last active client with preferred device Speaker)
+    ASSERT_EQ(NO_ERROR, mManager->stopOutput(portId2));
+
+    // Verify that strategy routing re-evaluated and moved Client 3's stream to USB Headset.
+    // Since USB Headset is a different output descriptor (usb_headset output 1),
+    // Client 3's stream MUST be invalidated.
+    EXPECT_GT(mClient->getInvalidateTracksCounter(), 0);
+
+    // Disconnect the USB headset to clean up
+    ASSERT_EQ(NO_ERROR,
+              mManager->setDeviceConnectionState(AUDIO_DEVICE_OUT_USB_HEADSET,
+                                                 AUDIO_POLICY_DEVICE_STATE_UNAVAILABLE,
+                                                 address.c_str(), "", AUDIO_FORMAT_DEFAULT));
 }
 
 int main(int argc, char** argv) {

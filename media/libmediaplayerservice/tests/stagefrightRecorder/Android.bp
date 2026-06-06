@@ -46,7 +46,6 @@ cc_test {
         "libaconfig_storage_read_api_cc",
         "libbase",
         "libandroid_net",
-        "libaudioclient",
         "libbinder",
         "libcamera_client",
         "libcodec2_client",
@@ -74,11 +73,6 @@ cc_test {
         "framework-permission-aidl-cpp",
         "libaudioclient_aidl_conversion",
         "server_configurable_flags",
-    ],
-
-    cflags: [
-        "-Werror",
-        "-Wall",
     ],
 
     sanitize: {

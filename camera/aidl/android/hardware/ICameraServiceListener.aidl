@@ -16,6 +16,9 @@
 
 package android.hardware;
 
+import android.hardware.CameraStatus;
+import android.hardware.TorchStatus;
+
 /** @hide */
 interface ICameraServiceListener
 {
@@ -107,4 +110,5 @@ interface ICameraServiceListener
     oneway void onCameraOpened(@utf8InCpp String cameraId, @utf8InCpp String clientPackageId, int deviceId);
     oneway void onCameraOpenedInSharedMode(@utf8InCpp String cameraId, @utf8InCpp String clientPackageId, int deviceId, boolean primaryClient);
     oneway void onCameraClosed(@utf8InCpp String cameraId, int deviceId);
+    oneway void onStatusChangedBatched(in CameraStatus[] cameraStatus, in TorchStatus[] torchStatus);
 }

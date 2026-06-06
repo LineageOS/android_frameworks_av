@@ -19,17 +19,23 @@
 #include <string>
 #include <type_traits>
 
-#include <android/media/AudioPortFw.h>
-#include <android/media/AudioPortConfigFw.h>
+#include <android/media/audio/common/AudioPortConfig.h>
+#include <android/media/audio/common/AudioGainConfig.h>
 #include <android/media/audio/common/ExtraAudioDescriptor.h>
+#include <android/media/audio/common/Int.h>
 #include <binder/Parcel.h>
 #include <binder/Parcelable.h>
+#include <cutils/config_utils.h>
 #include <media/AudioGain.h>
 #include <media/AudioProfile.h>
+#include <system/audio.h>
 #include <utils/Errors.h>
 #include <utils/RefBase.h>
-#include <system/audio.h>
-#include <cutils/config_utils.h>
+
+#ifndef AUDIO_NO_SYSTEM_DECLARATIONS
+#include <android/media/AudioPortFw.h>
+#include <android/media/AudioPortConfigFw.h>
+#endif  // AUDIO_NO_SYSTEM_DECLARATIONS
 
 namespace android {
 
@@ -124,8 +130,10 @@ public:
 
     bool equals(const sp<AudioPort>& other) const;
 
+#ifndef AUDIO_NO_SYSTEM_DECLARATIONS
     status_t writeToParcelable(media::AudioPortFw* parcelable) const;
     status_t readFromParcelable(const media::AudioPortFw& parcelable);
+#endif  // AUDIO_NO_SYSTEM_DECLARATIONS
 
     AudioGains mGains; // gain controllers
     // Maximum number of input or output streams that can be simultaneously
@@ -158,15 +166,7 @@ protected:
 private:
     template <typename T, std::enable_if_t<std::is_same<T, struct audio_port>::value
                                         || std::is_same<T, struct audio_port_v7>::value, int> = 0>
-    void toAudioPortBase(T* port) const {
-        port->role = mRole;
-        port->type = mType;
-        strlcpy(port->name, mName.c_str(), AUDIO_PORT_MAX_NAME_LEN);
-        port->num_gains = std::min(mGains.size(), (size_t) AUDIO_PORT_MAX_GAINS);
-        for (size_t i = 0; i < port->num_gains; i++) {
-            port->gains[i] = mGains[i]->getGain();
-        }
-    }
+    void toAudioPortBase(T* port) const;
 };
 
 

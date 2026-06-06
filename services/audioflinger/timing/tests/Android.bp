@@ -25,12 +25,6 @@ cc_test {
         "liblog",
         "libutils", // RefBase
     ],
-
-    cflags: [
-        "-Wall",
-        "-Werror",
-        "-Wextra",
-    ],
 }
 
 cc_test {
@@ -45,12 +39,6 @@ cc_test {
     static_libs: [
         "libaudioflinger_timing",
         "liblog",
-    ],
-
-    cflags: [
-        "-Wall",
-        "-Werror",
-        "-Wextra",
     ],
 }
 
@@ -70,11 +58,5 @@ cc_test {
     static_libs: [
         "liblog",
         "libutils", // RefBase
-    ],
-
-    cflags: [
-        "-Wall",
-        "-Werror",
-        "-Wextra",
     ],
 }

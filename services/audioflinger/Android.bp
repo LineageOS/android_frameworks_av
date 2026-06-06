@@ -98,13 +98,10 @@ audioflinger_tidy_errors = audioflinger_base_tidy_errors + [
 ]
 
 audioflinger_base_cflags = [
-    "-Wall",
     "-Wdeprecated",
-    "-Werror",
     "-Werror=conditional-uninitialized",
     "-Werror=implicit-fallthrough",
     "-Werror=sometimes-uninitialized",
-    "-Wextra",
 
     // suppress some warning chatter.
     "-Wno-deprecated-copy-with-dtor",
@@ -154,6 +151,7 @@ cc_defaults {
         "com.android.media.audioserver-aconfig-cc",
         "effect-aidl-cpp",
         "libactivitymanager_aidl",
+        "libaudiobase",
         "libaudioclient",
         "libaudioclient_aidl_conversion",
         "libaudioflinger_datapath",
@@ -175,7 +173,6 @@ cc_defaults {
         "libmediautils",
         "libmemunreachable",
         "libnbaio",
-        "libnblog",
         "libpermission",
         "libpowermanager",
         "libshmemcompat",
@@ -249,8 +246,6 @@ cc_library {
     },
 
     cflags: [
-        "-Wall",
-        "-Werror",
         "-fvisibility=hidden",
     ],
     sanitize: {

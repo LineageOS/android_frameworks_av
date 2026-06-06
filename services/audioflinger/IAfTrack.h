@@ -16,8 +16,10 @@
 
 #pragma once
 
+#include <android-base/unique_fd.h>
 #include <android/media/BnAudioRecord.h>
 #include <android/media/BnAudioTrack.h>
+#include <android/media/SharedFileRegion.h>
 #include <audio_utils/mutex.h>
 #include <audiomanager/IAudioManager.h>
 #include <binder/IMemory.h>
@@ -208,6 +210,7 @@ public:
     virtual bool isExternalTrack() const = 0;
 
     virtual void invalidate() = 0;
+    virtual void poison() = 0;
     virtual bool isInvalid() const = 0;
 
     virtual void terminate() = 0;
@@ -387,6 +390,11 @@ class AfPlaybackCommon : public virtual RefBase {
      */
     void processMuteEvent(media::IAudioManagerNative& am, mute_state_t muteState);
 
+    /**
+     * Notifies the audio service of the current mute state.
+     */
+    void resetMuteEvent(media::IAudioManagerNative& am);
+
     void maybeLogPlaybackHardening(media::IAudioManagerNative& am) const;
 
     // Restricted due to OP_AUDIO_CONTROL_PARTIAL
@@ -423,15 +431,16 @@ class AfPlaybackCommon : public virtual RefBase {
   private:
     const IAfTrackBase& mSelf;
 
-    std::optional<mediautils::SingleThreadExecutor> mExecutor;
     // TODO: atomic necessary if underneath thread lock?
     std::atomic<mute_state_t> mMuteState;
 
-    const EnforcementLevel mEnforcementLevel;
+    EnforcementLevel mEnforcementLevel;
+    media::IAudioManagerNative::HardeningExemptionReason mExemptionReason;
 
     std::atomic<bool> mHasOpControlPartial {true};
     std::atomic<bool> mHasOpControlFull {true};
     mutable std::atomic<bool> mPlaybackHardeningLogged {false};
+    mutable std::atomic<bool> mPlaybackHardeningLoggedFull {false};
     // the ref behind the optional is const
     // these members are last in decl order to ensure it is destroyed first
     std::optional<AppOpsSession> mOpControlPartialSession;
@@ -474,7 +483,9 @@ public:
             size_t frameCountToBeReady = SIZE_MAX,
             float speed = 1.0f,
             bool isSpatialized = false,
-            bool isBitPerfect = false);
+            bool isBitPerfect = false,
+            const std::string& codecProvenance = {}) REQUIRES(
+            audio_utils::AudioFlinger_Mutex, audio_utils::ThreadBase_Mutex);
 
     static constexpr std::string_view getLogHeader() {
         using namespace std::literals;
@@ -490,6 +501,19 @@ public:
 
     virtual void pause() = 0;
     virtual void flush() = 0;
+
+    // Client request for flushFromFrame.
+    virtual status_t flushFromFrame(
+            media::audio::common::FlushFromFrameAccuracy accuracy,
+            int64_t requestedPosition, int64_t* actualFlushedPosition) = 0;
+
+    // PlaybackThread::threadLoop request for flushFromFrame back to the Track.
+    // We do this on the worker thread to maintain lockless fifo
+    // nature and synchronization with the audio HAL.
+    virtual status_t doFlushFromFrame(
+            media::audio::common::FlushFromFrameAccuracy accuracy,
+            int64_t requestedPosition, int64_t* actualFlushedPosition) = 0;
+
     virtual audio_stream_type_t streamType() const = 0;
     virtual bool isOffloaded() const = 0;
     virtual bool isOffloadedOrDirect() const = 0;
@@ -637,7 +661,8 @@ public:
             IAfPlaybackThread* playbackThread,
             IAfDuplicatingThread* sourceThread, uint32_t sampleRate,
             audio_format_t format, audio_channel_mask_t channelMask, size_t frameCount,
-            const AttributionSourceState& attributionSource);
+            const AttributionSourceState& attributionSource) REQUIRES(
+            audio_utils::AudioFlinger_Mutex, audio_utils::ThreadBase_Mutex);
 
     sp<IAfOutputTrack> asIAfOutputTrack() final { return this; }
 
@@ -667,8 +692,9 @@ public:
 
     static constexpr std::string_view getLogHeader() {
         using namespace std::literals;
-        return "Client(pid/uid) Session Port Id"
-                "   Format Chn mask  SRate Flags Usg/Src PortVol dB PortMuted\n"sv;
+        return "Client(pid/uid) Session  PortId"
+               "   Format Chn mask  SRate   Flags Usg/Src CT  PortVolDB PortMuted"
+               " ReadCounterInFrames WriteCounterInFrames\n"sv;
     };
 
     sp<IAfMmapTrack> asIAfMmapTrack() final { return this; }
@@ -679,6 +705,8 @@ public:
     virtual bool isSilenced_l() const = 0;
     // protected by MMapThread::mLock
     virtual bool getAndSetSilencedNotified_l() = 0;
+
+    virtual void populateControlBlock(android::media::SharedFileRegion* region) const = 0;
 };
 
 class RecordBufferConverter;
@@ -707,7 +735,8 @@ public:
             audio_input_flags_t flags,
             track_type type,
             audio_port_handle_t portId = AUDIO_PORT_HANDLE_NONE,
-            int32_t startFrames = -1);
+            int32_t startFrames = -1) REQUIRES(
+            audio_utils::AudioFlinger_Mutex, audio_utils::ThreadBase_Mutex);
 
     static constexpr std::string_view getLogHeader() {
         using namespace std::literals;
@@ -789,12 +818,14 @@ public:
             void *buffer,
             size_t bufferSize,
             audio_output_flags_t flags,
+            audio_port_handle_t portId,
             const Timeout& timeout = {},
             size_t frameCountToBeReady = 1, /** Default behaviour is to start
                                              *  as soon as possible to have
                                              *  the lowest possible latency
                                              *  even if it might glitch. */
-            float speed = 1.0f);
+            float speed = 1.0f) REQUIRES(
+            audio_utils::AudioFlinger_Mutex, audio_utils::ThreadBase_Mutex);
 
     sp<IAfPatchTrack> asIAfPatchTrack() final { return this; }
 

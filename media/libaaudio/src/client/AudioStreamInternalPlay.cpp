@@ -15,22 +15,26 @@
  */
 
 //#define LOG_NDEBUG 0
-#include <utils/Log.h>
 
 #define ATRACE_TAG ATRACE_TAG_AUDIO
 
-#include <algorithm>
-#include <chrono>
-#include <thread>
+#include "AudioStreamInternalPlay.h"
 
+// go/keep-sorted start
 #include <audio_utils/mutex.h>
 #include <media/MediaMetricsItem.h>
 #include <mediautils/Runnable.h>
+#include <utility/AudioClock.h>
+#include <utils/Log.h>
 #include <utils/SystemClock.h>
 #include <utils/Trace.h>
+// go/keep-sorted end
 
-#include "client/AudioStreamInternalPlay.h"
-#include "utility/AudioClock.h"
+// go/keep-sorted start
+#include <algorithm>
+#include <chrono>
+#include <thread>
+// go/keep-sorted end
 
 // We do this after the #includes because if a header uses ALOG.
 // it would fail on the reference to mInService.
@@ -54,10 +58,14 @@ AudioStreamInternalPlay::AudioStreamInternalPlay(AAudioServiceInterface  &servic
 
 constexpr int kRampMSec = 10; // time to apply a change in volume
 
-aaudio_result_t AudioStreamInternalPlay::open(const AudioStreamBuilder &builder) {
-    aaudio_result_t result = AudioStreamInternal::open(builder);
+aaudio_result_t AudioStreamInternalPlay::open(const AAudioStreamOpenRequest& openRequest) {
+    aaudio_result_t result = AudioStreamInternal::open(openRequest);
     const bool useVolumeRamps = (getSharingMode() == AAUDIO_SHARING_MODE_EXCLUSIVE);
     if (result == AAUDIO_OK) {
+        mNanosPerBurst =
+                getDeviceFramesPerBurst() * AAUDIO_NANOS_PER_SECOND / getDeviceSampleRate();
+        LOG_ALWAYS_FATAL_IF(
+                mNanosPerBurst < 0 , "Nanos per burst is negative, %jd", mNanosPerBurst);
         result = mFlowGraph.configure(getFormat(),
                              getSamplesPerFrame(),
                              getSampleRate(),
@@ -76,13 +84,6 @@ aaudio_result_t AudioStreamInternalPlay::open(const AudioStreamBuilder &builder)
         int32_t numFrames = kRampMSec * getSampleRate() / AAUDIO_MILLIS_PER_SECOND;
         mFlowGraph.setRampLengthInFrames(numFrames);
     }
-    if (getPerformanceMode() == AAUDIO_PERFORMANCE_MODE_POWER_SAVING_OFFLOADED &&
-        !isDataCallbackSet() && mPresentationEndCallbackProc != nullptr) {
-        // Client is not using data callback but has presentation end callback for offload playback,
-        // initialize an executor for presentation end callback.
-        std::lock_guard _l(mStreamMutex);
-        mStreamEndExecutor.emplace();
-    }
     // Use 1s + burst size as a safe margin to wake up the callback thread for writing more
     // data to avoid glitch.
     mOffloadSafeMarginInFrames =
@@ -92,6 +93,8 @@ aaudio_result_t AudioStreamInternalPlay::open(const AudioStreamBuilder &builder)
     mOffloadFlushFromSafeMarginInFrames =
             getDeviceSampleRate() * kOffloadFlushFromSafeMarginMs / AAUDIO_MILLIS_PER_SECOND +
             getDeviceFramesPerBurst();
+    mOffloadDrainAllMarginInFrames = getDeviceSampleRate() * kOffloadDrainAllMarginMs /
+            AAUDIO_MILLIS_PER_SECOND;
     return result;
 }
 
@@ -115,6 +118,31 @@ aaudio_result_t AudioStreamInternalPlay::requestPause_l()
     // In that case, it is no longer needed to wait for stream end.
     dropPresentationEndCallback_l();
 
+    if (getPerformanceMode() == AAUDIO_PERFORMANCE_MODE_POWER_SAVING_OFFLOADED) {
+        if (result = mServiceInterface.updateTimestamp(mServiceStreamHandleInfo);
+            result != AAUDIO_OK) {
+            ALOGE("%s, failed to update timestamp, error=%d", __func__, result);
+            return result;
+        } else {
+            // After successfully updating the timestamp, the service side is not draining any more.
+            // In that case, always clear the mWakeUpHandle here to indicate that wakeup callback
+            // is not expected.
+            mWakeUpHandle = TimerQueue::INVALID_HANDLE;
+        }
+        if (result = processCommands(); result != AAUDIO_OK) {
+            ALOGE("%s, failed to process commands, error=%d", __func__, result);
+            return result;
+        }
+        // Setting a most accurate read counter so that when resuming, we know if we need to copy
+        // unprocessed data or not. For the most accurate read counter, it is the minimum value
+        // between write counter and estimated read counter plus one burst size. Adding one extra
+        // burst size as the DSP may read to next burst after reporting the position.
+        int64_t readPosition = std::min(mAudioEndpoint->getDataWriteCounter(),
+                mClockModel.convertTimeToPosition(AudioClock::getNanoseconds())
+                        + getDeviceFramesPerBurst());
+        mAudioEndpoint->setDataReadCounter(readPosition);
+    }
+
     return mServiceInterface.pauseStream(mServiceStreamHandleInfo);
 }
 
@@ -133,11 +161,18 @@ aaudio_result_t AudioStreamInternalPlay::requestFlush_l() {
     return mServiceInterface.flushStream(mServiceStreamHandleInfo);
 }
 
-void AudioStreamInternalPlay::prepareBuffersForStart() {
+void AudioStreamInternalPlay::prepareBuffersForStart_l(StartType startType) {
     // Reset volume ramps to avoid a starting noise.
     // This was called here instead of AudioStreamInternal so that
     // it will be easier to backport.
     mFlowGraph.reset();
+    if (startType == RESUME_WITH_UNPROCESSED_DATA_TO_COPY) {
+        // There are stale data that needs to be played. Copy them to a temporary buffer and
+        // rewrite them to mmap buffer when there is position reported from the HAL.
+        mUnprocessedFrames = mAudioEndpoint->getFullFramesAvailable();
+        mUnprocessedBuffer = std::make_unique<uint8_t[]>(mUnprocessedFrames * getBytesPerFrame());
+        mUnprocessedFrames = mAudioEndpoint->read(mUnprocessedBuffer.get(), mUnprocessedFrames);
+    }
     // Prevent stale data from being played.
     mAudioEndpoint->eraseDataMemory();
     // All data has been erased. To avoid mixer for the shared stream use stale
@@ -146,11 +181,26 @@ void AudioStreamInternalPlay::prepareBuffersForStart() {
     advanceClientToMatchServerPosition(0 /*serverMargin*/);
 }
 
-void AudioStreamInternalPlay::prepareBuffersForStop() {
+aaudio_result_t AudioStreamInternalPlay::prepareBuffersForStop_l() {
     // If this is a shared stream and the FIFO is being read by the mixer then
     // we don't have to worry about the DSP reading past the valid data. We can skip all this.
     if(!mAudioEndpoint->isFreeRunning()) {
-        return;
+        return AAUDIO_OK;
+    }
+    if (getPerformanceMode() == AAUDIO_PERFORMANCE_MODE_POWER_SAVING_OFFLOADED) {
+        if (mWakeUpHandle != TimerQueue::INVALID_HANDLE) {
+            // The stream is draining. For offload stream, it should drain all data and then stop.
+            ALOGD("%s, the stream is already draining", __func__);
+            return AAUDIO_ERROR_WOULD_BLOCK;
+        }
+        const int64_t streamEndNanosBootTime = mClockModel.convertPositionToBootTime(
+                mAudioEndpoint->getDataWriteCounter() - getDeviceFramesPerBurst());
+        if (android::elapsedRealtimeNano() >= streamEndNanosBootTime) {
+            ALOGD("No need to drain as it is closed to play all data");
+            return AAUDIO_OK;
+        }
+        drainStream_l(streamEndNanosBootTime, DrainType::DRAIN_ALL_DATA);
+        return AAUDIO_ERROR_WOULD_BLOCK;
     }
     // Sleep until the DSP has read all of the data written.
     int64_t validFramesInBuffer =
@@ -201,6 +251,7 @@ void AudioStreamInternalPlay::prepareBuffersForStop() {
                                         hardwareLatencyNanos);
         AudioClock::sleepForNanos(hardwareLatencyNanos);
     }
+    return AAUDIO_OK;
 }
 
 void AudioStreamInternalPlay::advanceClientToMatchServerPosition(int32_t serverMargin) {
@@ -225,7 +276,7 @@ void AudioStreamInternalPlay::onFlushFromServer() {
 // Write the data, block if needed and timeoutMillis > 0
 aaudio_result_t AudioStreamInternalPlay::write(const void *buffer, int32_t numFrames,
                                                int64_t timeoutNanoseconds) {
-    if (mayNeedToDrain() && !isDataCallbackSet()) {
+    if (mayNeedToDrain() && (!isDataCallbackSet() || mUseDataAvailableCallback)) {
         std::lock_guard _l(mStreamMutex);
         if (mDraining) {
             if (aaudio_result_t result = activateStream_l(); result != AAUDIO_OK) {
@@ -234,8 +285,21 @@ aaudio_result_t AudioStreamInternalPlay::write(const void *buffer, int32_t numFr
             mDraining = false;
         }
     }
-    aaudio_result_t result = processData((void *)buffer, numFrames, timeoutNanoseconds);
-    if (isDataCallbackSet() && result != numFrames) {
+    aaudio_result_t result = AAUDIO_OK;
+    if (getPerformanceMode() == AAUDIO_PERFORMANCE_MODE_POWER_SAVING_OFFLOADED) {
+        // For offload mode, the counters can also be updated when calling flushFromFrame.
+        // We document apps must not provide data when calling flushFromFrame. But to avoid
+        // app's misbehavior, adding a lock here to protect the counters. Without any competitor,
+        // locking should not be too expensive.
+        std::lock_guard _l(mEndpointMutex);
+        result = processData((void *) buffer, numFrames, timeoutNanoseconds);
+    } else {
+        // For non-offload mode, the counters will only be updated from one thread.
+        // It should be fine to access it without locking.
+        result = processData((void *) buffer, numFrames, timeoutNanoseconds);
+    }
+    if (result != numFrames && ((mUseDataAvailableCallback && result < 0) ||
+                                (!mUseDataAvailableCallback && isDataCallbackSet()))) {
         // For callback case, it must always be able to write all data
         if (result >= 0) {
             // Only wrote some of the frames requested. The stream can be disconnected
@@ -254,21 +318,12 @@ aaudio_result_t AudioStreamInternalPlay::write(const void *buffer, int32_t numFr
         int32_t fullFrames = mAudioEndpoint->getFullFramesAvailable();
         if (fullFrames > getDeviceBufferSize() - mOffloadSafeMarginInFrames &&
             fullFrames > getDeviceSampleRate() * 1 + mOffloadSafeMarginInFrames) {
-            const int64_t drainNanos = mClockModel.convertDeltaPositionToTime(
-                    fullFrames - mOffloadSafeMarginInFrames);
-            const int64_t wakeUpNanos = android::elapsedRealtimeNano() + drainNanos;
-            android::audio_utils::unique_lock ul(mStreamMutex);
-            if (aaudio_result_t ret = drainStream_l(wakeUpNanos, isDataCallbackSet());
-                ret != AAUDIO_OK) {
-                ALOGE("%s() failed to drain, error=%d", __func__, ret);
-                return ret;
-            }
-            mDraining = true;
-            if (isDataCallbackSet()) {
-                mCallbackCV.wait_for(ul, std::chrono::nanoseconds(drainNanos),
-                                     [this]() REQUIRES(mStreamMutex) {
-                    return !mDraining;
-                });
+            if (aaudio_result_t drainResult = drainStream(
+                    isDataCallbackSet() ? DrainType::DRAIN_ALL_ALLOW_SOFT_WAKEUP
+                                        : DrainType::DRAIN_ALL_DATA);
+                drainResult != AAUDIO_OK) {
+                ALOGE("%s() failed to drain, error=%d", __func__, drainResult);
+                return drainResult;
             }
         }
     }
@@ -300,10 +355,7 @@ aaudio_result_t AudioStreamInternalPlay::processDataNow(void *buffer, int32_t nu
 
     // If a DMA channel or DSP is reading the other end then we have to update the readCounter.
     if (mAudioEndpoint->isFreeRunning()) {
-        // Update data queue based on the timing model.
-        int64_t estimatedReadCounter = mClockModel.convertTimeToPosition(currentNanoTime);
-        // ALOGD("AudioStreamInternal::processDataNow() - estimatedReadCounter = %d", (int)estimatedReadCounter);
-        mAudioEndpoint->setDataReadCounter(estimatedReadCounter);
+        updateReadCounter(currentNanoTime);
     }
 
     if (mNeedCatchUp.isRequested()) {
@@ -312,6 +364,17 @@ aaudio_result_t AudioStreamInternalPlay::processDataNow(void *buffer, int32_t nu
         // We add a one burst margin in case the DSP advances before we can write the data.
         // This can help prevent the beginning of the stream from being skipped.
         advanceClientToMatchServerPosition(getDeviceFramesPerBurst());
+        // Write data from previous data buffer to new endpoint.
+        if (mUnprocessedFrames != 0 && mUnprocessedBuffer != nullptr) {
+            if (const android::fifo_frames_t framesWritten =
+                        mAudioEndpoint->write(mUnprocessedBuffer.get(), mUnprocessedFrames);
+                    framesWritten != mUnprocessedFrames) {
+                ALOGW("Some data lost after exiting standby, frames written: %d, "
+                      "frames to write: %d", framesWritten, mUnprocessedFrames);
+            }
+        }
+        mUnprocessedFrames = 0;
+        mUnprocessedBuffer.reset();
         mNeedCatchUp.acknowledge();
     }
 
@@ -377,30 +440,78 @@ aaudio_result_t AudioStreamInternalPlay::processDataNow(void *buffer, int32_t nu
     return framesWritten;
 }
 
+aaudio_result_t AudioStreamInternalPlay::writeNowWithConversion(
+        const void* buffer, int32_t numFrames) {
+    if (getSampleRate() == getDeviceSampleRate()) {
+        return writeNowWithConversionMatchedSampleRate(buffer, numFrames);
+    } else {
+        return writeNowWithConversionFull(buffer, numFrames);
+    }
+}
 
-aaudio_result_t AudioStreamInternalPlay::writeNowWithConversion(const void *buffer,
-                                                            int32_t numFrames) {
+aaudio_result_t AudioStreamInternalPlay::writeNowWithConversionMatchedSampleRate(
+        const void* buffer, int32_t numFrames) {
     WrappingBuffer wrappingBuffer;
-    uint8_t *byteBuffer = (uint8_t *) buffer;
-    int32_t framesLeftInByteBuffer = numFrames;
-
+    auto byteBuffer = static_cast<const uint8_t*>(buffer);
     mAudioEndpoint->getEmptyFramesAvailable(&wrappingBuffer);
 
+    if (getSampleRate() != getDeviceSampleRate()) {
+        return AAUDIO_ERROR_INVALID_STATE;
+    }
+
+    int32_t framesLeft = numFrames;
+    // Write data in one or two parts.
+    int partIndex = 0;
+    while (framesLeft > 0 && partIndex < WrappingBuffer::SIZE) {
+        int32_t framesToWrite = framesLeft;
+        int32_t framesAvailable = wrappingBuffer.numFrames[partIndex];
+        if (framesAvailable > 0) {
+            if (framesToWrite > framesAvailable) {
+                framesToWrite = framesAvailable;
+            }
+
+            int32_t numBytes = getBytesPerFrame() * framesToWrite;
+
+            mFlowGraph.process(byteBuffer,
+                               framesToWrite,
+                               wrappingBuffer.data[partIndex],
+                               framesToWrite);
+
+            byteBuffer += numBytes;
+            framesLeft -= framesToWrite;
+        } else {
+            break;
+        }
+        partIndex++;
+    }
+    int32_t framesWritten = numFrames - framesLeft;
+    mAudioEndpoint->advanceWriteIndex(framesWritten);
+
+    return framesWritten;
+}
+
+aaudio_result_t AudioStreamInternalPlay::writeNowWithConversionFull(
+        const void* buffer, int32_t numFrames) {
+    WrappingBuffer wrappingBuffer;
+    auto byteBuffer = static_cast<const uint8_t*>(buffer);
+    mAudioEndpoint->getEmptyFramesAvailable(&wrappingBuffer);
+
+    int32_t framesLeftInByteBuffer = numFrames;
     // Write data in one or two parts.
     int partIndex = 0;
     int framesWrittenToAudioEndpoint = 0;
     while (framesLeftInByteBuffer > 0 && partIndex < WrappingBuffer::SIZE) {
         int32_t framesAvailableInWrappingBuffer = wrappingBuffer.numFrames[partIndex];
-        uint8_t *currentWrappingBuffer = (uint8_t *) wrappingBuffer.data[partIndex];
+        auto currentWrappingBuffer = static_cast<uint8_t*>(wrappingBuffer.data[partIndex]);
 
         if (framesAvailableInWrappingBuffer > 0) {
             // Pull data from the flowgraph in case there is residual data.
             const int32_t framesActuallyWrittenToWrappingBuffer = mFlowGraph.pull(
-                (void*) currentWrappingBuffer,
-                framesAvailableInWrappingBuffer);
+                    currentWrappingBuffer,
+                    framesAvailableInWrappingBuffer);
 
             const int32_t numBytesActuallyWrittenToWrappingBuffer =
-                framesActuallyWrittenToWrappingBuffer * getBytesPerDeviceFrame();
+                    framesActuallyWrittenToWrappingBuffer * getBytesPerDeviceFrame();
             currentWrappingBuffer += numBytesActuallyWrittenToWrappingBuffer;
             framesAvailableInWrappingBuffer -= framesActuallyWrittenToWrappingBuffer;
             framesWrittenToAudioEndpoint += framesActuallyWrittenToWrappingBuffer;
@@ -413,7 +524,7 @@ aaudio_result_t AudioStreamInternalPlay::writeNowWithConversion(const void *buff
         // The return value of mFlowGraph.process is the number of frames actually pulled.
         while (framesAvailableInWrappingBuffer > 0 && framesLeftInByteBuffer > 0) {
             int32_t framesToWriteFromByteBuffer = std::min(flowgraph::kDefaultBufferSize,
-                    framesLeftInByteBuffer);
+                                                           framesLeftInByteBuffer);
             // If the wrapping buffer is running low, write one frame at a time.
             if (framesAvailableInWrappingBuffer < flowgraph::kDefaultBufferSize) {
                 framesToWriteFromByteBuffer = 1;
@@ -422,15 +533,15 @@ aaudio_result_t AudioStreamInternalPlay::writeNowWithConversion(const void *buff
             const int32_t numBytesToWriteFromByteBuffer = getBytesPerFrame() *
                     framesToWriteFromByteBuffer;
 
-            //ALOGD("%s() framesLeftInByteBuffer %d, framesAvailableInWrappingBuffer %d"
+            //ALOGD("%s() framesLeftInByteBuffer %d, framesAvailableInWrappingBuffer %d, "
             //      "framesToWriteFromByteBuffer %d, numBytesToWriteFromByteBuffer %d"
             //      , __func__, framesLeftInByteBuffer, framesAvailableInWrappingBuffer,
             //      framesToWriteFromByteBuffer, numBytesToWriteFromByteBuffer);
 
             const int32_t framesActuallyWrittenToWrappingBuffer = mFlowGraph.process(
-                    (void *)byteBuffer,
+                    byteBuffer,
                     framesToWriteFromByteBuffer,
-                    (void *)currentWrappingBuffer,
+                    currentWrappingBuffer,
                     framesAvailableInWrappingBuffer);
 
             byteBuffer += numBytesToWriteFromByteBuffer;
@@ -441,19 +552,23 @@ aaudio_result_t AudioStreamInternalPlay::writeNowWithConversion(const void *buff
             framesAvailableInWrappingBuffer -= framesActuallyWrittenToWrappingBuffer;
             framesWrittenToAudioEndpoint += framesActuallyWrittenToWrappingBuffer;
 
-            //ALOGD("%s() numBytesActuallyWrittenToWrappingBuffer %d, framesLeftInByteBuffer %d"
-            //      "framesActuallyWrittenToWrappingBuffer %d, numBytesToWriteFromByteBuffer %d"
+            //ALOGD("%s() numBytesActuallyWrittenToWrappingBuffer %d, "
+            //      "framesLeftInByteBuffer %d, "
+            //      "framesActuallyWrittenToWrappingBuffer %d, "
+            //      "numBytesToWriteFromByteBuffer %d, "
             //      "framesWrittenToAudioEndpoint %d"
-            //      , __func__, numBytesActuallyWrittenToWrappingBuffer, framesLeftInByteBuffer,
-            //      framesActuallyWrittenToWrappingBuffer, numBytesToWriteFromByteBuffer,
+            //      , __func__, numBytesActuallyWrittenToWrappingBuffer,
+            //      framesLeftInByteBuffer,
+            //      framesActuallyWrittenToWrappingBuffer,
+            //      numBytesToWriteFromByteBuffer,
             //      framesWrittenToAudioEndpoint);
         }
         partIndex++;
     }
-    //ALOGD("%s() framesWrittenToAudioEndpoint %d, numFrames %d"
-    //              "framesLeftInByteBuffer %d"
-    //              , __func__, framesWrittenToAudioEndpoint, numFrames,
-    //              framesLeftInByteBuffer);
+    //ALOGD("%s() framesWrittenToAudioEndpoint %d, numFrames %d, "
+    //      "framesLeftInByteBuffer %d"
+    //      , __func__, framesWrittenToAudioEndpoint, numFrames,
+    //      framesLeftInByteBuffer);
 
     // The audio endpoint should reference the number of frames written to the wrapping buffer.
     mAudioEndpoint->advanceWriteIndex(framesWrittenToAudioEndpoint);
@@ -483,6 +598,7 @@ int64_t AudioStreamInternalPlay::getFramesWritten() {
 }
 
 aaudio_result_t AudioStreamInternalPlay::setOffloadEndOfStream() {
+    ALOGD("%s, performance mode=%d", __func__, getPerformanceMode());
     if (getPerformanceMode() != AAUDIO_PERFORMANCE_MODE_POWER_SAVING_OFFLOADED ||
         getSharingMode() != AAUDIO_SHARING_MODE_EXCLUSIVE) {
         // Offload end of stream callback is only available for offload playback.
@@ -490,32 +606,24 @@ aaudio_result_t AudioStreamInternalPlay::setOffloadEndOfStream() {
         return AAUDIO_ERROR_UNIMPLEMENTED;
     }
     std::lock_guard<std::mutex> lock(mStreamMutex);
-    if (getState() != AAUDIO_STREAM_STATE_STARTED || mClockModel.isStarting()) {
+    if (getState() != AAUDIO_STREAM_STATE_STARTED && getState() != AAUDIO_STREAM_STATE_STOPPING) {
         // If the stream is not running or there is not timestamp from the service side,
         // it is not possible to set offload end of stream.
+        ALOGE("%s invalid state %d", __func__, getState());
         return AAUDIO_ERROR_INVALID_STATE;
     }
-    mOffloadEosPending = true;
-    if (!isDataCallbackSet()) {
-        const int64_t streamEndNanos = mClockModel.convertDeltaPositionToTime(
-                std::max(0, mAudioEndpoint->getFullFramesAvailable() - getDeviceFramesPerBurst()));
-        auto streamPtr = getPtr();
-        mStreamEndExecutor->enqueue(android::mediautils::Runnable{
-            [streamPtr, streamEndNanos]() {
-                {
-                    android::audio_utils::unique_lock ul(streamPtr->mStreamMutex);
-                    streamPtr->mStreamEndCV.wait_for(
-                            ul, std::chrono::nanoseconds(streamEndNanos),
-                            [streamPtr]() REQUIRES(streamPtr->mStreamMutex) {
-                                return !streamPtr->mOffloadEosPending;
-                            });
-                    if (!streamPtr->mOffloadEosPending) return;
-                    streamPtr->mOffloadEosPending = false;
-                }
-                streamPtr->maybeCallPresentationEndCallback();
-            }});
+    if (mOffloadEosPending) {
+        // If it is already draining for EOS, return OK immediately.
+        ALOGD("%s already pending eos", __func__);
+        return AAUDIO_OK;
     }
-    return AAUDIO_OK;
+    const aaudio_result_t result = drainAllData_l();
+    if (result == AAUDIO_OK) {
+        mOffloadEosPending = true;
+    } else {
+        ALOGE("%s, failed to drain all data, error=%d", __func__, result);
+    }
+    return result;
 }
 
 bool AudioStreamInternalPlay::shouldStopStream() {
@@ -526,12 +634,13 @@ bool AudioStreamInternalPlay::shouldStopStream() {
     return !mOffloadEosPending;
 }
 
-void AudioStreamInternalPlay::maybeCallPresentationEndCallback() {
+void AudioStreamInternalPlay::maybeCallPresentationEndCallback_l() {
     if (mPresentationEndCallbackProc != nullptr) {
         pid_t expected = CALLBACK_THREAD_NONE;
         if (mPresentationEndCallbackThread.compare_exchange_strong(expected, gettid())) {
             (*mPresentationEndCallbackProc)(
-                    (AAudioStream *) this, mPresentationEndCallbackUserData);
+                    reinterpret_cast<AAudioStream*>(dynamic_cast<AudioStream*>(this)),
+                    mPresentationEndCallbackUserData);
             mPresentationEndCallbackThread.store(CALLBACK_THREAD_NONE);
         } else {
             ALOGW("%s() presentation end callback already running!", __func__);
@@ -544,7 +653,30 @@ void AudioStreamInternalPlay::dropPresentationEndCallback_l() {
     mStreamEndCV.notify_one();
 }
 
+aaudio_result_t AudioStreamInternalPlay::requestStart_l() {
+    StartType startType = DEFAULT;
+    if (mPendingStop) {
+        // Receive start while the stream is draining but not yet stopped. Restart the stream
+        startType = RESUME_WHILE_DRAINING;
+        mPendingStop = false;
+    } else if (getPerformanceMode() == AAUDIO_PERFORMANCE_MODE_POWER_SAVING_OFFLOADED) {
+        if (mAudioEndpoint != nullptr &&
+            mAudioEndpoint->getFullFramesAvailable() > getDeviceFramesPerBurst()) {
+            startType = RESUME_WITH_UNPROCESSED_DATA_TO_COPY;
+        }
+    }
+    return AudioStreamInternal::requestStart_l(startType);
+}
+
 aaudio_result_t AudioStreamInternalPlay::requestStop_l() {
+    if (getPerformanceMode() == AAUDIO_PERFORMANCE_MODE_POWER_SAVING_OFFLOADED) {
+        if (auto result = drainAllData_l(); result != AAUDIO_OK) {
+            ALOGE("%s, failed to drain stream, error=%d", __func__, result);
+            return result;
+        } else {
+            mPendingStop = true;
+        }
+    }
     // When stop is called, the service will notify the HAL so that no more data will be consumed.
     // In that case, it is no longer needed to wait for stream end.
     dropPresentationEndCallback_l();
@@ -552,13 +684,18 @@ aaudio_result_t AudioStreamInternalPlay::requestStop_l() {
 }
 
 void AudioStreamInternalPlay::wakeupCallbackThread_l() {
-    if (!isDataCallbackSet()) {
-        return;
-    }
     mOffloadEosPending = false;
     mDraining = false;
+    mDrainingNanos = 0;
+    mNeedCallbackWakeup = true;
+
+    if (!isDataCallbackSet()) {
+        // If there is no callback set, there is no need to notify anything.
+        return;
+    }
+
     mStreamEndCV.notify_one();
-    mCallbackCV.notify_one();
+    mCallbackCV.notify_all();
 }
 
 aaudio_result_t AudioStreamInternalPlay::flushFromFrame_l(
@@ -576,7 +713,8 @@ aaudio_result_t AudioStreamInternalPlay::flushFromFrame_l(
     {
         std::lock_guard _endpointLock(mEndpointMutex);
         int64_t framesWritten = getFramesWritten();
-        if (framesWritten < *position) {
+        const auto clampedRequestedPosition = std::min(*position, framesWritten);
+        if (accuracy == AAUDIO_FLUSH_FROM_FRAME_ACCURATE && *position != clampedRequestedPosition) {
             ALOGE("%s(), the requested position is not yet written", __func__);
             result = AAUDIO_ERROR_OUT_OF_RANGE;
         }
@@ -590,14 +728,13 @@ aaudio_result_t AudioStreamInternalPlay::flushFromFrame_l(
             return res;
         }
         processCommands();
-        const int64_t safePosition = getFramesRead() + mOffloadFlushFromSafeMarginInFrames;
-        if (safePosition > framesWritten) {
-            ALOGE("%s() do not have enough data, safePosition=%jd, frameWritten=%jd",
-                  __func__, safePosition, framesWritten);
-            return AAUDIO_ERROR_OUT_OF_RANGE;
-        }
-        int64_t actualPosition = std::max(safePosition, *position);
-        if (accuracy == AAUDIO_FLUSH_FROM_FRAME_ACCURATE && actualPosition != *position) {
+        const int64_t safePosition = std::min(getFramesRead() +
+                (isActive() ? mOffloadFlushFromSafeMarginInFrames : 0), framesWritten);
+        int64_t actualPosition = std::max(safePosition, clampedRequestedPosition);
+        if (accuracy == AAUDIO_FLUSH_FROM_FRAME_ACCURATE &&
+            actualPosition != clampedRequestedPosition) {
+            ALOGW("%s() do not have enough to data, safePosition=%jd, requested position=%jd",
+                  __func__, safePosition, clampedRequestedPosition);
             result = AAUDIO_ERROR_OUT_OF_RANGE;
         }
         *position = actualPosition;
@@ -608,15 +745,48 @@ aaudio_result_t AudioStreamInternalPlay::flushFromFrame_l(
         // Rewind successfully, update the written position as the rewound position.
         mLastFramesWritten = actualPosition;
         mAudioEndpoint->setDataWriteCounter(actualPosition - mFramesOffsetFromService);
+        updateReadCounter(AudioClock::getNanoseconds());
     }
     wakeupCallbackThread_l();
     return result;
 }
 
+aaudio_result_t AudioStreamInternalPlay::drainStream(DrainType drainType) {
+    int64_t offloadSafeMarginInFrames =
+            drainType == DrainType::DRAIN_ALL_WITHOUT_WAKEUP_CALLBACK ? getDeviceFramesPerBurst()
+                                                                      : mOffloadSafeMarginInFrames;
+    // Use BootTime for wakeup time as the device may have be suspended.
+    const int64_t wakeUpNanosBootTime = mClockModel.convertPositionToBootTime(
+            mAudioEndpoint->getDataWriteCounter() - offloadSafeMarginInFrames);
+    android::audio_utils::unique_lock ul(mStreamMutex);
+    if (aaudio_result_t ret = drainStream_l(wakeUpNanosBootTime, drainType);
+        ret != AAUDIO_OK) {
+        ALOGE("%s() failed to drain, error=%d", __func__, ret);
+        return ret;
+    }
+    mDraining = true;
+    mDrainType = drainType;
+    if (isDataCallbackSet()) {
+        const int64_t drainNanos = std::max(
+                (int64_t)0, wakeUpNanosBootTime - android::elapsedRealtimeNano());
+        if (mUseDataAvailableCallback) {
+            mDrainingNanos = drainNanos;
+            mCallbackCV.notify_all();
+            return AAUDIO_OK;
+        }
+        mCallbackCV.wait_for(ul, std::chrono::nanoseconds(drainNanos),
+                             [this]() REQUIRES(mStreamMutex) {
+            return !mDraining;
+        });
+        mDraining = false;
+    }
+    return AAUDIO_OK;
+}
+
 aaudio_result_t AudioStreamInternalPlay::drainStream_l(int64_t wakeUpNanos,
-                                                       bool allowSoftWakeUp) {
+                                                       DrainType drainType) {
     aaudio_result_t result = mServiceInterface.drainStream(
-            mServiceStreamHandleInfo, wakeUpNanos, allowSoftWakeUp, &mWakeUpHandle);
+            mServiceStreamHandleInfo, wakeUpNanos, drainType, &mWakeUpHandle);
     if (result == AAUDIO_OK) {
         return result;
     }
@@ -625,6 +795,37 @@ aaudio_result_t AudioStreamInternalPlay::drainStream_l(int64_t wakeUpNanos,
     result = isDisconnected() ? AAUDIO_ERROR_DISCONNECTED : result;
     maybeCallErrorCallback(result);
     return result;
+}
+
+aaudio_result_t AudioStreamInternalPlay::drainAllData_l() {
+    if (getPerformanceMode() != AAUDIO_PERFORMANCE_MODE_POWER_SAVING_OFFLOADED) {
+        return AAUDIO_ERROR_UNIMPLEMENTED;
+    }
+    if (mDraining && mDrainType == DrainType::DRAIN_ALL_DATA) {
+        // It is already draining all data.
+        ALOGD("%s already drain all", __func__);
+        return AAUDIO_OK;
+    }
+    // If it is already draining with other drain type, first wake it up and then drain with
+    // DRAIN_ALL_DATA.
+    if (mDraining) {
+        ALOGD("%s activate stream", __func__);
+        activateStream_l();
+    }
+    // Use BootTime for wakeup time as the device may have be suspended.
+    mOffloadEosNanosBoottime = mClockModel.convertPositionToBootTime(
+            mAudioEndpoint->getDataWriteCounter() - mOffloadDrainAllMarginInFrames);
+    if (android::elapsedRealtimeNano() >= mOffloadEosNanosBoottime) {
+        ALOGD("%s no need to drain, all data is played", __func__);
+        maybeCallPresentationEndCallback_l();
+        return AAUDIO_OK;
+    }
+    if (isDataCallbackSet()) {
+        // Wakeup callback thread in case it is suspend. Note wakeupCallbackThread_l will set
+        // mOffloadEosPending to false.
+        wakeupCallbackThread_l();
+    }
+    return drainStream_l(mOffloadEosNanosBoottime, DrainType::DRAIN_ALL_DATA);
 }
 
 aaudio_result_t AudioStreamInternalPlay::activateStream_l() {
@@ -662,9 +863,19 @@ aaudio_result_t AudioStreamInternalPlay::setPlaybackParameters_l(
         return AAUDIO_ERROR_ILLEGAL_ARGUMENT;
     }
 
+    if (rate.mFallbackMode == AUDIO_TIMESTRETCH_FALLBACK_DEFAULT) {
+        // Unspecified by client, system determines behavior, set to `FAIL`.
+        rate.mFallbackMode = AUDIO_TIMESTRETCH_FALLBACK_FAIL;
+    }
+
     const aaudio_result_t result = mServiceInterface.setPlaybackParameters(
             mServiceStreamHandleInfo, rate);
     if (result == AAUDIO_OK) {
+        if (mPlaybackParameters.speed != parameters->speed) {
+            // The playback speed has changed, need to wake up the callback thread to avoid
+            // the HAL consume faster and causing underrun.
+            wakeupCallbackThread_l();
+        }
         mPlaybackParameters = *parameters;
         // The playback speed is guaranteed to be greater than 0 by `isAudioPlaybackRateValid`.
         mClockModel.setPlaybackSpeed(mPlaybackParameters.speed);
@@ -700,6 +911,13 @@ aaudio_result_t AudioStreamInternalPlay::getPlaybackParameters_l(
     return AAUDIO_OK;
 }
 
+void AudioStreamInternalPlay::updateReadCounter(int64_t currentNanoTime) {
+    // Update data queue based on the timing model.
+    int64_t estimatedReadCounter = mClockModel.convertTimeToPosition(currentNanoTime);
+    // ALOGD("%s - estimatedReadCounter = %jd", __func__, estimatedReadCounter);
+    mAudioEndpoint->setDataReadCounter(estimatedReadCounter);
+}
+
 // Render audio in the application callback and then write the data to the stream.
 void *AudioStreamInternalPlay::callbackLoop() {
     ALOGD("%s() entering >>>>>>>>>>>>>>>", __func__);
@@ -714,29 +932,37 @@ void *AudioStreamInternalPlay::callbackLoop() {
         if (getPerformanceMode() == AAUDIO_PERFORMANCE_MODE_POWER_SAVING_OFFLOADED) {
             android::audio_utils::unique_lock ul(mStreamMutex);
             if (mOffloadEosPending) {
-                const int64_t streamEndNanos = mClockModel.convertDeltaPositionToTime(std::max(0,
-                        mAudioEndpoint->getFullFramesAvailable() - getDeviceFramesPerBurst()));
-                const int64_t wakeUpNanos = android::elapsedRealtimeNano() + streamEndNanos;
-                if (result = drainStream_l(wakeUpNanos, false /*allowSoftWakeUp*/);
-                    result != AAUDIO_OK) {
-                    ALOGE("%s() failed to drain, error=%d", __func__, result);
-                    break;
-                }
-                mStreamEndCV.wait_for(ul, std::chrono::nanoseconds(streamEndNanos),
-                                      [this]() REQUIRES(mStreamMutex) {
+                // If it is waiting for offload end of stream, wait until it is waken up by other
+                // thread.
+                mStreamEndCV.wait(ul, [this]() REQUIRES(mStreamMutex) {
                     return !mOffloadEosPending;
                 });
-                if (mOffloadEosPending || android::elapsedRealtimeNano() >= wakeUpNanos) {
-                    maybeCallPresentationEndCallback();
-                    mOffloadEosPending = false;
-                }
             }
         }
-        {
-            std::lock_guard _endpointLock(mEndpointMutex);
-            // Call application using the AAudio callback interface.
-            callbackResult = maybeCallDataCallback(mCallbackBuffer.get(), mCallbackFrames);
+        int64_t timeoutNanosForDataAvailableCB = 0;
+        int32_t callbackFrames = 0;
+        if (mUseDataAvailableCallback) {
+            android::audio_utils::unique_lock ul(mStreamMutex);
+            // For data available callback, it doesn't transfer any data. Instead,
+            // it signals a notification to client to call write for data transfer.
+            {
+                std::lock_guard _endpointLock(mEndpointMutex);
+                callbackFrames = mAudioEndpoint->getEmptyFramesAvailable();
+            }
+            if (callbackFrames <= 0) {
+                // No need to fire data callback. The DSP may just start or slowly read.
+                // Wait for a burst to check if there is data available.
+                mCallbackCV.wait_for(ul, std::chrono::nanoseconds(mNanosPerBurst));
+                continue;
+            }
+            timeoutNanosForDataAvailableCB =
+                    callbackFrames * AAUDIO_NANOS_PER_SECOND / getSampleRate();
+            mNeedCallbackWakeup = false;
+        } else {
+            callbackFrames = mCallbackFrames;
         }
+        // Call application using the AAudio callback interface.
+        callbackResult = maybeCallDataCallback(mCallbackBuffer.get(), callbackFrames);
 
         if (callbackResult < 0) {
             if (!shouldStopStream()) {
@@ -747,18 +973,66 @@ void *AudioStreamInternalPlay::callbackLoop() {
             ALOGD("%s(): callback request to stop", __func__);
             result = systemStopInternal();
             break;
+        } else if (callbackResult == 0 &&
+                getPerformanceMode() == AAUDIO_PERFORMANCE_MODE_POWER_SAVING_OFFLOADED &&
+                !mUseDataAvailableCallback) {
+            // This is offload playback and the client uses a partial data callback. Returning
+            // 0 indicates the client may not be able to feed any data now. In that case, drain
+            // most of the data before firing another data callback. If there are enough data,
+            // it is better to drain with a wakeup callback so that the device can go into deep
+            // suspend for power saving. Otherwise, it is simpler to just suspend the data callback
+            // thread and timestamp report at the service side. There's not an easy way to
+            // determine when the device can go into deep suspend. Use double the safe margin(2s)
+            // as a boundary check to decide if a wakeup callback is required or not.
+            const int32_t fullFramesAvailable = mAudioEndpoint->getFullFramesAvailable();
+            DrainType drainType = fullFramesAvailable > mOffloadSafeMarginInFrames * 2
+                    ? DrainType::DRAIN_ALL_ALLOW_SOFT_WAKEUP
+                    : DrainType::DRAIN_ALL_WITHOUT_WAKEUP_CALLBACK;
+            if (result = drainStream(drainType); result != AAUDIO_OK) {
+                ALOGE("%s failed to drain data(drainType=%d), stopping the data callback thread",
+                      __func__, drainType);
+                break;
+            }
+            if (result = mServiceInterface.updateTimestamp(mServiceStreamHandleInfo);
+                result != AAUDIO_OK) {
+                ALOGE("%s, failed to update timestamp, error=%d", __func__, result);
+                break;
+            }
         }
 
-        // Write audio data to stream. This is a BLOCKING WRITE!
-        // Write data regardless of the callbackResult because we assume the data
-        // is valid even when the callback returns AAUDIO_CALLBACK_RESULT_STOP.
-        // Imagine a callback that is playing a large sound in menory.
-        // When it gets to the end of the sound it can partially fill
-        // the last buffer with the end of the sound, then zero pad the buffer, then return STOP.
-        // If the callback has no valid data then it should zero-fill the entire buffer.
-        result = write(mCallbackBuffer.get(), callbackResult, timeoutNanos);
-        if (result != callbackResult) {
-            break;
+        if (mUseDataAvailableCallback) {
+            // Data available callback mode doesn't transfer data from the callback. Wait until the
+            // client write enough data for draining.
+            {
+                android::audio_utils::unique_lock ul(mStreamMutex);
+                mCallbackCV.wait_for(
+                        ul, std::chrono::nanoseconds(timeoutNanosForDataAvailableCB),
+                        [this]() REQUIRES(mStreamMutex) {
+                    return mNeedCallbackWakeup || mDraining;
+                });
+
+                if (mDrainingNanos > 0) {
+                    mCallbackCV.wait_for(ul, std::chrono::nanoseconds(mDrainingNanos),
+                                         [this]() REQUIRES(mStreamMutex) {
+                        return mNeedCallbackWakeup || !mDraining;
+                    });
+                    ALOGW_IF(mDraining,
+                             "After waiting for drain, still draining, stream is %s active",
+                             isActive() ? "" : "not");
+                }
+            }
+        } else {
+            // Write audio data to stream. This is a BLOCKING WRITE!
+            // Write data regardless of the callbackResult because we assume the data
+            // is valid even when the callback returns AAUDIO_CALLBACK_RESULT_STOP.
+            // Imagine a callback that is playing a large sound in menory.
+            // When it gets to the end of the sound it can partially fill the last buffer
+            // with the end of the sound, then zero pad the buffer, then return STOP.
+            // If the callback has no valid data then it should zero-fill the entire buffer.
+            result = write(mCallbackBuffer.get(), callbackResult, timeoutNanos);
+            if (result != callbackResult) {
+                break;
+            }
         }
     }
 
@@ -780,9 +1054,36 @@ status_t AudioStreamInternalPlay::doSetVolume() {
 //------------------------------------------------------------------------------
 // Implementation of AAudioClientCallback
 void AudioStreamInternalPlay::onWakeUp_l(android::audio_utils::TimerQueue::handle_t handle) {
+    ALOGD("%s", __func__);
     if (handle != mWakeUpHandle) {
         ALOGW("%s the wake up handle does not match %jd %jd", __func__, handle, mWakeUpHandle);
     }
     mWakeUpHandle = TimerQueue::INVALID_HANDLE;
+    if (mOffloadEosPending || mPendingStop) {
+        // If it is pending for offload end of stream or pending stop, always try to call
+        // presentation end callback.
+        maybeCallPresentationEndCallback_l();
+    }
+    if (mPendingStop) {
+        if (mAudioEndpoint != nullptr) {
+            const int64_t writeCounter = mAudioEndpoint->getDataWriteCounter();
+            const int64_t nowNanos = AudioClock::getNanoseconds();
+            // Read counter should be the same as write counter when all data is drained.
+            mAudioEndpoint->setDataReadCounter(writeCounter);
+            // There will not be any more mmap position update in this case. Force a position
+            // update with write counter and time to reflect the truth that all data is played.
+            mClockModel.setPositionAndTime(writeCounter, nowNanos);
+            mClockModel.stop(nowNanos);
+        }
+        mPendingStop = false;
+    } else {
+        processCommands();
+        if (isClockModelInControl()) {
+            // If the stream is active, ensure the read counter is refreshed
+            // for data available callback.
+            mAudioEndpoint->setDataReadCounter(
+                    mClockModel.convertTimeToPosition(AudioClock::getNanoseconds()));
+        }
+    }
     wakeupCallbackThread_l();
 }

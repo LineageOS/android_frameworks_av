@@ -37,15 +37,13 @@ public:
      *          AND
      *          - sysprop "ro.audio.stereo_spatialization_enabled" is true
      *            OR
-     *          - com_android_media_audio_stereo_spatialization_binaural_transaural flag is on
+     *          - sysprop "ro.audio.stereo_spatialization_binaural_enabled" is true
      *              AND
-                    - sysprop "ro.audio.stereo_spatialization_binaural_enabled" is true
-     *                   AND
-     *                   - devices is empty or all devices are compatible with binaural
-     *                OR
-     *              - sysprop "ro.audio.stereo_spatialization_transaural_enabled" is true
-     *                   AND
-     *                   - devices is empty or all devices are compatible with transaural
+     *            - devices is empty or all devices are compatible with binaural
+     *            OR
+     *          - sysprop "ro.audio.stereo_spatialization_transaural_enabled" is true
+     *              AND
+     *            - devices is empty or all devices are compatible with transaural
      * @param  devices set of device types to check for compatibility with enabled
      *                 spatialization modes
      * @return true if the stereo spatialization feature is enabled

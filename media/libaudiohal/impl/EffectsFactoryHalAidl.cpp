@@ -182,7 +182,7 @@ status_t EffectsFactoryHalAidl::createEffect(const effect_uuid_t* uuid, int32_t 
 
     AudioUuid aidlUuid =
             VALUE_OR_RETURN_STATUS(::aidl::android::legacy2aidl_audio_uuid_t_AudioUuid(*uuid));
-    if (!com_android_media_audio_audio_eraser_effect() && isAudioEraser(aidlUuid)) {
+    if (isAudioEraser(aidlUuid)) {
         ALOGE("%s Audio eraser effect not supported yet", __func__);
         return BAD_VALUE;
     }
@@ -283,7 +283,7 @@ std::shared_ptr<const effectsConfig::Processings> EffectsFactoryHalAidl::getProc
         effectsConfig::Effect effect = {.name = desc.common.name, .isProxy = false};
         if (const auto uuid =
                     ::aidl::android::aidl2legacy_AudioUuid_audio_uuid_t(desc.common.id.uuid);
-            uuid.ok()) {
+            uuid.has_value()) {
             static_cast<effectsConfig::EffectImpl&>(effect).uuid = uuid.value();
             return std::make_shared<const effectsConfig::Effect>(effect);
         } else {
@@ -301,7 +301,7 @@ std::shared_ptr<const effectsConfig::Processings> EffectsFactoryHalAidl::getProc
                     const auto type =
                             ::aidl::android::aidl2legacy_AudioStreamType_audio_stream_type_t(
                                     aidlType);
-                    if (!type.ok()) {
+                    if (!type.has_value()) {
                         return;
                     }
 
@@ -316,7 +316,7 @@ std::shared_ptr<const effectsConfig::Processings> EffectsFactoryHalAidl::getProc
                             aidlProcess.type.template get<Processing::Type::source>();
                     const auto type =
                             ::aidl::android::aidl2legacy_AudioSource_audio_source_t(aidlType);
-                    if (!type.ok()) {
+                    if (!type.has_value()) {
                         return;
                     }
 
@@ -383,15 +383,11 @@ bool EffectsFactoryHalAidl::isAudioEraser(const AudioUuid& uuid) {
 }
 
 void EffectsFactoryHalAidl::filterHalDescriptors(std::vector<Descriptor>& descs) {
-    if (!com_android_media_audio_audio_eraser_effect()) {
-        descs.erase(std::remove_if(descs.begin(), descs.end(),
-                                   [](const Descriptor& desc) {
-                                       return isAudioEraser(desc.common.id.type);
-                                   }),
-                    descs.end());
-    }
-
-    return;
+    descs.erase(std::remove_if(descs.begin(), descs.end(),
+                                [](const Descriptor& desc) {
+                                    return isAudioEraser(desc.common.id.type);
+                                }),
+                descs.end());
 }
 
 } // namespace effect

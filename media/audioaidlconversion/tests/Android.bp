@@ -10,10 +10,6 @@ package {
 cc_defaults {
     name: "libaudio_aidl_conversion_tests_defaults",
     test_suites: ["device-tests"],
-    cflags: [
-        "-Wall",
-        "-Werror",
-    ],
     sanitize: {
         misc_undefined: [
             "signed-integer-overflow",

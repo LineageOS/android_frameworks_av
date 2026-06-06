@@ -49,7 +49,7 @@ cc_defaults {
         "android.hardware.camera.device@3.5",
         "android.hardware.camera.device@3.6",
         "android.hardware.camera.device@3.7",
-        "android.hardware.camera.provider-V3-ndk",
+        "android.hardware.camera.provider-V4-ndk",
         "android.hardware.camera.provider@2.4",
         "android.hardware.camera.provider@2.5",
         "android.hardware.camera.provider@2.6",
@@ -71,10 +71,10 @@ cc_defaults {
         "libmediaplayerservice",
         "libmediautils",
         "libnbaio",
-        "libnblog",
         "libpermission",
         "libpowermanager",
         "libsensorprivacy",
+        "libcameracompatbilityinfo",
         "libui",
         "libutils",
         "libvibrator",
@@ -132,6 +132,5 @@ cc_fuzz {
         "service_fuzzer_defaults",
     ],
     fuzz_config: {
-        triage_assignee: "waghpawan@google.com",
     },
 }

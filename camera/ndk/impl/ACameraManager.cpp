@@ -567,6 +567,18 @@ binder::Status CameraManagerGlobal::CameraServiceListener::onStatusChanged(
     return binder::Status::ok();
 }
 
+binder::Status CameraManagerGlobal::CameraServiceListener::onStatusChangedBatched(
+        [[maybe_unused]] const std::vector<hardware::CameraStatus>& cameraStatuses,
+        [[maybe_unused]] const std::vector<hardware::TorchStatus>& torchStatuses) {
+    sp<CameraManagerGlobal> cm = mCameraManager.promote();
+    if (cm != nullptr) {
+        cm->onStatusChangedBatched(cameraStatuses, torchStatuses);
+    }
+    ALOGE_IF(cm == nullptr,
+             "Cannot deliver onStatusChangedBatched callback. Global camera manager died");
+    return binder::Status::ok();
+}
+
 binder::Status CameraManagerGlobal::CameraServiceListener::onPhysicalCameraStatusChanged(
         int32_t status, const std::string& cameraId, const std::string& physicalCameraId,
         int deviceId) {
@@ -726,6 +738,64 @@ std::set<std::string> CameraManagerGlobal::Status::getUnavailablePhysicalIds() {
     return unavailablePhysicalIds;
 }
 
+void CameraManagerGlobal::onStatusChangedBatched(
+        [[maybe_unused]] const std::vector<hardware::CameraStatus>& cameraStatuses,
+        [[maybe_unused]] const std::vector<hardware::TorchStatus>& torchStatuses) {
+    Mutex::Autolock _l(mLock);
+    onStatusChangedBatchedLocked(cameraStatuses, torchStatuses);
+}
+
+void CameraManagerGlobal::onStatusChangedBatchedLocked(
+        const std::vector<hardware::CameraStatus>& cameraStatuses,
+        [[maybe_unused]] const std::vector<hardware::TorchStatus>& torchStatuses) {
+    for (auto& [key, status] : mDeviceStatusMap) {
+        bool keyFound = false;
+        for (auto& c : cameraStatuses) {
+            if (key.cameraId == c.cameraId && key.deviceId == c.deviceId) {
+                keyFound = true;
+                break;
+            }
+        }
+        if (!keyFound) {
+            onStatusChangedLocked(CameraServiceListener::STATUS_NOT_PRESENT, key.deviceId,
+                key.cameraId);
+        }
+    }
+
+    for (auto& c : cameraStatuses) {
+        DeviceStatusMapKey key{.deviceId = c.deviceId, .cameraId = c.cameraId};
+
+        // Get old unavailable physical IDs
+        std::set<std::string> formerUnavailablePhysicalDevices;
+        auto it = mDeviceStatusMap.find(key);
+        if (it != mDeviceStatusMap.end()) {
+            formerUnavailablePhysicalDevices = it->second.getUnavailablePhysicalIds();
+        }
+
+        // Update camera status
+        onStatusChangedLocked(c.status, c.deviceId, c.cameraId);
+
+        // Update physical camera unavailable cameras
+        std::set<std::string> currentUnavailablePhysicalDevices(
+                c.unavailablePhysicalIds.begin(), c.unavailablePhysicalIds.end());
+
+        for (const auto& formerUnavailablePhysicalCamera : formerUnavailablePhysicalDevices) {
+            if (currentUnavailablePhysicalDevices.find(formerUnavailablePhysicalCamera) ==
+                    currentUnavailablePhysicalDevices.end()) {
+                onStatusChangedLocked(hardware::ICameraServiceListener::STATUS_PRESENT,
+                        c.deviceId, c.cameraId, formerUnavailablePhysicalCamera);
+            }
+        }
+        for (const auto& unavailablePhysicalCamera : currentUnavailablePhysicalDevices) {
+            if (formerUnavailablePhysicalDevices.find(unavailablePhysicalCamera) ==
+                    formerUnavailablePhysicalDevices.end()) {
+                onStatusChangedLocked(hardware::ICameraServiceListener::STATUS_NOT_PRESENT,
+                        c.deviceId, c.cameraId, unavailablePhysicalCamera);
+            }
+        }
+    }
+}
+
 } // namespace acam
 } // namespace android
 
@@ -800,9 +870,8 @@ camera_status_t ACameraManager::getCameraCharacteristics(
     clientAttribution.uid = hardware::ICameraService::USE_CALLING_UID;
     clientAttribution.pid = hardware::ICameraService::USE_CALLING_PID;
     clientAttribution.deviceId = mDeviceContext.deviceId;
-
     binder::Status serviceRet = cs->getCameraCharacteristics(cameraIdStr,
-            targetSdkVersion, /*rotationOverride*/hardware::ICameraService::ROTATION_OVERRIDE_NONE,
+            targetSdkVersion, CameraCompatibilityInfo(),
             clientAttribution, static_cast<int32_t>(mDeviceContext.policy),
             &rawMetadata);
     if (!serviceRet.isOk()) {
@@ -829,9 +898,6 @@ camera_status_t
 ACameraManager::isCameraDeviceSharingSupported(
         const char* cameraId,
         /*out*/bool* isSharingSupported) {
-    if (!flags::camera_multi_client()) {
-        return ACAMERA_ERROR_UNSUPPORTED_OPERATION;
-    }
     sp<ACameraMetadata> spChars;
     camera_status_t ret = getCameraCharacteristics(cameraId, &spChars);
     if (ret != ACAMERA_OK) {
@@ -893,8 +959,8 @@ ACameraManager::openCamera(
     // Send a zero length package name and let camera service figure it out from UID
     binder::Status serviceRet = cs->connectDevice(
             callbacks, cameraId, /*oomScoreOffset*/0,
-            targetSdkVersion, /*rotationOverride*/hardware::ICameraService::ROTATION_OVERRIDE_NONE,
-            clientAttribution, static_cast<int32_t>(mDeviceContext.policy), sharedMode,
+            targetSdkVersion, CameraCompatibilityInfo(), clientAttribution,
+            static_cast<int32_t>(mDeviceContext.policy), sharedMode,
             /*out*/&deviceRemote);
 
     if (!serviceRet.isOk()) {
@@ -939,7 +1005,7 @@ ACameraManager::openCamera(
     }
     device->setRemoteDevice(deviceRemote);
     device->setDeviceMetadataQueues();
-    if (flags::camera_multi_client() && sharedMode) {
+    if (sharedMode) {
         binder::Status remoteRet = deviceRemote->isPrimaryClient(primaryClient);
         if (!remoteRet.isOk()) {
             delete device;

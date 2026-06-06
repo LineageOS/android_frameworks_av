@@ -25,6 +25,7 @@
 #include <mutex>
 
 #include <camera/camera2/ConcurrentCamera.h>
+#include <android/content/res/CameraCompatibilityInfo.h>
 #include <camera/CameraParameters2.h>
 #include <camera/CameraMetadata.h>
 #include <camera/CameraBase.h>
@@ -90,6 +91,7 @@ enum SystemCameraKind {
 #define CAMERA_DEVICE_API_VERSION_1_0 HARDWARE_DEVICE_API_VERSION(1, 0)
 #define CAMERA_DEVICE_API_VERSION_1_2 HARDWARE_DEVICE_API_VERSION(1, 2)
 #define CAMERA_DEVICE_API_VERSION_1_3 HARDWARE_DEVICE_API_VERSION(1, 3)
+#define CAMERA_DEVICE_API_VERSION_1_4 HARDWARE_DEVICE_API_VERSION(1, 4)
 #define CAMERA_DEVICE_API_VERSION_3_0 HARDWARE_DEVICE_API_VERSION(3, 0)
 #define CAMERA_DEVICE_API_VERSION_3_1 HARDWARE_DEVICE_API_VERSION(3, 1)
 #define CAMERA_DEVICE_API_VERSION_3_2 HARDWARE_DEVICE_API_VERSION(3, 2)
@@ -304,7 +306,7 @@ public:
      * Return the old camera API camera info
      */
     status_t getCameraInfo(const std::string &id,
-            int rotationOverride, int *portraitRotation,
+            const CameraCompatibilityInfo& compatInfo, int *portraitRotation,
             hardware::CameraInfo* info) const;
 
     /**
@@ -313,7 +315,7 @@ public:
      */
     status_t getCameraCharacteristics(const std::string &id,
             bool overrideForPerfClass, CameraMetadata* characteristics,
-            int rotationOverride) const;
+            const CameraCompatibilityInfo& compatInfo) const;
 
     status_t isConcurrentSessionConfigurationSupported(
             const std::vector<hardware::camera2::utils::CameraIdAndSessionConfiguration>
@@ -322,6 +324,8 @@ public:
             int targetSdkVersion, bool *isSupported);
 
     std::vector<std::unordered_set<std::string>> getConcurrentCameraIds() const;
+
+    status_t warmUp(const std::string &cameraId);
 
     /**
      * Create a default capture request metadata for a camera and a specific
@@ -344,7 +348,7 @@ public:
      status_t getSessionCharacteristics(const std::string& id,
             const SessionConfiguration &configuration,
             bool overrideForPerfClass,
-            int rotationOverride,
+            const CameraCompatibilityInfo& compatInfo,
             CameraMetadata* sessionCharacteristics /*out*/) const;
 
     /**
@@ -562,13 +566,15 @@ private:
 
         const std::string& getType() const;
 
-        status_t dump(int fd, const Vector<String16>& args) const;
+        status_t dump(int fd, const Vector<String16>& args);
 
         void initializeProviderInfoCommon(const std::vector<std::string> &devices);
         /**
          * Setup vendor tags for this provider
          */
         virtual status_t setUpVendorTags() = 0;
+
+        virtual status_t dumpInterface(int fd, const Vector<String16>& args) = 0;
 
         /**
          * Notify provider about top-level device physical state changes
@@ -648,9 +654,10 @@ private:
             bool isCompositeHeicUltraHDRDisabled() const { return mCompositeHeicUltraHDRDisabled; }
             virtual status_t setTorchMode(bool enabled) = 0;
             virtual status_t turnOnTorchWithStrengthLevel(int32_t torchStrength) = 0;
+            virtual status_t warmUp() = 0;
             virtual status_t getTorchStrengthLevel(int32_t *torchStrength) = 0;
             virtual status_t getCameraInfo(
-                    int rotationOverride,
+                    const CameraCompatibilityInfo& compatInfo,
                     int *portraitRotation,
                     hardware::CameraInfo *info) const = 0;
             virtual bool isAPI1Compatible() const = 0;
@@ -658,7 +665,7 @@ private:
             virtual status_t getCameraCharacteristics(
                     [[maybe_unused]] bool overrideForPerfClass,
                     [[maybe_unused]] CameraMetadata *characteristics,
-                    [[maybe_unused]] int rotationOverride) {
+                    [[maybe_unused]] const CameraCompatibilityInfo& compatInfo) {
                 return INVALID_OPERATION;
             }
             virtual status_t getPhysicalCameraCharacteristics(
@@ -731,9 +738,10 @@ private:
 
             virtual status_t setTorchMode(bool enabled) = 0;
             virtual status_t turnOnTorchWithStrengthLevel(int32_t torchStrength) = 0;
+            virtual status_t warmUp() = 0;
             virtual status_t getTorchStrengthLevel(int32_t *torchStrength) = 0;
             virtual status_t getCameraInfo(
-                    int rotationOverride,
+                    const CameraCompatibilityInfo& compatInfo,
                     int *portraitRotation,
                     hardware::CameraInfo *info) const override;
             virtual bool isAPI1Compatible() const override;
@@ -741,7 +749,7 @@ private:
             virtual status_t getCameraCharacteristics(
                     bool overrideForPerfClass,
                     CameraMetadata *characteristics,
-                    int rotationOverride) override;
+                    const CameraCompatibilityInfo& compatInfo) override;
             virtual status_t getPhysicalCameraCharacteristics(const std::string& physicalCameraId,
                     CameraMetadata *characteristics) const override;
             virtual status_t filterSmallJpegSizes() override;
@@ -789,6 +797,9 @@ private:
                                             const std::vector<int64_t>& minFrameDurationEntries,
                                             const std::vector<int64_t>& stallDurationEntries,
                                             CameraMetadata* c /*out*/);
+
+            status_t addAvailableKeyIfMissing(CameraMetadata& ch,
+                    int32_t availableTag, int32_t keyToAdd);
             status_t addRotateCropTags();
             status_t addAutoframingTags();
             status_t addPreCorrectionActiveArraySize();
@@ -797,6 +808,7 @@ private:
             status_t addAePriorityModeTags();
             status_t addSessionConfigQueryVersionTag();
             status_t addSharedSessionConfigurationTags(const std::string &cameraId);
+            status_t addDeviceTypeTag(CameraMetadata& c);
             bool isAutomotiveDevice();
 
             static void getSupportedSizes(const CameraMetadata& ch, uint32_t tag,
@@ -966,7 +978,7 @@ private:
         const hardware::camera::common::V1_0::TorchModeStatus&);
 
     status_t getCameraCharacteristicsLocked(const std::string &id, bool overrideForPerfClass,
-            CameraMetadata* characteristics, int rotationOverride) const;
+            CameraMetadata* characteristics, const CameraCompatibilityInfo& compatInfo) const;
     void filterLogicalCameraIdsLocked(std::vector<std::string>& deviceIds) const;
 
     status_t getSystemCameraKindLocked(const std::string& id, SystemCameraKind *kind) const;

@@ -37,11 +37,6 @@ cc_library_static {
         "src/VolumeCurve.cpp",
         "src/VolumeGroup.cpp",
     ],
-    cflags: [
-        "-Wall",
-        "-Werror",
-        "-Wextra",
-    ],
     header_libs: [
         "libaudiopolicycommon",
         "libaudiopolicyengine_common_headers",

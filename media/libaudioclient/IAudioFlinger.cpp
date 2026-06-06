@@ -38,13 +38,14 @@ using media::audio::common::AudioMMapPolicyType;
 using media::audio::common::AudioMode;
 using media::audio::common::AudioStreamType;
 using media::audio::common::AudioUuid;
+using media::audio::common::FlushFromFrameSupport;
 
 #define MAX_ITEMS_PER_LIST 1024
 
 #define VALUE_OR_RETURN_BINDER(x)                                 \
     ({                                                            \
        auto _tmp = (x);                                           \
-       if (!_tmp.ok()) return Status::fromStatusT(_tmp.error());  \
+       if (!_tmp.has_value()) return Status::fromStatusT(_tmp.error());  \
        std::move(_tmp.value()); \
      })
 
@@ -71,6 +72,7 @@ ConversionResult<media::CreateTrackRequest> IAudioFlinger::CreateTrackInput::toA
     aidl.selectedDeviceId = VALUE_OR_RETURN(
             legacy2aidl_audio_port_handle_t_int32_t(selectedDeviceId));
     aidl.sessionId = VALUE_OR_RETURN(legacy2aidl_audio_session_t_int32_t(sessionId));
+    aidl.codecProvenance = codecProvenance;
     return aidl;
 }
 
@@ -94,6 +96,7 @@ IAudioFlinger::CreateTrackInput::fromAidl(const media::CreateTrackRequest& aidl)
     legacy.selectedDeviceId = VALUE_OR_RETURN(
             aidl2legacy_int32_t_audio_port_handle_t(aidl.selectedDeviceId));
     legacy.sessionId = VALUE_OR_RETURN(aidl2legacy_int32_t_audio_session_t(aidl.sessionId));
+    legacy.codecProvenance = aidl.codecProvenance;
     return legacy;
 }
 
@@ -903,6 +906,13 @@ status_t AudioFlingerClientAdapter::resetReferencesForTest() {
     return OK;
 }
 
+status_t AudioFlingerClientAdapter::getFlushFromFrameSupport(
+        int module, const media::audio::common::AudioPortConfig& config,
+        FlushFromFrameSupport* support) {
+    return statusTFromBinderStatus(mDelegate->getFlushFromFrameSupport(
+            module, config, support));
+}
+
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 // AudioFlingerServerAdapter
 AudioFlingerServerAdapter::AudioFlingerServerAdapter(
@@ -1455,6 +1465,13 @@ Status AudioFlingerServerAdapter::setTracksInternalMute(
 
 Status AudioFlingerServerAdapter::resetReferencesForTest() {
     RETURN_BINDER_IF_ERROR(mDelegate->resetReferencesForTest());
+    return Status::ok();
+}
+
+Status AudioFlingerServerAdapter::getFlushFromFrameSupport(
+        int module, const media::audio::common::AudioPortConfig& config,
+        FlushFromFrameSupport* _aidl_return) {
+    RETURN_BINDER_IF_ERROR(mDelegate->getFlushFromFrameSupport(module, config, _aidl_return));
     return Status::ok();
 }
 

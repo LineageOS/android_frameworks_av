@@ -9,14 +9,10 @@ package {
     default_applicable_licenses: ["frameworks_av_license"],
 }
 
-cc_library {
+cc_library_headers {
     name: "libcodec2_hidl_client@1.1",
 
     defaults: ["hidl_defaults"],
-
-    srcs: [
-        "types.cpp",
-    ],
 
     header_libs: [
         "libcodec2_internal", // private
@@ -162,8 +158,11 @@ cc_defaults {
         "android.hardware.media.c2@1.0",
         "android.hardware.media.c2@1.1",
         "libcodec2_hidl_client@1.0",
-        "libcodec2_hidl_client@1.1",
         "libcodec2_vndk",
         "libhidlbase",
+    ],
+
+    header_libs: [
+        "libcodec2_hidl_client@1.1",
     ],
 }

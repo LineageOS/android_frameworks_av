@@ -22,7 +22,10 @@
 #include "aidl/android/companion/virtualcamera/Format.h"
 #include "aidl/android/companion/virtualcamera/SupportedStreamConfiguration.h"
 #include "aidl/android/companion/virtualcamera/VirtualCameraConfiguration.h"
+#include "aidl/android/hardware/camera/common/Status.h"
+#include "aidl/android/hardware/camera/device/BnCameraDeviceCallback.h"
 #include "aidl/android/hardware/camera/device/CameraMetadata.h"
+#include "aidl/android/hardware/camera/device/ICameraDeviceSession.h"
 #include "aidl/android/hardware/camera/device/StreamConfiguration.h"
 #include "aidl/android/hardware/graphics/common/PixelFormat.h"
 #include "android/binder_interface_utils.h"
@@ -44,8 +47,17 @@ using ::aidl::android::companion::virtualcamera::LensFacing;
 using ::aidl::android::companion::virtualcamera::SensorOrientation;
 using ::aidl::android::companion::virtualcamera::SupportedStreamConfiguration;
 using ::aidl::android::companion::virtualcamera::VirtualCameraConfiguration;
+using ::aidl::android::hardware::camera::common::Status;
+using ::aidl::android::hardware::camera::device::BnCameraDeviceCallback;
+using ::aidl::android::hardware::camera::device::BufferRequest;
+using ::aidl::android::hardware::camera::device::BufferRequestStatus;
 using ::aidl::android::hardware::camera::device::CameraMetadata;
+using ::aidl::android::hardware::camera::device::CaptureResult;
+using ::aidl::android::hardware::camera::device::ICameraDeviceSession;
+using ::aidl::android::hardware::camera::device::NotifyMsg;
 using ::aidl::android::hardware::camera::device::Stream;
+using ::aidl::android::hardware::camera::device::StreamBuffer;
+using ::aidl::android::hardware::camera::device::StreamBufferRet;
 using ::aidl::android::hardware::camera::device::StreamConfiguration;
 using ::aidl::android::hardware::camera::device::StreamType;
 using ::aidl::android::hardware::graphics::common::PixelFormat;
@@ -63,6 +75,26 @@ constexpr int kHdWidth = 1280;
 constexpr int kHdHeight = 720;
 constexpr int kMaxFps = 30;
 constexpr int kDefaultDeviceId = 0;
+
+class MockCameraDeviceCallback : public BnCameraDeviceCallback {
+ public:
+  ndk::ScopedAStatus notify(const std::vector<NotifyMsg>&) override {
+    return ndk::ScopedAStatus::ok();
+  }
+  ndk::ScopedAStatus processCaptureResult(
+      const std::vector<CaptureResult>&) override {
+    return ndk::ScopedAStatus::ok();
+  }
+  ndk::ScopedAStatus requestStreamBuffers(
+      const std::vector<BufferRequest>&, std::vector<StreamBufferRet>*,
+      BufferRequestStatus*) override {
+    return ndk::ScopedAStatus::ok();
+  }
+  ndk::ScopedAStatus returnStreamBuffers(
+      const std::vector<StreamBuffer>&) override {
+    return ndk::ScopedAStatus::ok();
+  }
+};
 
 const Stream kVgaYUV420Stream = Stream{
     .streamType = StreamType::OUTPUT,
@@ -170,7 +202,7 @@ INSTANTIATE_TEST_SUITE_P(
                     .supportedStreamConfigs = {SupportedStreamConfiguration{
                         .width = kVgaWidth,
                         .height = kVgaHeight,
-                        .pixelFormat = Format::YUV_420_888,
+                        .imageFormat = Format::YUV_420_888,
                         .maxFps = kMaxFps}},
                     .virtualCameraCallback = nullptr,
                     .sensorOrientation = SensorOrientation::ORIENTATION_0,
@@ -211,12 +243,12 @@ INSTANTIATE_TEST_SUITE_P(
                         {SupportedStreamConfiguration{
                              .width = kVgaWidth,
                              .height = kVgaHeight,
-                             .pixelFormat = Format::YUV_420_888,
+                             .imageFormat = Format::YUV_420_888,
                              .maxFps = kMaxFps},
                          SupportedStreamConfiguration{
                              .width = kHdWidth,
                              .height = kHdHeight,
-                             .pixelFormat = Format::YUV_420_888,
+                             .imageFormat = Format::YUV_420_888,
                              .maxFps = kMaxFps}},
                     .virtualCameraCallback = nullptr,
                     .sensorOrientation = SensorOrientation::ORIENTATION_0,
@@ -297,7 +329,7 @@ class VirtualCameraDeviceTest : public ::testing::Test {
             .supportedStreamConfigs = {SupportedStreamConfiguration{
                 .width = kVgaWidth,
                 .height = kVgaHeight,
-                .pixelFormat = Format::YUV_420_888,
+                .imageFormat = Format::YUV_420_888,
                 .maxFps = kMaxFps}},
             .virtualCameraCallback = nullptr,
             .sensorOrientation = SensorOrientation::ORIENTATION_0,
@@ -364,9 +396,8 @@ TEST_F(VirtualCameraDeviceTest, thumbnailSizeWithCompatibleAspectRatio) {
 TEST_F(VirtualCameraDeviceTest, dump) {
   std::string expected = R"(  virtual_camera 42 belongs to virtual device 0
   SupportedStreamConfiguration:
-    SupportedStreamConfiguration{width: 640, height: 480, pixelFormat: YUV_420_888, maxFps: 30})";
+    SupportedStreamConfiguration{width: 640, height: 480, imageFormat: YUV_420_888, maxFps: 30, index: 0})";
   int expectedSize = expected.size() * sizeof(char);
-  char buffer[expectedSize];
 
   // Create an in memory fd
   int fd = memfd_create("tmpFile", 0);
@@ -375,17 +406,59 @@ TEST_F(VirtualCameraDeviceTest, dump) {
   // Check that we wrote the expected size
   int dumpSize = lseek(fd, 0, SEEK_END);
 
+  char buffer[dumpSize];
   // Rewind and read from the fd
   lseek(fd, 0, SEEK_SET);
-  read(fd, buffer, expectedSize);
+  read(fd, buffer, dumpSize);
   close(fd);
 
   // Check the content of the dump
-  std::string name = std::string(buffer, expectedSize);
+  std::string name = std::string(buffer, dumpSize);
   ASSERT_EQ(expected, name);
   // Check the size after the content to display the string mismatch when a
   // failure occurs
   ASSERT_EQ(expectedSize, dumpSize);
+}
+
+TEST_F(VirtualCameraDeviceTest, openSessionSucceeds) {
+  std::shared_ptr<ICameraDeviceSession> session;
+  auto callback = ndk::SharedRefBase::make<MockCameraDeviceCallback>();
+
+  ndk::ScopedAStatus status = mCamera->open(callback, &session);
+
+  EXPECT_TRUE(status.isOk());
+  EXPECT_NE(session, nullptr);
+}
+
+TEST_F(VirtualCameraDeviceTest, openSessionFailsWhenAlreadyInUse) {
+  std::shared_ptr<ICameraDeviceSession> session1;
+  auto callback = ndk::SharedRefBase::make<MockCameraDeviceCallback>();
+
+  ASSERT_TRUE(mCamera->open(callback, &session1).isOk());
+
+  std::shared_ptr<ICameraDeviceSession> session2;
+  ndk::ScopedAStatus status = mCamera->open(callback, &session2);
+
+  EXPECT_FALSE(status.isOk());
+  EXPECT_EQ(status.getServiceSpecificError(),
+            static_cast<int32_t>(Status::CAMERA_IN_USE));
+}
+
+TEST_F(VirtualCameraDeviceTest, openSessionSucceedsAfterPreviousClosed) {
+  std::shared_ptr<ICameraDeviceSession> session1;
+  auto callback = ndk::SharedRefBase::make<MockCameraDeviceCallback>();
+
+  ASSERT_TRUE(mCamera->open(callback, &session1).isOk());
+
+  // Simulate closing the session
+  session1->close();
+  session1.reset();
+
+  std::shared_ptr<ICameraDeviceSession> session2;
+  ndk::ScopedAStatus status = mCamera->open(callback, &session2);
+
+  EXPECT_TRUE(status.isOk());
+  EXPECT_NE(session2, nullptr);
 }
 
 }  // namespace

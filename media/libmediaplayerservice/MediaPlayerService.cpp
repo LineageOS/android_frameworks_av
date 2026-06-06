@@ -238,15 +238,12 @@ void unmarshallAudioAttributes(const Parcel& parcel, audio_attributes_t *attribu
         // the tags are UTF16, convert to UTF8
         String16 tags = parcel.readString16();
         ssize_t realTagSize = utf16_to_utf8_length(tags.c_str(), tags.size());
-        if (realTagSize <= 0) {
+        if (realTagSize <= 0 || realTagSize >= AUDIO_ATTRIBUTES_TAGS_MAX_SIZE) {
             strcpy(attributes->tags, "");
         } else {
             // copy the flattened string into the attributes as the destination for the conversion:
             // copying array size -1, array for tags was calloc'd, no need to NULL-terminate it
-            size_t tagSize = realTagSize > AUDIO_ATTRIBUTES_TAGS_MAX_SIZE - 1 ?
-                    AUDIO_ATTRIBUTES_TAGS_MAX_SIZE - 1 : realTagSize;
-            utf16_to_utf8(tags.c_str(), tagSize, attributes->tags,
-                    sizeof(attributes->tags) / sizeof(attributes->tags[0]));
+            utf16_to_utf8(tags.c_str(), tags.size(), attributes->tags, realTagSize);
         }
     } else {
         ALOGE("unmarshallAudioAttributes() received unflattened tags, ignoring tag values");
@@ -358,6 +355,9 @@ static void dumpCodecDetails(int fd, const sp<IMediaCodecList> &codecList, bool 
                 }
 
                 snprintf(buffer, SIZE - 1, "    owner: \"%s\"\n", info->getOwnerName());
+                result.append(buffer);
+                snprintf(buffer, SIZE - 1, "    security model: %s\n",
+                         asString_SecurityModel(info->getSecurityModel()));
                 result.append(buffer);
                 snprintf(buffer, SIZE - 1, "    hal name: \"%s\"\n", info->getHalName());
                 result.append(buffer);
@@ -784,6 +784,10 @@ MediaPlayerService::Client::Client(
     mAudioSessionId = audioSessionId;
     mRetransmitEndpointValid = false;
     mAudioAttributes = NULL;
+#if COM_ANDROID_GRAPHICS_LIBGUI_FLAGS(WB_MEDIA_MIGRATION)
+    // A surface ID of 0 indicates that no surface is currently connected.
+    mConnectedWindowSurfaceID = 0;
+#endif
     mListener = new Listener(this);
 
 #if CALLBACK_ANTAGONIZER
@@ -1142,13 +1146,15 @@ status_t MediaPlayerService::Client::setVideoSurfaceTexture(const sp<MediaSurfac
     if (p == 0) return UNKNOWN_ERROR;
     status_t err;
 
-    // TODO: confirm we can use Surface Unique ID as an identifier here.
 #if COM_ANDROID_GRAPHICS_LIBGUI_FLAGS(WB_MEDIA_MIGRATION)
     uint64_t id = 0;
-    err = surface->getUniqueId(&id);
-    if(err != OK) {
-        ALOGE("setVideoSurfaceTexture could not get surface(%p) unique ID: %d", surface.get(), err);
-        return err;
+    if (surface != nullptr) {
+        err = surface->getUniqueId(&id);
+        if (err != OK) {
+            ALOGE("setVideoSurfaceTexture could not get surface(%p) unique ID: %d", surface.get(),
+                  err);
+            return err;
+        }
     }
     if (mConnectedWindowSurfaceID == id) {
         return OK;

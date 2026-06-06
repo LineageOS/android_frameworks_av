@@ -100,6 +100,12 @@ status_t EffectConversionHelperAidl::handleCommand(uint32_t cmdCode, uint32_t cm
     return (this->*handler->second)(cmdSize, pCmdData, replySize, pReplyData);
 }
 
+status_t EffectConversionHelperAidl::updateReplyAndCacheState(status_t status, void* pReplyData) {
+    if (pReplyData) *(int*)pReplyData = status;
+    updateCachedStateFromHal(__func__);
+    return status;
+}
+
 status_t EffectConversionHelperAidl::handleInit(uint32_t cmdSize __unused,
                                                 const void* pCmdData __unused, uint32_t* replySize,
                                                 void* pReplyData) {
@@ -183,6 +189,7 @@ status_t EffectConversionHelperAidl::handleSetConfig(uint32_t cmdSize, const voi
 
     State state;
     RETURN_STATUS_IF_ERROR(statusTFromBinderStatus(mEffect->getState(&state)));
+    setCachedState(state);
     if (state == State::INIT) {
         ALOGD("%s at state %s, opening effect with input %s output %s", __func__,
               android::internal::ToString(state).c_str(), common.input.toString().c_str(),
@@ -197,6 +204,7 @@ status_t EffectConversionHelperAidl::handleSetConfig(uint32_t cmdSize, const voi
         Parameter aidlParam = UNION_MAKE(Parameter, common, common);
         RETURN_STATUS_IF_ERROR(statusTFromBinderStatus(mEffect->setParameter(aidlParam)));
     }
+    updateCachedStateFromHal(__func__);
     mOutputAccessMode = config->outputCfg.accessMode;
     mCommon = common;
 
@@ -259,7 +267,8 @@ status_t EffectConversionHelperAidl::handleReset(uint32_t cmdSize __unused,
         return BAD_VALUE;
     }
 
-    return *(int *)pReplyData = statusTFromBinderStatus(mEffect->command(CommandId::RESET));
+    return updateReplyAndCacheState(statusTFromBinderStatus(mEffect->command(CommandId::RESET)),
+                                    pReplyData);
 }
 
 status_t EffectConversionHelperAidl::handleEnable(uint32_t cmdSize __unused,
@@ -271,7 +280,8 @@ status_t EffectConversionHelperAidl::handleEnable(uint32_t cmdSize __unused,
         return BAD_VALUE;
     }
 
-    return *(int *)pReplyData = statusTFromBinderStatus(mEffect->command(CommandId::START));
+    return updateReplyAndCacheState(statusTFromBinderStatus(mEffect->command(CommandId::START)),
+                                    pReplyData);
 }
 
 status_t EffectConversionHelperAidl::handleDisable(uint32_t cmdSize __unused,
@@ -283,7 +293,8 @@ status_t EffectConversionHelperAidl::handleDisable(uint32_t cmdSize __unused,
         return BAD_VALUE;
     }
 
-    return *(int *)pReplyData = statusTFromBinderStatus(mEffect->command(CommandId::STOP));
+    return updateReplyAndCacheState(statusTFromBinderStatus(mEffect->command(CommandId::STOP)),
+                                    pReplyData);
 }
 
 status_t EffectConversionHelperAidl::handleSetAudioSource(uint32_t cmdSize, const void* pCmdData,
@@ -519,6 +530,7 @@ status_t EffectConversionHelperAidl::reopen() {
 
     // status MQ won't be changed after open
     updateDataMqs(openReturn);
+    updateCachedStateFromHal(__func__);
     return OK;
 }
 
@@ -538,6 +550,16 @@ size_t EffectConversionHelperAidl::getInputChannelCount() const {
 
 size_t EffectConversionHelperAidl::getOutputChannelCount() const {
     return getChannelCount(mCommon.output.base.channelMask);
+}
+
+void EffectConversionHelperAidl::updateCachedStateFromHal(const std::string& func) {
+    if (State halState = State::INIT;
+        mEffect->getState(&halState).isOk() && halState != mCachedState) {
+        ALOGI("%s from %s to %s", func.c_str(),
+            aidl::android::hardware::audio::effect::toString(mCachedState).c_str(),
+            aidl::android::hardware::audio::effect::toString(halState).c_str());
+        setCachedState(halState);
+    }
 }
 
 }  // namespace effect

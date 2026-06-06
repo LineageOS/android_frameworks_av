@@ -22,6 +22,7 @@
 #include <type_traits>
 
 #include <camera/CameraMetadata.h>
+#include <hardware/gralloc.h>
 
 namespace android {
 
@@ -50,6 +51,12 @@ int getVNDKVersion();
  * of the virtual device owning the camera. For any real camera, this is kDefaultDeviceId.
  */
 int32_t getDeviceId(const CameraMetadata& cameraInfo);
+
+/**
+ * Given a usage flag of a stream, return whether this stream is a hardware
+ * composer or TextureView.
+ */
+bool isComposerOrTextureView(uint64_t usage);
 
 /**
  * An instance of this class will raise the scheduling policy of a given

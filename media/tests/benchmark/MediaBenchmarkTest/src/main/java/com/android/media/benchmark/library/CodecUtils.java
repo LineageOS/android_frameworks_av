@@ -4,6 +4,7 @@ import android.media.MediaCodecInfo;
 import android.media.MediaCodecList;
 import android.media.MediaFormat;
 import android.os.Build;
+
 import java.util.ArrayList;
 import java.util.List;
 
@@ -36,23 +37,38 @@ public class CodecUtils {
         }
         return supportedCodecs;
     }
+
     /**
      * Returns a decoder that supports the given MediaFormat along with the "features".
      *
-     * @param format  MediaFormat that the codec should support
+     * @param format MediaFormat that the codec should support
      * @param isSoftware Specifies if this is a software / hardware decoder
      * @param isEncoder Specifies if the request is for encoders or not.
      * @param features is the feature that should be supported.
      * @return name of the codec.
      */
-    public static String getMediaCodec(MediaFormat format, boolean isSoftware,
-                                  String[] features, boolean isEncoder) {
+    public static String getMediaCodec(
+            MediaFormat format,
+            boolean isSoftware,
+            String[] features,
+            boolean isEncoder,
+            int securityModel) {
         MediaCodecList mcl = new MediaCodecList(MediaCodecList.ALL_CODECS);
         MediaCodecInfo[] codecInfos = mcl.getCodecInfos();
         String mime = format.getString(MediaFormat.KEY_MIME);
         for (MediaCodecInfo codecInfo : codecInfos) {
             if (codecInfo.isEncoder() != isEncoder) continue;
             if (isSoftware != codecInfo.isSoftwareOnly()) continue;
+            if (securityModel != -1) {
+                // Security model filtering is only supported on BAKLAVA and above.
+                // On older SDK versions, we ignore this filter and match any codec that meets
+                // other requirements.
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) {
+                    if (codecInfo.getSecurityModel() != securityModel) {
+                        continue;
+                    }
+                }
+            }
             String[] types = codecInfo.getSupportedTypes();
             for (String type : types) {
                 if (type.equalsIgnoreCase(mime)) {
@@ -78,6 +94,37 @@ public class CodecUtils {
         }
         return null;
     }
+
+    public static String getMediaCodec(
+            MediaFormat format, boolean isSoftware, String[] features, boolean isEncoder) {
+        return getMediaCodec(format, isSoftware, features, isEncoder, -1);
+    }
+
+    /**
+     * Returns a codec that matches the given mime and software/hardware type, without checking
+     * specific capabilities or format support.
+     *
+     * @param mime Mime type of the codec.
+     * @param isSoftware Specifies if this is a software / hardware decoder/encoder.
+     * @param isEncoder Specifies if the request is for encoders or not.
+     * @return name of the codec.
+     */
+    public static String getMediaCodec(String mime, boolean isSoftware, boolean isEncoder) {
+        MediaCodecList mcl = new MediaCodecList(MediaCodecList.ALL_CODECS);
+        MediaCodecInfo[] codecInfos = mcl.getCodecInfos();
+        for (MediaCodecInfo codecInfo : codecInfos) {
+            if (codecInfo.isEncoder() != isEncoder) continue;
+            if (isSoftware != codecInfo.isSoftwareOnly()) continue;
+            String[] types = codecInfo.getSupportedTypes();
+            for (String type : types) {
+                if (type.equalsIgnoreCase(mime)) {
+                    return codecInfo.getName();
+                }
+            }
+        }
+        return null;
+    }
+
     /**
      * Returns compression ratio for a given mediaType.
      * @param mediaType mime type for which compression ratio is to be returned.

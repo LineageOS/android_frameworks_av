@@ -41,11 +41,17 @@ cc_library_headers {
         darwin: {
             enabled: false,
         },
+        vendor: {
+            exclude_static_libs: [
+                "audioclient-types-aidl-cpp",
+            ],
+        },
     },
 }
 
 cc_library {
     name: "libaudiofoundation",
+    host_supported: true,
     vendor_available: true,
     double_loadable: true,
 
@@ -68,6 +74,7 @@ cc_library {
         "libaudioutils",
         "libbase",
         "libbinder",
+        "libcutils",
         "liblog",
         "libmedia_helper",
         "libutils",
@@ -86,8 +93,15 @@ cc_library {
         "libaudiofoundation_headers",
     ],
 
-    cflags: [
-        "-Wall",
-        "-Werror",
-    ],
+    target: {
+        vendor: {
+            exclude_shared_libs: [
+                "audioclient-types-aidl-cpp",
+                "libaudioclient_aidl_conversion",
+            ],
+            shared_libs: [
+                "libaudio_aidl_conversion_common_cpp",
+            ],
+        },
+    },
 }

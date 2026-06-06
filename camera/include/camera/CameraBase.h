@@ -18,7 +18,7 @@
 #define ANDROID_HARDWARE_CAMERA_BASE_H
 
 #include <android/content/AttributionSourceState.h>
-#include <android/hardware/ICameraServiceListener.h>
+#include <android/content/res/CameraCompatibilityInfo.h>
 
 #include <utils/Mutex.h>
 #include <binder/BinderService.h>
@@ -31,7 +31,6 @@ namespace hardware {
 
 
 class ICameraService;
-class ICameraServiceListener;
 
 enum {
     /** The facing of the camera is opposite to that of the screen. */
@@ -103,12 +102,12 @@ struct CameraStatus : public android::Parcelable {
     CameraStatus(std::string id, int32_t s, const std::vector<std::string>& unavailSubIds,
             const std::string& clientPkg, int32_t devId) : cameraId(id), status(s),
             unavailablePhysicalIds(unavailSubIds), clientPackage(clientPkg), deviceId(devId) {}
-    CameraStatus() : status(ICameraServiceListener::STATUS_PRESENT) {}
+    CameraStatus();
 };
-
 } // namespace hardware
 
 using content::AttributionSourceState;
+using content::res::CameraCompatibilityInfo;
 using hardware::CameraInfo;
 
 template <typename TCam>
@@ -124,8 +123,8 @@ public:
     typedef typename TCamTraits::TCamCallbacks      TCamCallbacks;
     typedef typename TCamTraits::TCamConnectService TCamConnectService;
 
-    static sp<TCam>      connect(int cameraId,
-                                 int targetSdkVersion, int rotationOverride, bool forceSlowJpegMode,
+    static sp<TCam>      connect(int cameraId, int targetSdkVersion,
+                                 const CameraCompatibilityInfo& compatInfo, bool forceSlowJpegMode,
                                  const AttributionSourceState &clientAttribution,
                                  int32_t devicePolicy);
     virtual void         disconnect();
@@ -136,7 +135,7 @@ public:
                                             int32_t devicePolicy);
 
     static status_t      getCameraInfo(int cameraId,
-                                       int rotationOverride,
+                                       const CameraCompatibilityInfo& compatInfo,
                                        const AttributionSourceState& clientAttribution,
                                        int32_t devicePolicy,
                                        /*out*/

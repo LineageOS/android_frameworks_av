@@ -16,37 +16,27 @@
 
 package com.android.media.benchmark.library;
 
-import android.view.Surface;
-
 import android.media.AudioFormat;
 import android.media.MediaCodec;
 import android.media.MediaCodec.BufferInfo;
 import android.media.MediaFormat;
 import android.util.Log;
+import android.view.Surface;
 
 import androidx.annotation.NonNull;
 
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.nio.ByteBuffer;
-
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
-
 import java.util.concurrent.TimeoutException;
-import java.util.concurrent.CancellationException;
-import java.util.concurrent.ExecutionException;
-
-
-
-import java.util.ArrayDeque;
-import java.util.ArrayList;
-import java.util.Iterator;
-import java.util.List;
-
-import com.android.media.benchmark.library.IBufferXfer;
 
 public class Decoder implements IBufferXfer.IProducer {
     private static final String TAG = "Decoder";
@@ -435,7 +425,11 @@ public class Decoder implements IBufferXfer.IProducer {
     public void deInitCodec() {
         long sTime = mStats.getCurTime();
         if (mCodec != null) {
-            mCodec.stop();
+            try {
+                mCodec.stop();
+            } catch (IllegalStateException e) {
+                Log.e(TAG, "Failed to stop codec in deInitCodec", e);
+            }
             mCodec.release();
             mCodec = null;
         }

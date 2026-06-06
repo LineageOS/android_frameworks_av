@@ -36,6 +36,7 @@
 #include <cutils/atomic.h>
 
 #include "../Camera3Stream.h"
+#include "utils/Utils.h"
 
 #include "DeprecatedCamera3StreamSplitter.h"
 
@@ -273,7 +274,7 @@ status_t DeprecatedCamera3StreamSplitter::addOutputLocked(size_t surfaceId,
     // We need skip these cases as timeout will disable the non-blocking (async) mode.
     uint64_t usage = 0;
     res = native_window_get_consumer_usage(static_cast<ANativeWindow*>(outputQueue.get()), &usage);
-    if (!(usage & (GRALLOC_USAGE_HW_COMPOSER | GRALLOC_USAGE_HW_TEXTURE))) {
+    if (!isComposerOrTextureView(usage)) {
         nsecs_t timeout =
                 mUseHalBufManager ? kHalBufMgrDequeueBufferTimeout : kNormalDequeueBufferTimeout;
         outputQueue->setDequeueTimeout(timeout);
@@ -446,8 +447,14 @@ status_t DeprecatedCamera3StreamSplitter::notifyBufferReleased(const sp<GraphicB
     Mutex::Autolock lock(mMutex);
 
     uint64_t bufferId = buffer->getId();
-    std::unique_ptr<BufferTracker> tracker_ptr = std::move(mBuffers[bufferId]);
-    mBuffers.erase(bufferId);
+    auto it = mBuffers.find(bufferId);
+    if (it == mBuffers.end()) {
+        ALOGW("%s: Buffer %" PRIu64 " is not being tracked", __FUNCTION__, bufferId);
+        return OK;
+    }
+
+    std::unique_ptr<BufferTracker> tracker_ptr = std::move(it->second);
+    mBuffers.erase(it);
 
     return OK;
 }
@@ -524,6 +531,12 @@ void DeprecatedCamera3StreamSplitter::onFrameAvailable(const BufferItem& /*item*
     ATRACE_CALL();
     Mutex::Autolock lock(mMutex);
 
+    if (mOutputSurfaces.empty()) {
+        SP_LOGE("%s: No output surfaces attached to splitter!", __FUNCTION__);
+        mOnFrameAvailableRes.store(INVALID_OPERATION);
+        return;
+    }
+
     // Acquire and detach the buffer from the input
     BufferItem bufferItem;
     status_t res = mConsumer->acquireBuffer(&bufferItem, /* presentWhen */ 0);
@@ -549,6 +562,10 @@ void DeprecatedCamera3StreamSplitter::onFrameAvailable(const BufferItem& /*item*
 
     if (mBuffers.find(bufferId) == mBuffers.end()) {
         SP_LOGE("%s: Acquired buffer doesn't exist in attached buffer map", __FUNCTION__);
+        res = mConsumer->releaseBuffer(bufferItem.mSlot, bufferItem.mFrameNumber, Fence::NO_FENCE);
+        if (res != NO_ERROR) {
+            SP_LOGE("%s: Failed to return acquired buffer to input queue!", __FUNCTION__);
+        }
         mOnFrameAvailableRes.store(INVALID_OPERATION);
         return;
     }
@@ -593,11 +610,17 @@ void DeprecatedCamera3StreamSplitter::onFrameReplaced(const BufferItem& item) {
 void DeprecatedCamera3StreamSplitter::decrementBufRefCountLocked(uint64_t id, size_t surfaceId) {
     ATRACE_CALL();
 
-    if (mBuffers[id] == nullptr) {
+    auto it = mBuffers.find(id);
+    if (it == mBuffers.end()) {
+        ALOGW("%s: Buffer %" PRIu64 " is not being tracked", __FUNCTION__, id);
         return;
     }
 
-    size_t referenceCount = mBuffers[id]->decrementReferenceCountLocked(surfaceId);
+    if (it->second == nullptr) {
+        return;
+    }
+
+    size_t referenceCount = it->second->decrementReferenceCountLocked(surfaceId);
     if (referenceCount > 0) {
         return;
     }
@@ -607,8 +630,8 @@ void DeprecatedCamera3StreamSplitter::decrementBufRefCountLocked(uint64_t id, si
     // releaseBuffer, to avoid the case where the same bufferId is acquired in
     // attachBufferToOutputs resulting in a new BufferTracker with same bufferId
     // overwrites the current one.
-    std::unique_ptr<BufferTracker> tracker_ptr = std::move(mBuffers[id]);
-    mBuffers.erase(id);
+    std::unique_ptr<BufferTracker> tracker_ptr = std::move(it->second);
+    mBuffers.erase(it);
 
     uint64_t bufferId = tracker_ptr->getBuffer()->getId();
     int consumerSlot = -1;

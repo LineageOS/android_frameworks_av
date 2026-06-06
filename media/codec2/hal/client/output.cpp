@@ -23,7 +23,9 @@
 #include <android/hardware/graphics/bufferqueue/2.0/IGraphicBufferProducer.h>
 #include <codec2/hidl/output.h>
 #include <cutils/ashmem.h>
+#include <gui/Surface.h>
 #include <gui/bufferqueue/2.0/B2HGraphicBufferProducer.h>
+#include <gui/bufferqueue/2.0/Surface2HGraphicBufferProducer.h>
 #include <sys/mman.h>
 
 #include <C2AllocatorGralloc.h>
@@ -43,6 +45,126 @@ using HGraphicBufferProducer = ::android::hardware::graphics::bufferqueue::
         V2_0::IGraphicBufferProducer;
 using B2HGraphicBufferProducer = ::android::hardware::graphics::bufferqueue::
         V2_0::utils::B2HGraphicBufferProducer;
+using Surface2HGraphicBufferProducer =
+        ::android::hardware::graphics::bufferqueue::V2_0::utils::Surface2HGraphicBufferProducer;
+
+// SurfaceWrapper for Graphics object
+// Make Graphics opaque to Codec2Client
+#if COM_ANDROID_GRAPHICS_LIBGUI_FLAGS(WB_MEDIA_MIGRATION)
+class OutputBufferQueue::SurfaceWrapper {
+  public:
+    SurfaceWrapper(const sp<Surface>& surface)
+        : mS2Hgbp(surface ? sp<Surface2HGraphicBufferProducer>::make(surface) : nullptr) {}
+
+    status_t attachBuffer(int* outSlot, const sp<GraphicBuffer>& buffer) {
+        if (!mS2Hgbp) {
+            return UNKNOWN_ERROR;
+        }
+        return mS2Hgbp->attachGraphicBuffer(outSlot, buffer);
+    }
+
+    status_t getConsumerUsage(uint64_t* outUsage) {
+        if (!mS2Hgbp) {
+            return UNKNOWN_ERROR;
+        }
+        return mS2Hgbp->getConsumerUsage(outUsage);
+    }
+
+    status_t queueBuffer(int slot, const SurfaceQueueBufferInput& input,
+                         SurfaceQueueBufferOutput* output) {
+        if (!mS2Hgbp) {
+            return UNKNOWN_ERROR;
+        }
+        return mS2Hgbp->queueGraphicBuffer(slot, input, output);
+    }
+
+    status_t cancelBuffer(int slot, const sp<Fence>& fence) {
+        if (!mS2Hgbp) {
+            return UNKNOWN_ERROR;
+        }
+        return mS2Hgbp->cancelBufferSimple(slot, fence);
+    }
+
+    ::android::status_t getFrameTimestamps(uint64_t frameNumber, nsecs_t* outLatchTime,
+                                           nsecs_t* outDisplayPresentTime) {
+        if (!mS2Hgbp) {
+            return ::android::UNKNOWN_ERROR;
+        }
+        Surface2HGraphicBufferProducer::FrameTimestamps timestamps;
+        ::android::status_t err = mS2Hgbp->getFrameTimestamps(frameNumber, &timestamps);
+        if (err == ::android::OK) {
+            if (outLatchTime) {
+                *outLatchTime = timestamps.latchTime;
+            }
+            if (outDisplayPresentTime) {
+                *outDisplayPresentTime = timestamps.displayPresentTime;
+            }
+        }
+        return err;
+    }
+
+    sp<HGraphicBufferProducer> getHgbp() { return mS2Hgbp; }
+
+  private:
+    sp<Surface2HGraphicBufferProducer> mS2Hgbp;
+};
+#else
+class OutputBufferQueue::SurfaceWrapper {
+public:
+    SurfaceWrapper(const sp<IGraphicBufferProducer>& igbp) : mIgbp(igbp) {
+        sp<HGraphicBufferProducer> hgbp =
+                mIgbp->getHalInterface<HGraphicBufferProducer>();
+        mHgbp = hgbp ? hgbp : new B2HGraphicBufferProducer(mIgbp);
+    }
+
+    status_t attachBuffer(int *outSlot, const sp<GraphicBuffer>& buffer) {
+        if (!mIgbp) {
+            return UNKNOWN_ERROR;
+        }
+        return mIgbp->attachBuffer(outSlot, buffer);
+    }
+
+    status_t getConsumerUsage(uint64_t *outUsage) {
+        if (!mIgbp) {
+            return UNKNOWN_ERROR;
+        }
+        return mIgbp->getConsumerUsage(outUsage);
+    }
+
+    status_t queueBuffer(int slot, const BnGraphicBufferProducer::QueueBufferInput& input,
+            BnGraphicBufferProducer::QueueBufferOutput* output) {
+        if (!mIgbp) {
+            return UNKNOWN_ERROR;
+        }
+        return mIgbp->queueBuffer(slot, input, output);
+    }
+
+    status_t cancelBuffer(int slot, const sp<Fence>& fence) {
+        if (!mIgbp) {
+            return UNKNOWN_ERROR;
+        }
+        return mIgbp->cancelBuffer(slot, fence);
+    }
+
+    void getFrameTimestamps(FrameEventHistoryDelta* outDelta) {
+        if (!mIgbp) {
+            return;
+        }
+        mIgbp->getFrameTimestamps(outDelta);
+    }
+
+    sp<HGraphicBufferProducer> getHgbp() {
+        if (!mIgbp) {
+            return nullptr;
+        }
+        return mHgbp;
+    }
+
+private:
+    sp<IGraphicBufferProducer> mIgbp;
+    sp<HGraphicBufferProducer> mHgbp;
+};
+#endif
 
 namespace /* unnamed */ {
 
@@ -98,19 +220,12 @@ void forEachBlock(const std::list<std::unique_ptr<C2Work>>& workList,
     }
 }
 
-sp<HGraphicBufferProducer> getHgbp(const sp<IGraphicBufferProducer>& igbp) {
-    sp<HGraphicBufferProducer> hgbp =
-            igbp->getHalInterface<HGraphicBufferProducer>();
-    return hgbp ? hgbp :
-            new B2HGraphicBufferProducer(igbp);
-}
-
 status_t attachToBufferQueue(const C2ConstGraphicBlock& block,
-                             const sp<IGraphicBufferProducer>& igbp,
+                             const std::shared_ptr<OutputBufferQueue::SurfaceWrapper>& surface,
                              uint32_t generation,
                              int32_t* bqSlot,
                              std::shared_ptr<C2SurfaceSyncMemory> syncMem) {
-    if (!igbp) {
+    if (!surface) {
         LOG(WARNING) << "attachToBufferQueue -- null producer.";
         return NO_INIT;
     }
@@ -143,14 +258,14 @@ status_t attachToBufferQueue(const C2ConstGraphicBlock& block,
         }
         syncVar->notifyDequeuedLocked();
         syncVar->unlock();
-        result = igbp->attachBuffer(bqSlot, graphicBuffer);
+        result = surface->attachBuffer(bqSlot, graphicBuffer);
         if (result != OK) {
             syncVar->lock();
             syncVar->notifyQueuedLocked();
             syncVar->unlock();
         }
     } else {
-        result = igbp->attachBuffer(bqSlot, graphicBuffer);
+        result = surface->attachBuffer(bqSlot, graphicBuffer);
     }
     if (result != OK) {
         LOG(WARNING) << "attachToBufferQueue -- attachBuffer failed: "
@@ -180,20 +295,26 @@ OutputBufferQueue::OutputBufferQueue()
 OutputBufferQueue::~OutputBufferQueue() {
 }
 
-bool OutputBufferQueue::configure(const sp<IGraphicBufferProducer>& igbp,
-                                  uint32_t generation,
-                                  uint64_t bqId,
+bool OutputBufferQueue::configure(const sp<Surface>& surface, uint32_t generation, uint64_t bqId,
                                   int maxDequeueBufferCount,
-                                  std::shared_ptr<V1_2::SurfaceSyncObj> *syncObj) {
+                                  std::shared_ptr<V1_2::SurfaceSyncObj>* syncObj) {
     uint64_t consumerUsage = 0;
-    if (igbp && igbp->getConsumerUsage(&consumerUsage) != OK) {
+    std::shared_ptr<SurfaceWrapper> surfaceWrapper;
+    if (surface) {
+#if COM_ANDROID_GRAPHICS_LIBGUI_FLAGS(WB_MEDIA_MIGRATION)
+        surfaceWrapper = std::make_shared<SurfaceWrapper>(surface);
+#else
+        surfaceWrapper = std::make_shared<SurfaceWrapper>(surface->getIGraphicBufferProducer());
+#endif
+    }
+    if (surfaceWrapper && surfaceWrapper->getConsumerUsage(&consumerUsage) != OK) {
         ALOGW("failed to get consumer usage");
     }
 
     // TODO : Abstract creation process into C2SurfaceSyncMemory class.
     // use C2LinearBlock instead ashmem.
     std::shared_ptr<C2SurfaceSyncMemory> syncMem;
-    if (syncObj && igbp) {
+    if (syncObj && surfaceWrapper) {
         bool mapped = false;
         int memFd = ashmem_create_region("C2SurfaceMem", sizeof(C2SyncVariables));
         size_t memSize = memFd < 0 ? 0 : ashmem_get_size_region(memFd);
@@ -257,13 +378,13 @@ bool OutputBufferQueue::configure(const sp<IGraphicBufferProducer>& igbp,
         }
         C2SyncVariables *newSync = mSyncMem ? mSyncMem->mem() : nullptr;
 
-        mIgbp = igbp;
+        mSurface = surfaceWrapper;
         mGeneration = generation;
         mBqId = bqId;
         mOwner = std::make_shared<int>(0);
         mConsumerAttachCount = std::make_shared<int>(0);
         mMaxDequeueBufferCount = maxDequeueBufferCount;
-        if (igbp == nullptr) {
+        if (surfaceWrapper == nullptr) {
             return false;
         }
         for (int i = 0; i < BufferQueueDefs::NUM_BUFFER_SLOTS; ++i) {
@@ -295,16 +416,16 @@ bool OutputBufferQueue::configure(const sp<IGraphicBufferProducer>& igbp,
             }
             mBuffers[i]->setGenerationNumber(generation);
 
-            status_t result = igbp->attachBuffer(&bqSlot, mBuffers[i]);
+            status_t result = surfaceWrapper->attachBuffer(&bqSlot, mBuffers[i]);
             if (result != OK) {
                 continue;
             }
             bool attach =
                     _C2BlockFactory::EndAttachBlockToBufferQueue(
-                            data, mOwner, getHgbp(mIgbp), mSyncMem,
+                            data, mOwner, mSurface->getHgbp(), mSyncMem,
                             generation, bqId, bqSlot);
             if (!attach) {
-                igbp->cancelBuffer(bqSlot, Fence::NO_FENCE);
+                surfaceWrapper->cancelBuffer(bqSlot, Fence::NO_FENCE);
                 continue;
             }
             buffers[bqSlot] = mBuffers[i];
@@ -353,7 +474,7 @@ void OutputBufferQueue::stop() {
         // basically configuring null surface
         oldMem = mSyncMem;
         mSyncMem.reset();
-        mIgbp.clear();
+        mSurface.reset();
         mGeneration = 0;
         mBqId = 0;
     }
@@ -361,6 +482,11 @@ void OutputBufferQueue::stop() {
         std::scoped_lock<std::mutex> l(mOldMutex);
         mOldMem = oldMem;
     }
+}
+
+sp<HGraphicBufferProducer> OutputBufferQueue::getHgbp() const {
+    ALOGE_IF(!mSurface, "getHgbp() called on stopped OutputBufferQueue");
+    return mSurface ? mSurface->getHgbp() : nullptr;
 }
 
 bool OutputBufferQueue::registerBuffer(const C2ConstGraphicBlock& block) {
@@ -371,7 +497,7 @@ bool OutputBufferQueue::registerBuffer(const C2ConstGraphicBlock& block) {
     }
     std::scoped_lock<std::mutex> l(mMutex);
 
-    if (!mIgbp || mStopped) {
+    if (!mSurface || mStopped) {
         return false;
     }
 
@@ -390,7 +516,7 @@ bool OutputBufferQueue::registerBuffer(const C2ConstGraphicBlock& block) {
                      << ", bqSlot " << oldSlot
                      << ", generation " << mGeneration
                      << ".";
-        _C2BlockFactory::HoldBlockFromBufferQueue(data, mOwner, getHgbp(mIgbp), mSyncMem);
+        _C2BlockFactory::HoldBlockFromBufferQueue(data, mOwner, mSurface->getHgbp(), mSyncMem);
         mPoolDatas[oldSlot] = data;
         mBuffers[oldSlot] = createGraphicBuffer(block);
         mBuffers[oldSlot]->setGenerationNumber(mGeneration);
@@ -403,10 +529,16 @@ bool OutputBufferQueue::registerBuffer(const C2ConstGraphicBlock& block) {
     return false;
 }
 
+#if COM_ANDROID_GRAPHICS_LIBGUI_FLAGS(WB_MEDIA_MIGRATION)
+status_t OutputBufferQueue::outputBuffer(const C2ConstGraphicBlock& block,
+                                         const SurfaceQueueBufferInput& input,
+                                         SurfaceQueueBufferOutput* output) {
+#else
 status_t OutputBufferQueue::outputBuffer(
         const C2ConstGraphicBlock& block,
         const BnGraphicBufferProducer::QueueBufferInput& input,
         BnGraphicBufferProducer::QueueBufferOutput* output) {
+#endif
     uint32_t generation;
     uint64_t bqId;
     int32_t bqSlot;
@@ -419,7 +551,7 @@ status_t OutputBufferQueue::outputBuffer(
         std::shared_ptr<C2SurfaceSyncMemory> syncMem;
         mMutex.lock();
         bool stopped = mStopped;
-        sp<IGraphicBufferProducer> outputIgbp = mIgbp;
+        std::shared_ptr<SurfaceWrapper> surface = mSurface;
         uint32_t outputGeneration = mGeneration;
         syncMem = mSyncMem;
         mMutex.unlock();
@@ -430,7 +562,7 @@ status_t OutputBufferQueue::outputBuffer(
         }
 
         status_t status = attachToBufferQueue(
-                block, outputIgbp, outputGeneration, &bqSlot, syncMem);
+                block, surface, outputGeneration, &bqSlot, syncMem);
 
         if (status != OK) {
             LOG(WARNING) << "outputBuffer -- attaching failed.";
@@ -439,7 +571,7 @@ status_t OutputBufferQueue::outputBuffer(
 
         auto syncVar = syncMem ? syncMem->mem() : nullptr;
         if(syncVar) {
-            status = outputIgbp->queueBuffer(static_cast<int>(bqSlot),
+            status = surface->queueBuffer(static_cast<int>(bqSlot),
                                          input, output);
             if (status == OK) {
                 if (output->bufferReplaced) {
@@ -449,7 +581,7 @@ status_t OutputBufferQueue::outputBuffer(
                 }
             }
         } else {
-            status = outputIgbp->queueBuffer(static_cast<int>(bqSlot),
+            status = surface->queueBuffer(static_cast<int>(bqSlot),
                                          input, output);
         }
         if (status != OK) {
@@ -464,7 +596,7 @@ status_t OutputBufferQueue::outputBuffer(
     std::shared_ptr<C2SurfaceSyncMemory> syncMem;
     mMutex.lock();
     bool stopped = mStopped;
-    sp<IGraphicBufferProducer> outputIgbp = mIgbp;
+    std::shared_ptr<SurfaceWrapper> surface = mSurface;
     uint32_t outputGeneration = mGeneration;
     uint64_t outputBqId = mBqId;
     syncMem = mSyncMem;
@@ -475,7 +607,7 @@ status_t OutputBufferQueue::outputBuffer(
         return DEAD_OBJECT;
     }
 
-    if (!outputIgbp) {
+    if (!surface) {
         LOG(VERBOSE) << "outputBuffer -- output surface is null.";
         return NO_INIT;
     }
@@ -496,7 +628,7 @@ status_t OutputBufferQueue::outputBuffer(
     auto syncVar = syncMem ? syncMem->mem() : nullptr;
     status_t status = OK;
     if (syncVar) {
-        status = outputIgbp->queueBuffer(static_cast<int>(bqSlot),
+        status = surface->queueBuffer(static_cast<int>(bqSlot),
                                                   input, output);
         if (status == OK) {
             if (output->bufferReplaced) {
@@ -506,7 +638,7 @@ status_t OutputBufferQueue::outputBuffer(
             }
         }
     } else {
-        status = outputIgbp->queueBuffer(static_cast<int>(bqSlot),
+        status = surface->queueBuffer(static_cast<int>(bqSlot),
                                                   input, output);
     }
 
@@ -521,7 +653,7 @@ status_t OutputBufferQueue::outputBuffer(
 
 void OutputBufferQueue::onBufferReleased(uint32_t generation) {
     std::shared_ptr<C2SurfaceSyncMemory> syncMem;
-    sp<IGraphicBufferProducer> outputIgbp;
+    std::shared_ptr<SurfaceWrapper> surface;
     uint32_t outputGeneration = 0;
     std::shared_ptr<int> consumerAttachCount;
     {
@@ -529,13 +661,13 @@ void OutputBufferQueue::onBufferReleased(uint32_t generation) {
         if (mStopped) {
             return;
         }
-        outputIgbp = mIgbp;
+        surface = mSurface;
         outputGeneration = mGeneration;
         consumerAttachCount = mConsumerAttachCount;
         syncMem = mSyncMem;
     }
 
-    if (outputIgbp && generation == outputGeneration) {
+    if (surface && generation == outputGeneration) {
         auto syncVar = syncMem ? syncMem->mem() : nullptr;
         if (syncVar) {
             syncVar->lock();
@@ -551,7 +683,7 @@ void OutputBufferQueue::onBufferReleased(uint32_t generation) {
 
 void OutputBufferQueue::onBufferAttached(uint32_t generation) {
     std::shared_ptr<C2SurfaceSyncMemory> syncMem;
-    sp<IGraphicBufferProducer> outputIgbp;
+    std::shared_ptr<SurfaceWrapper> surface;
     uint32_t outputGeneration = 0;
     std::shared_ptr<int> consumerAttachCount;
     {
@@ -559,13 +691,13 @@ void OutputBufferQueue::onBufferAttached(uint32_t generation) {
         if (mStopped) {
             return;
         }
-        outputIgbp = mIgbp;
+        surface = mSurface;
         outputGeneration = mGeneration;
         consumerAttachCount = mConsumerAttachCount;
         syncMem = mSyncMem;
     }
 
-    if (outputIgbp && generation == outputGeneration) {
+    if (surface && generation == outputGeneration) {
         auto syncVar = syncMem ? syncMem->mem() : nullptr;
         if (syncVar) {
             syncVar->lock();
@@ -577,11 +709,23 @@ void OutputBufferQueue::onBufferAttached(uint32_t generation) {
     }
 }
 
+#if COM_ANDROID_GRAPHICS_LIBGUI_FLAGS(WB_MEDIA_MIGRATION)
+::android::status_t OutputBufferQueue::getFrameTimestamps(uint64_t frameNumber,
+                                                          nsecs_t* outLatchTime,
+                                                          nsecs_t* outDisplayPresentTime) {
+    std::lock_guard<std::mutex> lock(mMutex);
+    if (mSurface) {
+        return mSurface->getFrameTimestamps(frameNumber, outLatchTime, outDisplayPresentTime);
+    }
+    return ::android::NO_INIT;
+}
+#else
 void OutputBufferQueue::pollForRenderedFrames(FrameEventHistoryDelta* delta) {
-    if (mIgbp) {
-        mIgbp->getFrameTimestamps(delta);
+    if (mSurface) {
+        mSurface->getFrameTimestamps(delta);
     }
 }
+#endif
 
 void OutputBufferQueue::holdBufferQueueBlocks(
         const std::list<std::unique_ptr<C2Work>>& workList) {

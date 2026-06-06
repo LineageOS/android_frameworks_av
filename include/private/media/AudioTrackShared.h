@@ -21,22 +21,40 @@
 #include <stdint.h>
 #include <sys/types.h>
 
+// go/keep-sorted start
+#include <android/media/audio/common/FlushFromFrameAccuracy.h>
 #include <audio_utils/atomic.h>
 #include <audio_utils/minifloat.h>
-#include <utils/threads.h>
-#include <utils/Log.h>
-#include <utils/RefBase.h>
 #include <audio_utils/roundup.h>
 #include <media/AudioResamplerPublic.h>
 #include <media/AudioTimestamp.h>
 #include <media/Modulo.h>
 #include <media/nbaio/SingleStateQueue.h>
+#include <utils/Log.h>
+#include <utils/RefBase.h>
+#include <utils/threads.h>
+// go/keep-sorted end
 
 namespace android {
 
 // ----------------------------------------------------------------------------
 
-// for audio_track_cblk_t::mFlags
+// The mCblk->mFutex (audio_track_cblk_t::mFutex) is used
+// to signal to the waiter a state change that must be processed.
+//
+// If the futex bits change in the window between futex value check
+// and the futex wait command, the wait is aborted with EAGAIN.
+// mFutex bits are cleared before the futex wait, and any bits that
+// were set prior to the clear (check of old value)
+// should be processed by the waiter and rechecked again.
+enum CblkFutexBits : int32_t { // could be unsigned, but int to match futex word type
+    CBLK_FUTEX_WAKE = 0x1,           // data buffer filled, wake is pending
+    CBLK_FUTEX_NOTIFY = 0x40000000,  // data path invalid or disabled
+};
+
+// The mCblk->mFlags (audio_track_cblk_t::mFlags) contains
+// state that may persist after the futex interaction.
+// These may be cleared elsewhere in the code.
 #define CBLK_UNDERRUN   0x01 // set by server immediately on output underrun, cleared by client
 #define CBLK_FORCEREADY 0x02 // set: track is considered ready immediately by AudioFlinger,
                              // clear: track is ready when buffer full
@@ -44,7 +62,7 @@ namespace android {
 #define CBLK_DISABLED   0x08 // output track disabled by AudioFlinger due to underrun,
                              // need to re-start.  Unlike CBLK_UNDERRUN, this is not set
                              // immediately, but only after a long string of underruns.
-// 0x10 unused
+#define CBLK_POISONED   0x10 // track buffer poisoned by AudioFlinger, cannot be restored
 #define CBLK_LOOP_CYCLE 0x20 // set by server each time a loop cycle other than final one completes
 #define CBLK_LOOP_FINAL 0x40 // set by server when the final loop cycle completes
 #define CBLK_BUFFER_END 0x80 // set by server when the position reaches end of buffer if not looping
@@ -138,6 +156,9 @@ struct AudioTrackSharedStreaming {
     // in continuously incrementing frame units, take modulo buffer size, which must be a power of 2
     volatile int32_t mFront;    // read by consumer (output: server, input: client)
     volatile int32_t mRear;     // written by producer (output: client, input: server)
+                                // For output: server flushFromFrame may write, where the client
+                                // is excluded from write-like operations during the
+                                // client flushFromFrame call by mTransferMutex.
     volatile int32_t mFlush;    // incremented by client to indicate a request to flush;
                                 // server notices and discards all data between mFront and mRear
     volatile int32_t mStop;     // set by client to indicate a stop frame position; server
@@ -235,7 +256,6 @@ struct audio_track_cblk_t
 
     volatile    int32_t     mFutex;     // event flag: down (P) by client,
                                         // up (V) by server or binderDied() or interrupt()
-#define CBLK_FUTEX_WAKE 1               // if event flag bit is set, then a deferred wake is pending
 
 private:
 
@@ -317,6 +337,7 @@ protected:
     const bool      mIsOut;             // true for AudioTrack, false for AudioRecord
     const bool      mClientInServer;    // true for OutputTrack, false for AudioTrack & AudioRecord
     bool            mIsShutdown;        // latch set to true when shared memory corruption detected
+    bool mSkippedWake = false; // client wake was skipped, this can occur if client is frozen.
 
     // mUnreleased is the number frames remaining from most recent obtainBuffer(s).
     // Generally accessed by a single thread, but for Java offload,
@@ -657,6 +678,9 @@ public:
 
     // Total count of the number of flushed frames since creation (never reset).
     virtual int64_t     framesFlushed() const { return mFlushed; }
+
+    virtual status_t flushFromFrame(media::audio::common::FlushFromFrameAccuracy accuracy,
+            int64_t requestedPosition, int64_t* actualFlushedPosition);
 
     // Safe frames ready query with no side effects.
     virtual size_t      framesReadySafe() const = 0;

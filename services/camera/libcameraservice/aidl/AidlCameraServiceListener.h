@@ -22,6 +22,7 @@
 #include <aidl/android/frameworks/cameraservice/service/CameraDeviceStatus.h>
 #include <aidl/android/frameworks/cameraservice/service/ICameraServiceListener.h>
 #include <android/hardware/BnCameraServiceListener.h>
+#include <android/binder_libbinder.h> // Add for AIBinder_toPlatformBinder
 
 namespace android::frameworks::cameraservice::service::implementation {
 
@@ -40,7 +41,9 @@ using UBnCameraServiceListener = ::android::hardware::BnCameraServiceListener;
 class AidlCameraServiceListener : public UBnCameraServiceListener {
   public:
     AidlCameraServiceListener(const std::shared_ptr<SICameraServiceListener>& base):
-          mBase(base), mDeathPipe(this, base->asBinder()) {}
+          mBase(base),
+          mRemoteBinder(AIBinder_toPlatformBinder(base->asBinder().get())),
+          mDeathPipe(this, base->asBinder()) {}
 
     ~AidlCameraServiceListener() = default;
 
@@ -70,6 +73,9 @@ class AidlCameraServiceListener : public UBnCameraServiceListener {
         // empty implementation
         return binder::Status::ok();
     }
+    ::android::binder::Status onStatusChangedBatched(
+        [[maybe_unused]] const std::vector<hardware::CameraStatus>& cameraStatuses,
+        [[maybe_unused]] const std::vector<hardware::TorchStatus>& torchStatuses) override;
 
     status_t linkToDeath(const sp<DeathRecipient>& recipient, void* cookie,
                          uint32_t flags) override;
@@ -81,8 +87,14 @@ class AidlCameraServiceListener : public UBnCameraServiceListener {
         return binder::Status::ok();
     }
 
+  protected:
+    IBinder* onAsBinder() override {
+        return mRemoteBinder.get();
+    }
+
   private:
     std::shared_ptr<SICameraServiceListener> mBase;
+    sp<IBinder> mRemoteBinder;
 
     // Pipes death subscription to current NDK AIDL interface to VNDK mBase.
     // Should consume calls to linkToDeath and unlinkToDeath.

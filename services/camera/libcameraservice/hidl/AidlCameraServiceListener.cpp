@@ -83,6 +83,13 @@ binder::Status H2BCameraServiceListener::onPhysicalCameraStatusChanged(
   return binder::Status::ok();
 }
 
+::android::binder::Status H2BCameraServiceListener::onStatusChangedBatched(
+        [[maybe_unused]] const std::vector<hardware::CameraStatus>& cameraStatuses,
+        [[maybe_unused]] const std::vector<hardware::TorchStatus>& torchStatuses) {
+  // VNDK ACameraManager used by the vendor processes, it technically won't be frozen.
+  return binder::Status::ok();
+}
+
 } // implementation
 } // V2_0
 } // common

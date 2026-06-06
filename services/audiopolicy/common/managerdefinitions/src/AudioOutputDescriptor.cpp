@@ -22,12 +22,12 @@
 #include <AudioPolicyInterface.h>
 #include "AudioOutputDescriptor.h"
 #include "AudioPolicyMix.h"
-#include <com_android_media_audio.h>
 #include "IOProfile.h"
 #include "Volume.h"
 #include "HwModule.h"
 #include "TypeConverter.h"
 #include "policy.h"
+#include <com_android_media_audio.h>
 #include <com_android_media_audioserver.h>
 #include <media/AudioGain.h>
 #include <media/AudioParameter.h>
@@ -90,6 +90,25 @@ void AudioOutputDescriptor::setStopTime(const sp<TrackClientDescriptor>& client,
 {
     mVolumeActivities[client->volumeSource()].setStopTime(sysTime);
     mRoutingActivities[client->strategy()].setStopTime(sysTime);
+}
+
+product_strategy_t AudioOutputDescriptor::getMostRecentStrategy(int inPastMs) const {
+    const auto res = std::max_element(mRoutingActivities.begin(), mRoutingActivities.end(),
+                                      [](const auto& a, const auto& b) {
+                                          if (a.second.isActive()) {
+                                              return false;
+                                          }
+                                          if (b.second.isActive()) {
+                                              return true;
+                                          }
+                                          return a.second.getStopTime() < b.second.getStopTime();
+                                      });
+
+    if (res != mRoutingActivities.end() && res->second.isActive(inPastMs)) {
+        return res->first;
+    } else {
+        return PRODUCT_STRATEGY_NONE;
+    }
 }
 
 void AudioOutputDescriptor::setClientActive(const sp<TrackClientDescriptor>& client, bool active)
@@ -307,6 +326,39 @@ size_t AudioOutputDescriptor::sameExclusivePreferredDevicesCount() const
         }
     }
     return count;
+}
+
+bool AudioOutputDescriptor::isLastActiveClientWithPreferredDevice(
+        const sp<TrackClientDescriptor>& client) const
+{
+    if (client == nullptr || !client->hasPreferredDevice()) {
+        return false;
+    }
+    ALOGV("%s: checking client %p, preferredDevice %d",
+          __func__, client.get(), client->preferredDeviceId());
+    if (client->isPreferredDeviceForExclusiveUse()) {
+        // For exclusive-use preferred devices, the client is the last active client if:
+        // - sameExclusivePreferredDevicesCount() returns less than 2 (meaning this is the
+        //   only active exclusive preferred device client on the output).
+        return sameExclusivePreferredDevicesCount() < 2;
+    } else {
+        // For standard shared preferred devices, the client is the last active client if:
+        // - there is no other active client on this output sharing the same preferred device.
+        for (const auto &activeClient : getClientIterable()) {
+            ALOGV("%s: client loop: activeClient %p, active %d, hasPref %d, prefDevice %d",
+                  __func__, activeClient.get(), activeClient->active(),
+                  activeClient->hasPreferredDevice(), activeClient->preferredDeviceId());
+            if (activeClient->active() && activeClient != client &&
+                    activeClient->hasPreferredDevice() &&
+                    activeClient->preferredDeviceId() == client->preferredDeviceId()) {
+                ALOGV("%s: found matching client %p, returning false",
+                      __func__, activeClient.get());
+                return false;
+            }
+        }
+        ALOGV("%s: no matching client found, returning true", __func__);
+        return true;
+    }
 }
 
 bool AudioOutputDescriptor::isAnyActive(VolumeSource volumeSourceToIgnore) const
@@ -593,9 +645,13 @@ void SwAudioOutputDescriptor::setSwMute(
                 devicePort->hasGainController(true /*canUseForVolume*/)) {
                 ALOGV("%s: output: %d, vs: %d, muted: %d, active vs count: %zu", __func__,
                       mIoHandle, vs, mutedByGroup, getActiveVolumeSources().size());
-                mClientInterface->setPortsVolume(
-                        getPortsForVolumeSource(vs), Volume::DbToAmpl(0), mutedByGroup,
-                        mIoHandle, delayMs);
+                std::pair<std::vector<audio_port_handle_t>, DeviceVector> portsForVolume =
+                        getPortsForVolumeSource(vs);
+                if (!portsForVolume.first.empty()) {
+                    mClientInterface->setPortsVolume(
+                            portsForVolume.first, Volume::DbToAmpl(0), mutedByGroup,
+                            mIoHandle, delayMs);
+                }
                 return;
             }
         }
@@ -612,85 +668,122 @@ bool SwAudioOutputDescriptor::setVolume(float volumeDb, bool mutedByGroup,
     StreamTypeVector streams = streamTypes;
     if (!AudioOutputDescriptor::setVolume(
             volumeDb, mutedByGroup, vs, streamTypes, deviceTypes, delayMs, force, isVoiceVolSrc)) {
-        if (hasStream(streamTypes, AUDIO_STREAM_BLUETOOTH_SCO) &&
-                !com_android_media_audio_replace_stream_bt_sco()) {
-            VolumeSource callVolSrc = getVoiceSource();
-            const bool mutedChanged =
-                    com_android_media_audio_ring_my_car() && hasVolumeSource(callVolSrc) &&
-                    (isMutedByGroup(callVolSrc) != mutedByGroup);
-            if (callVolSrc != VOLUME_SOURCE_NONE &&
-                (volumeDb != getCurVolume(callVolSrc) || mutedChanged)) {
-                setCurVolume(callVolSrc, volumeDb, mutedByGroup, true);
-                float volumeAmpl = Volume::DbToAmpl(volumeDb);
-                mClientInterface->setPortsVolume(getPortsForVolumeSource(callVolSrc),
-                        volumeAmpl, mutedByGroup, mIoHandle, delayMs);
-            }
-        }
         return false;
     }
     if (streams.empty()) {
         streams.push_back(AUDIO_STREAM_MUSIC);
     }
-    for (const auto& devicePort : devices()) {
+
+    std::pair<std::vector<audio_port_handle_t>, DeviceVector> portsForVolume =
+            getPortsForVolumeSource(vs);
+    const auto& routedDevicePortForHwVolume = getRoutedDeviceForHwVolumeFromTypes(deviceTypes);
+
+    if (routedDevicePortForHwVolume != nullptr && isActive(vs)) {
         // APM loops on all group, so filter on active group to set the port gain,
         // let the other groups set the sw volume as per legacy
         // TODO: Pass in the device address and check against it.
-        if (isSingleDeviceType(deviceTypes, devicePort->type()) &&
-                devicePort->hasGainController(true) && isActive(vs)) {
-            ALOGV("%s: device %s has gain controller", __func__, devicePort->toString().c_str());
-            // @todo: here we might be in trouble if the SwOutput has several active clients with
-            // different Volume Source (or if we allow several curves within same volume group)
+        ALOGV("%s: device %s has gain controller", __func__,
+                routedDevicePortForHwVolume->toString().c_str());
+        // @todo: here we might be in trouble if the SwOutput has several active clients with
+        // different Volume Source (or if we allow several curves within same volume group)
 
+        ALOGV("%s: output: %d, vs: %d, active vs count: %zu",
+                  __func__, mIoHandle, vs, getActiveVolumeSources().size());
+
+        if (!portsForVolume.first.empty()) {
             float volumeAmpl = Volume::DbToAmpl(0);
-            ALOGV("%s: output: %d, vs: %d, active vs count: %zu", __func__,
-                  mIoHandle, vs, getActiveVolumeSources().size());
             mClientInterface->setPortsVolume(
-                    getPortsForVolumeSource(vs), volumeAmpl, mutedByGroup, mIoHandle, delayMs);
-
-            AudioGains gains = devicePort->getGains();
-            int gainMinValueInMb = gains[0]->getMinValueInMb();
-            int gainMaxValueInMb = gains[0]->getMaxValueInMb();
-            int gainStepValueInMb = gains[0]->getStepValueInMb();
-            int gainValueMb = ((volumeDb * 100)/ gainStepValueInMb) * gainStepValueInMb;
-            gainValueMb = std::max(gainMinValueInMb, std::min(gainValueMb, gainMaxValueInMb));
-
-            audio_port_config config = {};
-            devicePort->toAudioPortConfig(&config);
-            config.config_mask = AUDIO_PORT_CONFIG_GAIN;
-            config.gain.mode = gains[0]->getMode();
-            config.gain.values[0] = gainValueMb;
-            return mClientInterface->setAudioPortConfig(&config, 0) == NO_ERROR;
+                    portsForVolume.first, volumeAmpl, mutedByGroup, mIoHandle, delayMs);
         }
+        setHwGains(volumeDb, DeviceVector(routedDevicePortForHwVolume));
+        return true;
     }
-    // Force VOICE_CALL to track BLUETOOTH_SCO stream volume when bluetooth audio is enabled
-    float volumeAmpl = Volume::DbToAmpl(getCurVolume(vs));
-    if (hasStream(streams, AUDIO_STREAM_BLUETOOTH_SCO) &&
-            !com_android_media_audio_replace_stream_bt_sco()) {
-        VolumeSource callVolSrc = getVoiceSource();
-        if (callVolSrc != VOLUME_SOURCE_NONE) {
-            mClientInterface->setPortsVolume(getPortsForVolumeSource(callVolSrc), volumeAmpl,
-                                             mutedByGroup, mIoHandle, delayMs);
 
-            setCurVolume(callVolSrc, getCurVolume(vs), mutedByGroup, true);
-        }
-    }
     ALOGV("%s output %d for volumeSource %d, volume %f, mutedByGroup %d, delay %d active=%d",
           __func__, mIoHandle, vs, volumeDb, mutedByGroup, delayMs, isActive(vs));
-    mClientInterface->setPortsVolume(getPortsForVolumeSource(vs), volumeAmpl, mutedByGroup,
-                                     mIoHandle, delayMs);
+
+    if (!portsForVolume.first.empty()) {
+        float volumeAmpl = Volume::DbToAmpl(getCurVolume(vs));
+        mClientInterface->setPortsVolume(portsForVolume.first, volumeAmpl, mutedByGroup,
+                                         mIoHandle, delayMs);
+    }
+    setHwGains(volumeDb, portsForVolume.second);
     return true;
 }
 
-std::vector<audio_port_handle_t> SwAudioOutputDescriptor::getPortsForVolumeSource(
-        const VolumeSource& vs)
-{
-    std::vector<audio_port_handle_t> portsForVolumeSource;
-    for (const auto& client : getClientIterable()) {
-        if (client->volumeSource() == vs) {
-            portsForVolumeSource.push_back(client->portId());
+status_t SwAudioOutputDescriptor::setHwGains(float volumeDb, DeviceVector devices) {
+    status_t status = NO_ERROR;
+
+    for (auto device : devices) {
+        sp<AudioGain> gainForvolume = device->getGains().gainForVolume();
+        if (gainForvolume == nullptr) {
+            continue;
+        }
+
+        int gainMinValueInMb = gainForvolume->getMinValueInMb();
+        int gainMaxValueInMb = gainForvolume->getMaxValueInMb();
+        int gainStepValueInMb = gainForvolume->getStepValueInMb();
+        int gainValueMb = ((volumeDb * 100)/ gainStepValueInMb) * gainStepValueInMb;
+        gainValueMb = std::max(gainMinValueInMb, std::min(gainValueMb, gainMaxValueInMb));
+
+        audio_port_config config = {};
+        device->toAudioPortConfig(&config);
+        config.config_mask = AUDIO_PORT_CONFIG_GAIN;
+        gainForvolume->getDefaultConfig(&config.gain);
+        config.gain.values[0] = gainValueMb;
+        status_t lStatus = mClientInterface->setAudioPortConfig(&config, 0) == NO_ERROR;
+        if (lStatus != NO_ERROR) {
+            status = lStatus;
         }
     }
-    return portsForVolumeSource;
+
+    return status;
+}
+
+sp<DeviceDescriptor> SwAudioOutputDescriptor::getRoutedDeviceForHwVolumeFromTypes(
+        const DeviceTypeSet& deviceTypes) const {
+    for (const auto& devicePort : devices()) {
+        if (isSingleDeviceType(deviceTypes, devicePort->type()) &&
+                devicePort->hasGainController(true)) {
+            return devicePort;
+        }
+    }
+    return nullptr;
+}
+
+bool SwAudioOutputDescriptor::useHwVolumeForRoutedDevices() const {
+    return getRoutedDeviceForHwVolumeFromTypes(devices().types()) != nullptr;
+}
+
+float SwAudioOutputDescriptor::getVolumeAmpl(VolumeSource volumeSource) const {
+    if (useHwVolumeForRoutedDevices() && isActive(volumeSource)) {
+        // Full scale SW volume.
+        return 1.f;
+    }
+    return Volume::DbToAmpl(getCurVolume(volumeSource));
+}
+
+std::pair<std::vector<audio_port_handle_t>, DeviceVector>
+        SwAudioOutputDescriptor::getPortsForVolumeSource(const VolumeSource& vs)
+{
+    std::vector<audio_port_handle_t> swVolumePortIds;
+    DeviceVector hwVolumePorts;
+    for (const auto& client : getClientIterable()) {
+        if (client->volumeSource() == vs) {
+            std::variant<audio_port_handle_t, sp<DeviceDescriptor>> volumePort =
+                    client->portForVolume();
+            if (volumePort.index() == 0) {
+                swVolumePortIds.push_back(std::get<0>(volumePort));
+            } else if (volumePort.index() == 1) {
+                hwVolumePorts.add(std::get<1>(volumePort));
+            } else {
+                LOG_ALWAYS_FATAL("%s: neither SW nor HW volume port for client %d on output %d",
+                                 __func__, client->portId(), mIoHandle);
+           }
+        }
+    }
+    return std::pair<std::vector<audio_port_handle_t>, DeviceVector>
+            (swVolumePortIds, hwVolumePorts);
 }
 
 status_t SwAudioOutputDescriptor::open(const audio_config_t *halConfig,

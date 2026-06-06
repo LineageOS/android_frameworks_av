@@ -249,6 +249,8 @@ status_t pushBlankBuffersToNativeWindow(ANativeWindow *nativeWindow /* nonnull *
         return err;
     }
 
+    static_cast<Surface*>(nativeWindow)->setAllowBufferDropping(true);
+
     err = setNativeWindowSizeFormatAndUsage(
             nativeWindow, 1, 1, HAL_PIXEL_FORMAT_RGBX_8888, 0, GRALLOC_USAGE_SW_WRITE_OFTEN,
             false /* reconnect */);
@@ -338,7 +340,15 @@ status_t surfaceConnectWithListener(
         const sp<Surface> &surface, sp<SurfaceListener> listener, const char *reason) {
     ALOGD("connecting to surface %p, reason %s", surface.get(), reason);
 
-    status_t err = surface->connect(NATIVE_WINDOW_API_MEDIA, listener);
+#if COM_ANDROID_GRAPHICS_LIBGUI_FLAGS(WB_MEDIA_MIGRATION)
+    // Note that this should be relatively safe to do, since they Surface will clear the stored
+    // buffers. Only the AIDL path uses this, but the HIDL path will hold onto reference to the old
+    // buffer between subsequent dequeue calls.
+    const bool kReportBufferRemoval = true;
+#else
+    const bool kReportBufferRemoval = false;
+#endif
+    status_t err = surface->connect(NATIVE_WINDOW_API_MEDIA, listener, kReportBufferRemoval);
     ALOGE_IF(err != OK, "Failed to connect from surface %p, err %d", surface.get(), err);
 
     return err;

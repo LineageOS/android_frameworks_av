@@ -27,7 +27,7 @@ import android.media.ClientConfigParcel;
  * owned by clients, and reclaims resources based on configured policies
  * when necessary.
  *
- * {@hide}
+ * @hide
  */
 interface IResourceManagerService {
     const @utf8InCpp String kPolicySupportsMultipleSecureCodecs
@@ -139,6 +139,14 @@ interface IResourceManagerService {
     void reclaimResourcesFromClientsPendingRemoval(int pid);
 
     /**
+     * Set a binder handle for a client.
+     *
+     * @param clientInfo info of the client.
+     * @param clientHandle binder handle of the client (e.g. IComponent for Codecs).
+     */
+    void setClientHandle(in ClientInfoParcel clientInfo, IBinder clientHandle);
+
+    /**
      * Notify that the client has been created.
      *
      * This call is made to collect the (concurrent) metrics about the
@@ -188,4 +196,25 @@ interface IResourceManagerService {
      * @param resources List of resources being used when this call is made.
      */
     void getMediaResourceUsageReport(out MediaResourceParcel[] resources);
+
+    /**
+     * Registers the globally available system resources from the hal resource pool.
+     *
+     * The resource manager service uses this as the global resource pool and
+     * tracks the available resources based on the current resource consumption.
+     * Current resource consumption is notified through addResource, removeResource,
+     * and updateResource.
+     *
+     * @param resources an array of resources to be registered.
+     */
+    void registerSystemResource(in MediaResourceParcel[] resources);
+
+    /**
+     * Checks if the system has enough of the specified list of resources.
+     *
+     * @param resourcesNeeded The list of resources required.
+     *
+     * @return true if resources are likely available, false otherwise.
+     */
+    boolean checkResourceAvailability(in MediaResourceParcel[] resourcesNeeded);
 }

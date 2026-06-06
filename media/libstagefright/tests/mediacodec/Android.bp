@@ -54,11 +54,6 @@ cc_test {
         "libgmock",
     ],
 
-    cflags: [
-        "-Werror",
-        "-Wall",
-    ],
-
     sanitize: {
         cfi: true,
         misc_undefined: [

@@ -48,9 +48,6 @@ cc_defaults {
     name: "libaudiohal_default",
 
     cflags: [
-        "-Wall",
-        "-Werror",
-        "-Wextra",
         "-fvisibility=hidden",
     ],
     shared_libs: [
@@ -221,9 +218,6 @@ cc_defaults {
     ],
     cflags: [
         "-DBACKEND_CPP_NDK",
-        "-Wall",
-        "-Werror",
-        "-Wextra",
         "-Wthread-safety",
     ],
 }

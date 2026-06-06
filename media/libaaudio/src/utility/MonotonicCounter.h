@@ -14,8 +14,12 @@
  * limitations under the License.
  */
 
-#ifndef UTILITY_MONOTONIC_COUNTER_H
-#define UTILITY_MONOTONIC_COUNTER_H
+#pragma once
+#include <utils/Log.h>
+
+#pragma push_macro("LOG_TAG")
+#undef LOG_TAG
+#define LOG_TAG "MonotonicCounter"
 
 #include <stdint.h>
 
@@ -66,6 +70,24 @@ public:
     }
 
     /**
+     * Reduce the counter if delta is positive.
+     *
+     * This breaks monotonicity, but acceptable
+     * if the call is used for the read/write position
+     * that doesn't need the monotonic guarantee.
+     *
+     * @return current value of the counter
+     */
+    int64_t decrementNonMonotonic(int64_t delta) {
+        if (delta > 0) {
+            mCounter64 -= delta;
+            LOG_ALWAYS_FATAL_IF(mCounter64 < 0,
+                    "%s: cannot have negative counter %jd", __func__, mCounter64);
+        }
+        return mCounter64;
+    }
+
+    /**
      * Advance the 64-bit counter if (current32 - previousCurrent32) > 0.
      * This can be used to convert a 32-bit counter that may be wrapping into
      * a monotonic 64-bit counter.
@@ -109,9 +131,13 @@ public:
         }
     }
 
+    void set32(int32_t counter32) {
+        mCounter32 = counter32;
+    }
+
 private:
     int64_t mCounter64 = 0;
     int32_t mCounter32 = 0;
 };
 
-#endif //UTILITY_MONOTONIC_COUNTER_H
+#pragma pop_macro("LOG_TAG")

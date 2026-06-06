@@ -73,7 +73,8 @@ public:
 
     int32_t onProcessFixedBlock(uint8_t *buffer, int32_t numBytes) override {
         int32_t frameCount = numBytes / sizeof(int32_t);
-        return checkSequence((int32_t *) buffer, frameCount);
+        (void) checkSequence((int32_t *) buffer, frameCount);  // EXPECTs internally.
+        return numBytes;
     }
 
     // Simulate audio input from a variable sized callback.
@@ -101,7 +102,7 @@ public:
     int32_t onProcessFixedBlock(uint8_t *buffer, int32_t numBytes) override {
         int32_t frameCount = numBytes / sizeof(int32_t);
         fillSequence((int32_t *) buffer, frameCount);
-        return 0;
+        return numBytes;
     }
 
     // Simulate audio output from a variable sized callback.
@@ -115,9 +116,55 @@ public:
         return {result, dataProcessedBytes};
     }
 
+    int32_t getBytesInStorage() const {
+        return mFixedBlockReader.getBytesInStorage();
+    }
+
+    void flushLastBytesInStorage(int32_t bytes) {
+        mFixedBlockReader.flushLastBytesInStorage(bytes);
+    }
+
 private:
     FixedBlockReader   mFixedBlockReader;
 };
+
+
+TEST(test_block_adapter, block_adapter_reader_storage) {
+    TestBlockReader tester;
+    // Initially storage is empty.
+    ASSERT_EQ(0, tester.getBytesInStorage());
+
+    // Read a few bytes, it should trigger a fill and then leave some in storage.
+    const int32_t variableCount = FIXED_BLOCK_SIZE / 2;
+    tester.testOutputRead(variableCount);
+
+    // FIXED_BLOCK_SIZE frames were loaded, variableCount frames were read.
+    // EACH frame is sizeof(int32_t) bytes.
+    ASSERT_EQ((FIXED_BLOCK_SIZE - variableCount) * sizeof(int32_t), tester.getBytesInStorage());
+}
+
+
+TEST(test_block_adapter, block_adapter_reader_flush_last) {
+    TestBlockReader tester;
+    // Initially storage is empty.
+    ASSERT_EQ(0, tester.getBytesInStorage());
+
+    // Read a few bytes, it should trigger a fill and then leave some in storage.
+    const int32_t variableCount = FIXED_BLOCK_SIZE / 2;
+    tester.testOutputRead(variableCount);
+
+    const int32_t initialStorage = tester.getBytesInStorage();
+    ASSERT_GT(initialStorage, 0);
+
+    // Flush half of what's in storage.
+    const int32_t bytesToFlush = initialStorage / 2;
+    tester.flushLastBytesInStorage(bytesToFlush);
+    ASSERT_EQ(initialStorage - bytesToFlush, tester.getBytesInStorage());
+
+    // Flush more than what's left.
+    tester.flushLastBytesInStorage(initialStorage); // Should clamp
+    ASSERT_EQ(0, tester.getBytesInStorage());
+}
 
 
 TEST(test_block_adapter, block_adapter_write) {

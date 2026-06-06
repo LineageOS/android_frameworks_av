@@ -246,6 +246,8 @@ aidl2legacy_AudioMix(const media::AudioMix& aidl) {
     legacy.mVoiceCommunicationCaptureAllowed = aidl.voiceCommunicationCaptureAllowed;
     legacy.mToken = aidl.mToken;
     legacy.mVirtualDeviceId = aidl.mVirtualDeviceId;
+    legacy.mIsPersistent = aidl.mIsPersistent;
+    legacy.mIsBatchCapture = aidl.isBatchCapture;
     return legacy;
 }
 
@@ -271,6 +273,8 @@ legacy2aidl_AudioMix(const AudioMix& legacy) {
     aidl.voiceCommunicationCaptureAllowed = legacy.mVoiceCommunicationCaptureAllowed;
     aidl.mToken = legacy.mToken;
     aidl.mVirtualDeviceId = legacy.mVirtualDeviceId;
+    aidl.mIsPersistent = legacy.mIsPersistent;
+    aidl.isBatchCapture = legacy.mIsBatchCapture;
     return aidl;
 }
 

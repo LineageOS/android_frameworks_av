@@ -1,4 +1,26 @@
 {
+  "presubmit": [
+    {
+      "name": "CtsCameraTestCases",
+      "options": [
+        {
+          "include-filter": "android.hardware.camera2.cts.FastBasicsTest"
+        },
+        {
+          "include-filter": "android.hardware.camera2.cts.CameraManagerTest"
+        },
+        {
+          "include-filter": "android.hardware.camera2.cts.FlashlightTest"
+        },
+        {
+          "include-filter": "android.hardware.camera2.cts.StaticMetadataTest"
+        }
+      ]
+    },
+    {
+      "name": "ACameraNdkVendorTest"
+    }
+  ],
   "postsubmit": [
     {
       "name": "CtsCameraTestCases"

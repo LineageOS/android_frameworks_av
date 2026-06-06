@@ -63,12 +63,6 @@ cc_defaults {
         },
     },
 
-    cflags: [
-        "-Wall",
-        "-Wextra",
-        "-Werror",
-    ],
-
     test_suites: ["device-tests"],
 
 }
@@ -113,7 +107,7 @@ cc_test {
         "android.hardware.camera.provider@2.5",
         "android.hardware.camera.provider@2.6",
         "android.hardware.camera.provider@2.7",
-        "android.hardware.camera.provider-V3-ndk",
+        "android.hardware.camera.provider-V4-ndk",
         "libcameraservice",
         "libflagtest",
     ],

@@ -5,6 +5,14 @@
 package: "com.android.media.audio"
 container: "system"
 
+# go/keep-sorted start block=yes newline_separated=yes by_regex=name:\s*"([^"]+)"
+flag {
+    name: "abs_volume_stream_always_max"
+    namespace: "media_audio"
+    description: "The stream that drives the absolute volume should always have the highest index"
+    bug: "439668753"
+}
+
 flag {
     name: "alarm_min_volume_zero"
     namespace: "media_audio"
@@ -13,42 +21,31 @@ flag {
 }
 
 flag {
-    name: "abs_volume_prioritizes_abs_device"
+    name: "audio_service_routing_cache_shared_memory"
     namespace: "media_audio"
-    description: "When receiving a volume command from an absolute volume device we "
-                 "prioritize selecting the available absolute device for volume change"
-    bug: "399307939"
+    description: "Use shared memory routing cache between audioserver and AudioService"
+    bug: "487025671"
 }
 
 flag {
-    name: "as_device_connection_failure"
+    name: "audio_stream_bt_sco_cleanup"
     namespace: "media_audio"
-    description: "AudioService handles device connection failures."
-    bug: "326597760"
+    description: "Remove any usages of AUDIO_STREAM_BLUETOOTH_SCO from the audioserver."
+    bug: "441152611"
 }
 
 flag {
-    name: "audioserver_permissions"
+    name: "ble_hearing_aid_device_impl"
     namespace: "media_audio"
-    description: "Refactoring permission management in audioserver"
-    bug: "338089555"
+    description: "Use new BLE_HEARING_AID device type"
+    bug: "370812132"
 }
 
 flag {
-    name: "audio_eraser_effect"
+    name: "camera_shutter_sound"
     namespace: "media_audio"
-    description: "Enable audio eraser effect"
-    bug: "367667349"
-}
-
-# unused
-flag {
-    name: "bluetooth_mac_address_anonymization"
-    namespace: "media_audio"
-    description:
-        "Enable Bluetooth MAC address anonymization when reporting "
-        "audio device descriptors to non privileged apps."
-    bug: "285588444"
+    description: "Manage camera sound depending on locale and sim"
+    bug: "440483480"
 }
 
 flag {
@@ -61,29 +58,11 @@ flag {
 }
 
 flag {
-    name: "defer_wear_permission_updates"
-    namespace: "media_audio"
-    description:
-        "defer permission updates to reduce pressure"
-        "on app launch latency on lower core devices."
-    bug: "380347376"
-}
-
-flag {
     name: "disable_prescale_absolute_volume"
     namespace: "media_audio"
     description:
         "Disable pre-scale absolute volume."
     bug: "302553525"
-}
-
-flag {
-    name: "equal_sco_lea_vc_index_range"
-    namespace: "media_audio"
-    description:
-        "Introduce the same index range for voice calls over SCO and "
-        "LE audio"
-    bug: "364364777"
 }
 
 flag {
@@ -96,11 +75,22 @@ flag {
 }
 
 flag {
-    name: "hardening_impl"
-    is_exported: true
+    name: "equal_sco_lea_vc_index_range"
     namespace: "media_audio"
-    description: "Flag for overall implementation of hardening"
-    bug: "376480814"
+    description:
+        "Introduce the same index range for voice calls over SCO and "
+        "LE audio"
+    bug: "364364777"
+}
+
+flag {
+    name: "filter_call_on_listener_hint"
+    namespace: "media_audio"
+    description: "Filter call on listener hint"
+    bug: "413631827"
+    metadata {
+        purpose: PURPOSE_BUGFIX
+    }
 }
 
 flag {
@@ -127,6 +117,13 @@ flag {
 }
 
 flag {
+    name: "mute_not_aliased_pc"
+    namespace: "media_audio"
+    description: "Ensure mute state is not aliased for platform PC"
+    bug: "503709940"
+}
+
+flag {
     name: "optimize_bt_device_switch"
     namespace: "media_audio"
     description: "Optimize the Bluetooth active device switch sequence"
@@ -134,11 +131,13 @@ flag {
 }
 
 flag {
-    name: "replace_stream_bt_sco"
+    name: "persist_mode_assistant_volume_cache"
     namespace: "media_audio"
-    description:
-        "Replace internally STREAM_BLUETOOTH_SCO with STREAM_VOICE_CALL"
-    bug: "345024266"
+    description: "Persist the cached STREAM_ASSISTANT volume during MODE_ASSISTANT_CONVERSATION"
+    bug: "490036136"
+    metadata {
+        purpose: PURPOSE_BUGFIX
+    }
 }
 
 flag {
@@ -158,17 +157,17 @@ flag {
 }
 
 flag {
-    name: "spatializer_offload"
-    namespace: "media_audio"
-    description: "Enable spatializer offload"
-    bug: "307842941"
-}
-
-flag {
     name: "spatializer_upmix"
     namespace: "media_audio"
     description: "Enable spatializer upmix"
     bug: "323985367"
+}
+
+flag {
+    name: "standard_volume_range_apm"
+    namespace: "media_audio"
+    description: "APM uses a standard volume range of 0/1 - 100."
+    bug: "439681541"
 }
 
 flag {
@@ -179,17 +178,10 @@ flag {
 }
 
 flag {
-    name: "stereo_spatialization_binaural_transaural"
+    name: "stream_assistant_not_aliased_to_music"
     namespace: "media_audio"
-    description: "Allows selective stereo spatialization enablement for binaural or transaural"
-    bug: "417494541"
-}
-
-flag {
-    name: "update_preferred_devices_for_strategy"
-    namespace: "media_audio"
-    description: "Use AudioDeviceInventory cache for getPreferredDevicesForStrategy"
-    bug: "417481226"
+    description: "By default STREAM_ASSISTANT is not aliased to STREAM_MUSIC"
+    bug: "442485761"
 }
 
 flag {
@@ -198,3 +190,4 @@ flag {
     description: "Refactor the audio volume internal architecture logic"
     bug: "324152869"
 }
+# go/keep-sorted end

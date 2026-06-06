@@ -16,13 +16,12 @@
 
 // #define LOG_NDEBUG 0
 #define LOG_TAG "VirtualCameraSession"
+
 #include "VirtualCameraSession.h"
 
 #include <android_companion_virtualdevice_flags.h>
 
 #include <algorithm>
-#include <atomic>
-#include <chrono>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -32,45 +31,32 @@
 #include <mutex>
 #include <numeric>
 #include <optional>
-#include <tuple>
-#include <unordered_set>
 #include <utility>
 #include <vector>
 
-#include "CameraMetadata.h"
-#include "EGL/egl.h"
 #include "VirtualCameraCaptureResultConsumer.h"
 #include "VirtualCameraDevice.h"
 #include "VirtualCameraRenderThread.h"
-#include "VirtualCameraStream.h"
 #include "aidl/android/companion/virtualcamera/ICaptureResultConsumer.h"
 #include "aidl/android/companion/virtualcamera/SupportedStreamConfiguration.h"
 #include "aidl/android/companion/virtualcamera/VirtualCameraMetadata.h"
 #include "aidl/android/hardware/camera/common/Status.h"
 #include "aidl/android/hardware/camera/device/BufferCache.h"
-#include "aidl/android/hardware/camera/device/BufferStatus.h"
 #include "aidl/android/hardware/camera/device/CameraMetadata.h"
 #include "aidl/android/hardware/camera/device/CaptureRequest.h"
 #include "aidl/android/hardware/camera/device/HalStream.h"
-#include "aidl/android/hardware/camera/device/NotifyMsg.h"
 #include "aidl/android/hardware/camera/device/RequestTemplate.h"
-#include "aidl/android/hardware/camera/device/ShutterMsg.h"
 #include "aidl/android/hardware/camera/device/Stream.h"
 #include "aidl/android/hardware/camera/device/StreamBuffer.h"
 #include "aidl/android/hardware/camera/device/StreamConfiguration.h"
-#include "aidl/android/hardware/camera/device/StreamRotation.h"
 #include "aidl/android/hardware/graphics/common/BufferUsage.h"
 #include "aidl/android/hardware/graphics/common/PixelFormat.h"
-#include "android/hardware_buffer.h"
 #include "android/native_window_aidl.h"
 #include "fmq/AidlMessageQueue.h"
 #include "system/camera_metadata.h"
 #include "ui/GraphicBuffer.h"
 #include "util/AidlUtil.h"
-#include "util/EglDisplayContext.h"
-#include "util/EglFramebuffer.h"
-#include "util/EglProgram.h"
-#include "util/JpegUtil.h"
+#include "util/EglUtil.h"
 #include "util/MetadataUtil.h"
 #include "util/Util.h"
 
@@ -78,7 +64,6 @@ namespace android {
 namespace companion {
 namespace virtualcamera {
 
-using ::aidl::android::companion::virtualcamera::ICaptureResultConsumer;
 using ::aidl::android::companion::virtualcamera::IVirtualCameraCallback;
 using ::aidl::android::companion::virtualcamera::SupportedStreamConfiguration;
 using ::aidl::android::companion::virtualcamera::VirtualCameraMetadata;
@@ -87,9 +72,12 @@ using ::aidl::android::hardware::camera::device::BufferCache;
 using ::aidl::android::hardware::camera::device::CameraMetadata;
 using ::aidl::android::hardware::camera::device::CameraOfflineSessionInfo;
 using ::aidl::android::hardware::camera::device::CaptureRequest;
+using ::aidl::android::hardware::camera::device::ErrorCode;
+using ::aidl::android::hardware::camera::device::ErrorMsg;
 using ::aidl::android::hardware::camera::device::HalStream;
 using ::aidl::android::hardware::camera::device::ICameraDeviceCallback;
 using ::aidl::android::hardware::camera::device::ICameraOfflineSession;
+using ::aidl::android::hardware::camera::device::NotifyMsg;
 using ::aidl::android::hardware::camera::device::RequestTemplate;
 using ::aidl::android::hardware::camera::device::Stream;
 using ::aidl::android::hardware::camera::device::StreamBuffer;
@@ -103,7 +91,6 @@ using ::android::base::unique_fd;
 namespace {
 
 using namespace std::chrono_literals;
-
 namespace flags = ::android::companion::virtualdevice::flags;
 
 // Size of request/result metadata fast message queue.
@@ -112,8 +99,6 @@ constexpr size_t kMetadataMsgQueueSize = 0;
 
 // Maximum number of buffers to use per single stream.
 constexpr size_t kMaxStreamBuffers = 2;
-
-constexpr int kInvalidStreamId = -1;
 
 camera_metadata_enum_android_control_capture_intent_t requestTemplateToIntent(
     const RequestTemplate type) {
@@ -187,19 +172,56 @@ HalStream getHalStream(const Stream& stream) {
   if (stream.format == PixelFormat::IMPLEMENTATION_DEFINED) {
     // If format is implementation defined we need it to override
     // it with actual format.
-    // TODO(b/301023410) Override with the format based on the
-    // camera configuration, once we support more formats.
-    halStream.overrideFormat = PixelFormat::YCBCR_420_888;
+    // On Cuttlefish/SwiftShader, YUV AHBs are often not supportable by the
+    // client's GPU driver. Fallback to RGBA if YUV target extension is missing.
+    halStream.overrideFormat =
+        !flags::virtual_camera_yuv_target_extension_fallback() ||
+                isYuvTargetExtensionSupported()
+            ? PixelFormat::YCBCR_420_888
+            : PixelFormat::RGBA_8888;
   } else {
     halStream.overrideFormat = stream.format;
   }
   halStream.overrideDataSpace = stream.dataSpace;
 
-  halStream.producerUsage = static_cast<BufferUsage>(
-      static_cast<int64_t>(stream.usage) |
-      static_cast<int64_t>(BufferUsage::CAMERA_OUTPUT) |
-      static_cast<int64_t>(BufferUsage::GPU_RENDER_TARGET) |
-      static_cast<int64_t>(BufferUsage::CPU_WRITE_OFTEN));
+  uint64_t usage = static_cast<uint64_t>(stream.usage) |
+                   static_cast<uint64_t>(BufferUsage::CAMERA_OUTPUT) |
+                   static_cast<uint64_t>(BufferUsage::CPU_WRITE_OFTEN);
+
+  if (isYuvTargetExtensionSupported()) {
+    usage |= static_cast<uint64_t>(BufferUsage::GPU_RENDER_TARGET);
+  } else if (flags::virtual_camera_yuv_target_extension_fallback()) {
+    // If we are in CPU fallback mode, we should NOT have GPU_RENDER_TARGET
+    // for YUV/BLOB streams, as minigbm might reject it when combined with
+    // CAMERA_OUTPUT.
+    if (halStream.overrideFormat == PixelFormat::BLOB ||
+        halStream.overrideFormat == PixelFormat::YCBCR_420_888 ||
+        stream.format == PixelFormat::YV12 ||
+        stream.format == PixelFormat::Y16) {
+      usage &= ~static_cast<uint64_t>(BufferUsage::GPU_RENDER_TARGET);
+    } else {
+      // For RGBA formats (including overridden IMPLEMENTATION_DEFINED),
+      // we still need to render to them via GLES before any CPU conversion.
+      usage |= static_cast<uint64_t>(BufferUsage::GPU_RENDER_TARGET);
+    }
+
+    if (halStream.overrideFormat == PixelFormat::BLOB) {
+      // Bypassing CAMERA_OUTPUT for BLOBs in CPU fallback mode:
+      // Since we are a software producer (using libjpeg on the CPU) rather than
+      // a hardware ISP, using the hardware-level CAMERA_OUTPUT flag is
+      // semantically incorrect here. It forces minigbm/SwiftShader to attempt a
+      // hardware-backed 2D Vulkan texture allocation. Overwriting the usage
+      // entirely allows minigbm to safely allocate raw ashmem instead.
+      usage = static_cast<uint64_t>(BufferUsage::CPU_WRITE_OFTEN) |
+              static_cast<uint64_t>(BufferUsage::CPU_READ_OFTEN) |
+              static_cast<uint64_t>(BufferUsage::SENSOR_DIRECT_DATA);
+    }
+  }
+  halStream.producerUsage = static_cast<BufferUsage>(usage);
+
+  ALOGI("createHalStream: stream id %d, format %d, producerUsage 0x%" PRIx64,
+        stream.id, static_cast<int>(halStream.overrideFormat),
+        static_cast<int64_t>(halStream.producerUsage));
 
   halStream.supportOffline = false;
   return halStream;
@@ -221,30 +243,89 @@ Resolution resolutionFromInputConfig(
   return Resolution(inputConfig.width, inputConfig.height);
 }
 
-std::optional<Resolution> resolutionFromSurface(const sp<Surface> surface) {
-  Resolution res{0, 0};
-  if (surface == nullptr) {
-    ALOGE("%s: Cannot get resolution from null surface", __func__);
+// Search stream configurations from Camera2 and Virtual Camera Owner for a
+// matching pair that enables a direct blob transfer.
+//
+// Return configuration if a direct blob transfer is possible. Otherwise return
+// nullopt if no direct blob transfer is possible
+std::optional<SupportedStreamConfiguration> getExactMatchingBlobStreamConfiguration(
+    const std::vector<Stream>& requestedStreams,
+    const std::vector<SupportedStreamConfiguration>& supportedInputConfigs) {
+  if (requestedStreams.empty()) {
+    ALOGE("%s: requested streams is empty!", __func__);
+    return std::nullopt;
+  }
+  if (supportedInputConfigs.empty()) {
+    ALOGE("%s: supported input configs is empty!", __func__);
     return std::nullopt;
   }
 
-  int status = surface->query(NATIVE_WINDOW_WIDTH, &res.width);
-  if (status != NO_ERROR) {
-    ALOGE("%s: Failed to get width from surface", __func__);
+  // Multiple output streams are only possible with direct blob transfer if the
+  // ImageFormat and resolutions are the same
+  const Stream& firstStream = requestedStreams.front();
+  if (!isBlobStreamConfig(firstStream)) {
     return std::nullopt;
   }
 
-  status = surface->query(NATIVE_WINDOW_HEIGHT, &res.height);
-  if (status != NO_ERROR) {
-    ALOGE("%s: Failed to get height from surface", __func__);
+  bool heterogeneousRequestedStreams = std::any_of(
+      requestedStreams.begin() + 1, requestedStreams.end(),
+      [&firstStream](const Stream& s) {
+        return !areMatchingBlobTypes(firstStream, s) ||
+               firstStream.width != s.width || firstStream.height != s.height;
+      });
+
+  if (heterogeneousRequestedStreams) {
     return std::nullopt;
   }
-  return res;
+
+  auto availableBlobInputStreamConfig = std::find_if(
+      supportedInputConfigs.begin(), supportedInputConfigs.end(),
+      [&firstStream](const SupportedStreamConfiguration& c) {
+        return areMatchingBlobTypes(firstStream, c) &&
+               firstStream.width == c.width && firstStream.height == c.height;
+      });
+
+  if (availableBlobInputStreamConfig == supportedInputConfigs.end()) {
+    return std::nullopt;
+  }
+
+  return *availableBlobInputStreamConfig;
 }
 
 std::optional<SupportedStreamConfiguration> pickInputConfigurationForStreams(
     const std::vector<Stream>& requestedStreams,
     const std::vector<SupportedStreamConfiguration>& supportedInputConfigs) {
+  if (requestedStreams.empty()) {
+    ALOGE("%s: requested streams is empty!", __func__);
+    return std::nullopt;
+  }
+  if (supportedInputConfigs.empty()) {
+    ALOGE("%s: supported input configs is empty!", __func__);
+    return std::nullopt;
+  }
+
+  std::optional<SupportedStreamConfiguration> bestConfig =
+      getExactMatchingBlobStreamConfiguration(requestedStreams,
+                                              supportedInputConfigs);
+
+  if (bestConfig.has_value()) {
+    ALOGI(
+        "%s: direct blob transfer available for requested stream config. "
+        "Attempting to set up direct transfer...",
+        __func__);
+    return bestConfig;
+  }
+
+  // Filter out BLOB input formats since a direct "passthrough" transfer cannot
+  // be established. Past this point, only unencoded inputs can be used, e.g.
+  // i420
+  std::vector<SupportedStreamConfiguration> nonBlobInputConfigs;
+  std::copy_if(supportedInputConfigs.begin(), supportedInputConfigs.end(),
+               std::back_inserter(nonBlobInputConfigs),
+               [](const SupportedStreamConfiguration& config) {
+                 return !isBlobFormat(config.imageFormat);
+               });
+
   Stream maxResolutionStream = getHighestResolutionStream(requestedStreams);
   Resolution maxResolution = resolutionFromStream(maxResolutionStream);
 
@@ -263,8 +344,7 @@ std::optional<SupportedStreamConfiguration> pickInputConfigurationForStreams(
     return pixelCountDiffA < pixelCountDiffB;
   };
 
-  std::optional<SupportedStreamConfiguration> bestConfig;
-  for (const SupportedStreamConfiguration& inputConfig : supportedInputConfigs) {
+  for (const SupportedStreamConfiguration& inputConfig : nonBlobInputConfigs) {
     Resolution inputConfigResolution = resolutionFromInputConfig(inputConfig);
     if (inputConfigResolution < maxResolution ||
         !isApproximatellySameAspectRatio(inputConfigResolution, maxResolution)) {
@@ -276,6 +356,7 @@ std::optional<SupportedStreamConfiguration> pickInputConfigurationForStreams(
     if (!bestConfig.has_value() ||
         isBetterInputConfig(inputConfig, bestConfig.value())) {
       bestConfig = inputConfig;
+      ALOGV("Current Best Config %s", bestConfig.value().toString().c_str());
     }
   }
 
@@ -307,53 +388,84 @@ VirtualCameraSession::VirtualCameraSession(
     : mCameraDevice(cameraDevice),
       mCameraDeviceCallback(cameraDeviceCallback),
       mVirtualCameraClientCallback(virtualCameraClientCallback),
+      mSessionContext(cameraDevice->isMultiInputStreamEnabled(),
+                      [this]() { onSessionError(); }),
       mCurrentInputStreamId(kInvalidStreamId) {
   mRequestMetadataQueue = std::make_unique<RequestMetadataQueue>(
       kMetadataMsgQueueSize, false /* non blocking */);
   if (!mRequestMetadataQueue->isValid()) {
-    ALOGE("%s: invalid request fmq", __func__);
+    ALOGW("%s: invalid request fmq", __func__);
   }
 
   mResultMetadataQueue = std::make_shared<ResultMetadataQueue>(
       kMetadataMsgQueueSize, false /* non blocking */);
   if (!mResultMetadataQueue->isValid()) {
-    ALOGE("%s: invalid result fmq", __func__);
+    ALOGW("%s: invalid result fmq", __func__);
   }
 
- std::shared_ptr<VirtualCameraDevice> virtualCamera = mCameraDevice.lock();
- if (flags::virtual_camera_metadata() && virtualCamera != nullptr &&
-    virtualCamera->isPerFrameCameraMetadataEnabled()) {
-   // create a capture result consumer shared reference and set it in the
-   // session context.
-   mSessionContext.setCaptureResultConsumer(
-       ndk::SharedRefBase::make<VirtualCameraCaptureResultConsumer>());
+  std::shared_ptr<VirtualCameraDevice> virtualCamera = mCameraDevice.lock();
+  if (virtualCamera != nullptr &&
+      virtualCamera->isPerFrameCameraMetadataEnabled()) {
+    // create a capture result consumer shared reference and set it in the
+    // session context.
+    mSessionContext.setCaptureResultConsumer(
+        ndk::SharedRefBase::make<VirtualCameraCaptureResultConsumer>());
   }
 }
 
 ndk::ScopedAStatus VirtualCameraSession::close() {
-  ALOGV("%s", __func__);
-  {
-    std::lock_guard<std::mutex> lock(mLock);
+  ALOGV("%s: isMultiInputStreamEnabled %d", __func__,
+        mSessionContext.isMultiInputStreamEnabled());
 
-    if (mRenderThread != nullptr) {
-      mRenderThread->flush();
-      mRenderThread->stop();
-      mRenderThread = nullptr;
+  if (mSessionContext.isMultiInputStreamEnabled()) {
+    std::set<int> staleStream =
+        mSessionContext.updateOpenStreams(std::map<int, int>());
 
-      if (mVirtualCameraClientCallback != nullptr) {
-        mVirtualCameraClientCallback->onStreamClosed(mCurrentInputStreamId);
+    for (int streamId : staleStream) {
+      notifyInputStreamClosed(streamId);
+    }
+
+    closeUnusedRenderThreads();
+  } else {
+    std::unique_ptr<VirtualCameraRenderThread> renderThread;
+    int streamToClose = kInvalidStreamId;
+    {
+      std::lock_guard<std::mutex> lock(mLock);
+      if (mRenderThread != nullptr) {
+        mRenderThread->flush();
+        // defer the stop of the render thread outside of the lock
+        renderThread = std::move(mRenderThread);
+        mRenderThread = nullptr;
       }
-      mCurrentInputStreamId = kInvalidStreamId;
+
+      if (mCurrentInputStreamId != kInvalidStreamId) {
+        streamToClose = mCurrentInputStreamId;
+        mCurrentInputStreamId = kInvalidStreamId;
+      }
+    }
+
+    if (streamToClose != kInvalidStreamId) {
+      notifyInputStreamClosed(streamToClose);
+    }
+
+    // stop the render thread outside of the lock
+    if (renderThread != nullptr) {
+      renderThread->stop();  // this does a blocking join() in destructor
+    } else {
+      ALOGI("Trying to close a session with no render thread");
     }
   }
 
-  mSessionContext.closeAllStreams();
+  mSessionContext.clearStreams();
   return ndk::ScopedAStatus::ok();
 }
 
 ndk::ScopedAStatus VirtualCameraSession::configureStreams(
     const StreamConfiguration& in_requestedConfiguration,
     std::vector<HalStream>* _aidl_return) {
+  if (isInFatalError()) {
+    return cameraStatus(Status::INTERNAL_ERROR);
+  }
   ALOGV("%s: requestedConfiguration: %s", __func__,
         in_requestedConfiguration.toString().c_str());
 
@@ -370,15 +482,21 @@ ndk::ScopedAStatus VirtualCameraSession::configureStreams(
   mSessionContext.removeStreamsNotInStreamConfiguration(
       in_requestedConfiguration);
 
-  auto& streams = in_requestedConfiguration.streams;
-  auto& halStreams = *_aidl_return;
+  if (in_requestedConfiguration.streams.empty()) {
+    ALOGE("%s: Requested configuration has no streams.", __func__);
+    close();
+    return cameraStatus(Status::ILLEGAL_ARGUMENT);
+  }
+
+  const std::vector<Stream>& streams = in_requestedConfiguration.streams;
+  std::vector<HalStream>& halStreams = *_aidl_return;
   halStreams.clear();
   halStreams.resize(in_requestedConfiguration.streams.size());
 
   if (!virtualCamera->isStreamCombinationSupported(in_requestedConfiguration)) {
     ALOGE(
-        "%s: Requested stream configuration is not supported, closing existing "
-        "session",
+        "%s: Requested stream configuration is not supported, closing "
+        "existing session",
         __func__);
     close();
     return cameraStatus(Status::ILLEGAL_ARGUMENT);
@@ -387,73 +505,107 @@ ndk::ScopedAStatus VirtualCameraSession::configureStreams(
   sp<Surface> inputSurface = nullptr;
   int inputStreamId = -1;
   std::optional<SupportedStreamConfiguration> inputConfig;
+  std::unique_ptr<VirtualCameraRenderThread> renderThread;
   {
     std::lock_guard<std::mutex> lock(mLock);
     for (int i = 0; i < in_requestedConfiguration.streams.size(); ++i) {
       halStreams[i] = getHalStream(streams[i]);
       if (mSessionContext.initializeStream(streams[i])) {
-        ALOGV("Configured new stream: %s", streams[i].toString().c_str());
+        ALOGV("Configured new output stream: %s", streams[i].toString().c_str());
       }
     }
-
-    inputConfig = pickInputConfigurationForStreams(
-        streams, virtualCamera->getInputConfigs());
-    if (!inputConfig.has_value()) {
-      ALOGE(
-          "%s: Failed to pick any input configuration for stream configuration "
-          "request: %s",
-          __func__, in_requestedConfiguration.toString().c_str());
-      return cameraStatus(Status::ILLEGAL_ARGUMENT);
-    }
-
-    if (mRenderThread != nullptr) {
-      // If there's already a render thread, it means this is not a first
-      // configuration call. If the surface has the same resolution and pixel
-      // format as the picked config, we don't need to do anything, the current
-      // render thread is capable of serving new set of configuration. However
-      // if it differs, we need to discard the current surface and
-      // reinitialize the render thread.
-
-      std::optional<Resolution> currentInputResolution =
-          resolutionFromSurface(mRenderThread->getInputSurface());
-      if (currentInputResolution.has_value() &&
-          *currentInputResolution == resolutionFromInputConfig(*inputConfig)) {
-        ALOGI(
-            "%s: Newly configured set of streams matches existing client "
-            "surface (%dx%d)",
-            __func__, currentInputResolution->width,
-            currentInputResolution->height);
-        return ndk::ScopedAStatus::ok();
-      }
-
-      if (mVirtualCameraClientCallback != nullptr) {
-        mVirtualCameraClientCallback->onStreamClosed(mCurrentInputStreamId);
-      }
-
-      ALOGV(
-          "%s: Newly requested output streams are not suitable for "
-          "pre-existing surface (%dx%d), creating new surface (%dx%d)",
-          __func__, currentInputResolution->width,
-          currentInputResolution->height, inputConfig->width,
-          inputConfig->height);
-
-      mRenderThread->flush();
-      mRenderThread->stop();
-    }
-
-    mRenderThread = std::make_unique<VirtualCameraRenderThread>(
-        mSessionContext, resolutionFromInputConfig(*inputConfig),
-        virtualCamera->getMaxInputResolution(), mCameraDeviceCallback);
-    mRenderThread->start();
-    inputSurface = mRenderThread->getInputSurface();
-    inputStreamId = mCurrentInputStreamId =
-        virtualCamera->allocateInputStreamId();
   }
+
+  // Multi Stream configuration
+  if (mSessionContext.isMultiInputStreamEnabled()) {
+    ALOGV("Multi input streams configuration");
+    configureMultiStream(virtualCamera, in_requestedConfiguration, &halStreams);
+  } else {
+    ALOGV("Single input stream configuration");
+    int streamToClose = kInvalidStreamId;
+    {
+      std::lock_guard<std::mutex> lock(mLock);
+      inputConfig = pickInputConfigurationForStreams(
+          streams, virtualCamera->getInputConfigs());
+      if (!inputConfig.has_value()) {
+        ALOGE(
+            "%s: Failed to pick any input configuration for stream "
+            "configuration request: %s",
+            __func__, in_requestedConfiguration.toString().c_str());
+        return cameraStatus(Status::ILLEGAL_ARGUMENT);
+      }
+
+      if (mRenderThread != nullptr) {
+        // If there's already a render thread, it means this is not a first
+        // configuration call. If the surface has the same resolution and pixel
+        // format as the picked config, we don't need to do anything, the current
+        // render thread is capable of serving new set of configuration. However
+        // if it differs, we need to discard the current surface and
+        // reinitialize the render thread.
+
+        Resolution currentInputResolution = mRenderThread->getInputResolution();
+        if (currentInputResolution == resolutionFromInputConfig(*inputConfig)) {
+          // BLOB types must match (if applicable), otherwise the existing
+          // surface cannot be reused and must be regenerated
+          if ((isBlobFormat(mRenderThread->getImageFormat()) ||
+               isBlobFormat(inputConfig->imageFormat)) &&
+              mRenderThread->getImageFormat() != inputConfig->imageFormat) {
+            ALOGI(
+                "%s: render thread currently configured for BLOB (format=0x%x) "
+                "but input configuration has format=0x%x",
+                __func__, mRenderThread->getImageFormat(),
+                inputConfig->imageFormat);
+          } else {
+            ALOGI(
+                "%s: Newly configured set of streams matches existing client "
+                "surface (%dx%d)",
+                __func__, currentInputResolution.width,
+                currentInputResolution.height);
+            return ndk::ScopedAStatus::ok();
+          }
+        }
+
+        streamToClose = mCurrentInputStreamId;
+        mCurrentInputStreamId = kInvalidStreamId;
+
+        ALOGV(
+            "%s: Newly requested output streams are not suitable for "
+            "pre-existing surface (%dx%d), creating new surface (%dx%d)",
+            __func__, currentInputResolution.width,
+            currentInputResolution.height, inputConfig->width,
+            inputConfig->height);
+
+        mRenderThread->flush();
+        // defer the stop of the render thread outside of the lock
+        renderThread = std::move(mRenderThread);
+        mRenderThread = nullptr;
+      }
+    }
+
+    if (streamToClose != kInvalidStreamId) {
+      notifyInputStreamClosed(streamToClose);
+    }
+
+    {
+      std::lock_guard<std::mutex> lock(mLock);
+      mRenderThread = std::make_unique<VirtualCameraRenderThread>(
+          mSessionContext, inputConfig->index, inputConfig->imageFormat,
+          resolutionFromInputConfig(*inputConfig),
+          virtualCamera->getMaxInputResolution(), mCameraDeviceCallback);
+
+      if (!mRenderThread->start()) {
+        ALOGE("%s: failed to start render thread", __func__);
+        return cameraStatus(Status::ILLEGAL_ARGUMENT);
+      }
+
+      inputSurface = mRenderThread->getInputSurface();
+      inputStreamId = mCurrentInputStreamId = inputConfig->index;
+    }
+  }  // end single stream config
 
   // The onConfigureSession is oneway async, just informs the VD owner of
   // the session params
-  if (flags::virtual_camera_metadata() &&
-      mVirtualCameraClientCallback != nullptr) {
+  if (mVirtualCameraClientCallback != nullptr) {
     VirtualCameraMetadata sessionParamsMetadata;
     status_t ret = convertDeviceToVirtualCameraMetadata(
         in_requestedConfiguration.sessionParams, sessionParamsMetadata);
@@ -461,8 +613,8 @@ ndk::ScopedAStatus VirtualCameraSession::configureStreams(
       ALOGE("Failed to convert device to virtual session parameters!");
     }
 
-    mVirtualCameraClientCallback->onConfigureSession(sessionParamsMetadata,
-                                                     mSessionContext.getCaptureResultConsumer());
+    mVirtualCameraClientCallback->onConfigureSession(
+        sessionParamsMetadata, mSessionContext.getCaptureResultConsumer());
   }
 
   if (mVirtualCameraClientCallback != nullptr && inputSurface != nullptr) {
@@ -471,21 +623,147 @@ ndk::ScopedAStatus VirtualCameraSession::configureStreams(
     // create single texture.
     mVirtualCameraClientCallback->onStreamConfigured(
         inputStreamId, aidl::android::view::Surface(inputSurface.get()),
-        inputConfig->width, inputConfig->height, inputConfig->pixelFormat);
+        inputConfig->width, inputConfig->height, inputConfig->imageFormat);
+  }
+
+  // stop the render thread outside of the lock since it does a join() in its
+  // destructor
+  if (renderThread != nullptr) {
+    renderThread->stop();
   }
 
   return ndk::ScopedAStatus::ok();
 }
 
+ndk::ScopedAStatus VirtualCameraSession::configureMultiStream(
+    const std::shared_ptr<VirtualCameraDevice> virtualCamera,
+    const StreamConfiguration& requestedConfiguration,
+    std::vector<HalStream>* halStreams) {
+  (void)halStreams;
+
+  std::map<int, int> outputToInputStreamMap;
+
+  // If a currently-active stream is not included in streamList, the HAL may
+  // safely remove any references to that stream. It must not be reused in a
+  // later configureStreams() call by the framework, and all the gralloc
+  // buffers for it must be freed after the configureStreams() call returns.
+
+  // Check if we have an input surface with the desired resolution
+  for (auto& stream : requestedConfiguration.streams) {
+    std::optional<SupportedStreamConfiguration> inputConfig =
+        pickInputConfigurationForStreams(std::vector<Stream>{stream},
+                                         virtualCamera->getInputConfigs());
+
+    ALOGV("configureMultiStream: inputConfig: %s",
+          inputConfig->toString().c_str());
+
+    if (inputConfig.has_value()) {
+      // The virtual camera owner declared an input stream matching the
+      // requested output stream
+      std::lock_guard<std::mutex> lock(mLock);
+
+      // Let's check if we already started a thread to read from this input surface
+      if (!mRenderThreads.contains(inputConfig->index)) {
+        createRenderThread(*virtualCamera, *inputConfig);
+      }
+
+      outputToInputStreamMap[stream.id] = inputConfig->index;
+
+      VirtualCameraRenderThread* renderThread =
+          mRenderThreads[inputConfig->index].get();
+
+      renderThread->flush();
+    } else {
+      ALOGV("No input configuration found for %dx%d:%d", stream.width,
+            stream.height, static_cast<int32_t>(stream.format));
+    }
+  }
+
+  // We pass the list of streams we have just opened or that we want
+  // to keep open, and we get the list of streams we need to close.
+  std::set<int> staleInputStreams =
+      mSessionContext.updateOpenStreams(outputToInputStreamMap);
+
+  for (int streamId : staleInputStreams) {
+    notifyInputStreamClosed(streamId);
+  }
+
+  // Now that the streams are closed, we can close the renderThread that were
+  // using the closed streams
+  closeUnusedRenderThreads();
+
+  return ndk::ScopedAStatus::ok();
+}
+
+void VirtualCameraSession::createRenderThread(
+    VirtualCameraDevice& virtualCamera,
+    SupportedStreamConfiguration& inputConfig) {
+  ALOGV("Creating new thread for inputConfig index: %d", inputConfig.index);
+  std::unique_ptr<VirtualCameraRenderThread> newThread =
+      std::make_unique<VirtualCameraRenderThread>(
+          mSessionContext, inputConfig.index, inputConfig.imageFormat,
+          resolutionFromInputConfig(inputConfig),
+          virtualCamera.getMaxInputResolution(), mCameraDeviceCallback);
+  newThread->start();
+
+  if (mVirtualCameraClientCallback != nullptr) {
+    ALOGV("calling onStreamConfigured for inputConfig: %s",
+          inputConfig.toString().c_str());
+
+    mVirtualCameraClientCallback->onStreamConfigured(
+        inputConfig.index,
+        aidl::android::view::Surface(newThread->getInputSurface().get()),
+        inputConfig.width, inputConfig.height, inputConfig.imageFormat);
+  }
+  mRenderThreads[inputConfig.index] = std::move(newThread);
+}
+
+void VirtualCameraSession::closeUnusedRenderThreads() {
+  // Remove render threads that are no longer needed
+  std::vector<std::unique_ptr<VirtualCameraRenderThread>> threadsToStop;
+  {
+    std::lock_guard<std::mutex> lock(mLock);
+    const std::set<int> usedInputStreamIds =
+        mSessionContext.getUsedInputStreamIds();
+    auto it = mRenderThreads.begin();
+    while (it != mRenderThreads.end()) {
+      auto& [streamId, renderThread] = *it;
+      if (usedInputStreamIds.find(streamId) == usedInputStreamIds.end()) {
+        ALOGV("Closing thread for input stream %d", streamId);
+        threadsToStop.push_back(std::move(it->second));
+        it = mRenderThreads.erase(it);
+      } else {
+        ++it;
+      }
+    }
+  }
+
+  for (auto& renderThread : threadsToStop) {
+    renderThread->flush();
+    renderThread->stop();
+  }
+}
+
+void VirtualCameraSession::notifyInputStreamClosed(const int streamId) {
+  if (mVirtualCameraClientCallback != nullptr) {
+    ALOGV("notifyInputStreamClosed: notifying client of closed input stream %d",
+          streamId);
+    mVirtualCameraClientCallback->onStreamClosed(streamId);
+  }
+}
+
 ndk::ScopedAStatus VirtualCameraSession::constructDefaultRequestSettings(
     RequestTemplate in_type, CameraMetadata* _aidl_return) {
+  if (isInFatalError()) {
+    return cameraStatus(Status::INTERNAL_ERROR);
+  }
   ALOGV("%s: type %d", __func__, static_cast<int32_t>(in_type));
 
   std::shared_ptr<VirtualCameraDevice> camera = mCameraDevice.lock();
   if (camera == nullptr) {
     ALOGW(
-        "%s: constructDefaultRequestSettings called on already unregistered "
-        "camera",
+        "%s: constructDefaultRequestSettings called on already "
+        "unregistered camera",
         __func__);
     return cameraStatus(Status::CAMERA_DISCONNECTED);
   }
@@ -513,10 +791,15 @@ ndk::ScopedAStatus VirtualCameraSession::constructDefaultRequestSettings(
 }
 
 ndk::ScopedAStatus VirtualCameraSession::flush() {
+  if (isInFatalError()) {
+    return cameraStatus(Status::INTERNAL_ERROR);
+  }
+  int flushFrame = mMaxFrameToFlush.exchange(-1, std::memory_order_relaxed);
+
   ALOGV("%s", __func__);
   std::lock_guard<std::mutex> lock(mLock);
   if (mRenderThread != nullptr) {
-    mRenderThread->flush();
+    mRenderThread->flush(flushFrame);
   }
   return ndk::ScopedAStatus::ok();
 }
@@ -555,7 +838,6 @@ ndk::ScopedAStatus VirtualCameraSession::processCaptureRequest(
     const std::vector<CaptureRequest>& in_requests,
     const std::vector<BufferCache>& in_cachesToRemove, int32_t* _aidl_return) {
   ALOGV("%s: request count: %zu", __func__, in_requests.size());
-
   if (!in_cachesToRemove.empty()) {
     mSessionContext.removeBufferCaches(in_cachesToRemove);
   }
@@ -563,6 +845,9 @@ ndk::ScopedAStatus VirtualCameraSession::processCaptureRequest(
   for (const auto& captureRequest : in_requests) {
     auto status = processCaptureRequest(captureRequest);
     if (!status.isOk()) {
+      ALOGE("%s failed to process request frameNumber:%d status:%s %s",
+            __func__, captureRequest.frameNumber,
+            status.getDescription().c_str(), status.getMessage());
       return status;
     }
   }
@@ -599,9 +884,9 @@ ndk::ScopedAStatus VirtualCameraSession::switchToOffline(
 
 ndk::ScopedAStatus VirtualCameraSession::repeatingRequestEnd(
     int32_t in_frameNumber, const std::vector<int32_t>& in_streamIds) {
-  ALOGV("%s", __func__);
-  (void)in_frameNumber;
+  ALOGV("[%s] frameNumber:%d", __func__, in_frameNumber);
   (void)in_streamIds;
+  mMaxFrameToFlush.store(in_frameNumber, std::memory_order_relaxed);
   return ndk::ScopedAStatus::ok();
 }
 
@@ -612,21 +897,25 @@ std::set<int> VirtualCameraSession::getStreamIds() const {
 ndk::ScopedAStatus VirtualCameraSession::processCaptureRequest(
     const CaptureRequest& request) {
   ALOGV("%s: CaptureRequest { frameNumber:%d }", __func__, request.frameNumber);
+  if (isInFatalError()) {
+    return cameraStatus(Status::INTERNAL_ERROR);
+  }
 
   std::shared_ptr<ICameraDeviceCallback> cameraCallback = nullptr;
   RequestSettings requestSettings;
   int currentInputStreamId;
+  std::set<int> inputStreamIds;
   {
     std::lock_guard<std::mutex> lock(mLock);
 
-    // If metadata is empty, last received metadata applies, if it's non-empty
-    // update it.
+    // If metadata is empty, last received metadata applies, if it's
+    // non-empty update it.
     if (!request.settings.metadata.empty()) {
       mCurrentRequestMetadata = request.settings;
     }
 
-    // We don't have any metadata for this request - this means we received none
-    // in first request, this is an error state.
+    // We don't have any metadata for this request - this means we received
+    // none in first request, this is an error state.
     if (mCurrentRequestMetadata.metadata.empty()) {
       return cameraStatus(Status::ILLEGAL_ARGUMENT);
     }
@@ -659,15 +948,49 @@ ndk::ScopedAStatus VirtualCameraSession::processCaptureRequest(
 
   {
     std::lock_guard<std::mutex> lock(mLock);
-    if (mRenderThread == nullptr) {
-      ALOGE(
-          "%s: processCaptureRequest (frameNumber %d)called before configure "
-          "(render thread not initialized)",
-          __func__, request.frameNumber);
+
+    // Double check fatal error state while holding the lock to prevent
+    // race conditions during teardown.
+    if (isInFatalError()) {
       return cameraStatus(Status::INTERNAL_ERROR);
     }
-    mRenderThread->enqueueTask(std::make_unique<ProcessCaptureRequestTask>(
-        request.frameNumber, taskBuffers, requestSettings));
+
+    if (!mSessionContext.isMultiInputStreamEnabled()) {
+      if (mRenderThread == nullptr) {
+        ALOGE(
+            "%s: processCaptureRequest (frameNumber %d) called before "
+            "configure "
+            "(render thread not initialized)",
+            __func__, request.frameNumber);
+        return cameraStatus(Status::INTERNAL_ERROR);
+      }
+      mRenderThread->enqueueTask(std::make_unique<ProcessCaptureRequestTask>(
+          request.frameNumber, taskBuffers, requestSettings));
+    } else {
+      mSessionContext.enqueueFrame(request.frameNumber);
+
+      // Map from inputStreamId to the buffers that should be filled by it.
+      std::map<int, std::vector<CaptureRequestBuffer>> inputStreamToBuffersMap;
+      for (const StreamBuffer& streamBuffer : request.outputBuffers) {
+        int inputStreamId = mSessionContext.getInputStreamIdForOutputStreamId(
+            streamBuffer.streamId);
+        if (inputStreamId == kInvalidStreamId) {
+          return cameraStatus(Status::ILLEGAL_ARGUMENT);
+        }
+        inputStreamToBuffersMap[inputStreamId].emplace_back(
+            streamBuffer.streamId, streamBuffer.bufferId,
+            importFence(streamBuffer.acquireFence));
+        inputStreamIds.insert(inputStreamId);
+      }
+
+      for (auto& [inputStreamId, buffers] : inputStreamToBuffersMap) {
+        ALOGV("%s, adding render task for renderThread:%d", __func__,
+              inputStreamId);
+        mRenderThreads[inputStreamId]->enqueueTask(
+            std::make_unique<ProcessCaptureRequestTask>(
+                request.frameNumber, buffers, requestSettings));
+      }
+    }
   }
 
   if (mVirtualCameraClientCallback != nullptr) {
@@ -678,32 +1001,134 @@ ndk::ScopedAStatus VirtualCameraSession::processCaptureRequest(
     }
 
     std::optional<VirtualCameraMetadata> captureRequestSettings;
-    if (flags::virtual_camera_metadata() &&
-        virtualCamera->isPerFrameCameraMetadataEnabled()) {
+    if (virtualCamera->isPerFrameCameraMetadataEnabled()) {
       VirtualCameraMetadata virtualCameraMetadata;
       // Send the settings of the CaptureRequest as VirtualCameraMetadata
       status_t ret = convertDeviceToVirtualCameraMetadata(
           request.settings, virtualCameraMetadata);
       if (ret != OK) {
-        ALOGE("Failed to convert device to virtual capture request settings!");
+        ALOGE(
+            "Failed to convert device to virtual capture request "
+            "settings!");
       }
       captureRequestSettings = virtualCameraMetadata;
     }
-    ndk::ScopedAStatus status =
-        mVirtualCameraClientCallback->onProcessCaptureRequest(
-            currentInputStreamId, request.frameNumber, captureRequestSettings);
-    if (!status.isOk()) {
-      ALOGE(
-          "Failed to invoke onProcessCaptureRequest client callback for frame "
-          "%d. Flag virtual_camera_metadata enabled: %s. "
-          "PerFrameCameraMetadataEnabled %s.",
-          request.frameNumber,
-          flags::virtual_camera_metadata() ? "true" : "false",
-          virtualCamera->isPerFrameCameraMetadataEnabled() ? "true" : "false");
+
+    if (!mSessionContext.isMultiInputStreamEnabled()) {
+      ndk::ScopedAStatus status =
+          mVirtualCameraClientCallback->onProcessCaptureRequest(
+              currentInputStreamId, request.frameNumber, captureRequestSettings);
+      if (!status.isOk()) {
+        ALOGE(
+            "Failed to invoke onProcessCaptureRequest client callback for "
+            "frame:%d currentInputStreamId:%d."
+            "PerFrameCameraMetadataEnabled:%s. (error status:%s)",
+            request.frameNumber, currentInputStreamId,
+            virtualCamera->isPerFrameCameraMetadataEnabled() ? "true" : "false",
+            status.getDescription().c_str());
+      }
+    } else {
+      for (int streamId : inputStreamIds) {
+        ndk::ScopedAStatus status =
+            mVirtualCameraClientCallback->onProcessCaptureRequest(
+                streamId, request.frameNumber, captureRequestSettings);
+        if (!status.isOk()) {
+          ALOGE(
+              "Failed to invoke onProcessCaptureRequest client callback "
+              "for stream:%d, frame:%d. PerFrameCameraMetadataEnabled:%s.",
+              streamId, request.frameNumber,
+              virtualCamera->isPerFrameCameraMetadataEnabled() ? "enabled"
+                                                               : "disabled");
+        }
+      }
     }
   }
 
   return ndk::ScopedAStatus::ok();
+}
+
+void VirtualCameraSession::onSessionError() {
+  ALOGW("Camera session error, notifying framework and stopping all streams.");
+  std::vector<int> streamsToClose;
+  {
+    std::lock_guard<std::mutex> lock(mLock);
+    // Don't call session close() since that removes the mThread(s) references,
+    // hence calling the render thread destructor(s). If this is called from the
+    // same thread, the join() from the destructor can deadlock. Flush the
+    // single-stream render thread if it's being used.
+    if (mRenderThread != nullptr) {
+      mRenderThread->flush();
+      mRenderThread->stop();
+    }
+    // Flush all multi-stream render threads if they are being used.
+    for (auto& [_, thread] : mRenderThreads) {
+      thread->flush();
+      thread->stop();
+    }
+
+    if (mSessionContext.isMultiInputStreamEnabled()) {
+      std::set<int> openStreams =
+          mSessionContext.updateOpenStreams(std::map<int, int>());
+      streamsToClose.assign(openStreams.begin(), openStreams.end());
+    } else {
+      if (mCurrentInputStreamId != kInvalidStreamId) {
+        streamsToClose.push_back(mCurrentInputStreamId);
+        mCurrentInputStreamId = kInvalidStreamId;
+      }
+    }
+  }
+
+  for (int streamId : streamsToClose) {
+    notifyInputStreamClosed(streamId);
+  }
+
+  mSessionContext.clearStreams();
+
+  sendDeviceErrorMsg();
+}
+
+void VirtualCameraSession::sendDeviceErrorMsg() {
+  sendErrorMsg(-1, -1, ErrorCode::ERROR_DEVICE);
+}
+
+void VirtualCameraSession::sendErrorMsg(int32_t streamId, int32_t frameId,
+                                        ErrorCode errorCode) {
+  std::shared_ptr<ICameraDeviceCallback> cameraDeviceCallback;
+  {
+    std::lock_guard<std::mutex> lock(mLock);
+    cameraDeviceCallback = mCameraDeviceCallback;
+  }
+
+  if (cameraDeviceCallback != nullptr) {
+    NotifyMsg msg;
+    msg.set<NotifyMsg::Tag::error>(ErrorMsg{.frameNumber = frameId,
+                                            .errorStreamId = streamId,
+                                            .errorCode = errorCode});
+    cameraDeviceCallback->notify({msg});
+  }
+}
+
+void VirtualCameraSession::onNotifyRequestError(int32_t frameId) {
+  if (frameId < 0) {
+    ALOGW("%s: ignoring error notification for invalid frameId %d", __func__,
+          frameId);
+    return;
+  }
+
+  // Per frame errors are sent through the VirtualCameraRenderThread processing
+  std::lock_guard<std::mutex> lock(mLock);
+
+  if (!mSessionContext.isMultiInputStreamEnabled()) {
+    if (mRenderThread != nullptr) {
+      mRenderThread->enqueueError(frameId);
+    }
+  } else {
+    for (auto& [id, renderThread] : mRenderThreads) {
+      if (renderThread != nullptr) {
+        renderThread->enqueueError(frameId);
+      }
+    }
+  }
 }
 
 }  // namespace virtualcamera

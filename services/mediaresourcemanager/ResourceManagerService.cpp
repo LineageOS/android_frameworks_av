@@ -605,6 +605,9 @@ Status ResourceManagerService::reclaimResource(const ClientInfoParcel& clientInf
         return Status::ok();
     }
 
+    // log resource availability status
+    logResourceAvailability(clientInfo, false /* codec not started yet */, resources);
+
     std::vector<ClientInfo> targetClients;
     if (getTargetClients(clientInfo, resources, targetClients)) {
         // Reclaim all the target clients.
@@ -912,6 +915,15 @@ Status ResourceManagerService::reclaimResourcesFromClientsPendingRemoval(int32_t
     return Status::ok();
 }
 
+Status ResourceManagerService::setClientHandle(const ClientInfoParcel& clientInfo,
+                                               const ::ndk::SpAIBinder& clientHandle) {
+    (void)clientInfo;
+    (void)clientHandle;
+
+    // Not implemented
+    return Status::ok();
+}
+
 bool ResourceManagerService::getPriority_l(int pid, int* priority) const {
     int newPid = pid;
 
@@ -1110,6 +1122,24 @@ Status ResourceManagerService::getMediaResourceUsageReport(
     // Not implemented
     if (resources) {
         resources->clear();
+    }
+    return Status::ok();
+}
+
+Status ResourceManagerService::registerSystemResource(
+        const std::vector<MediaResourceParcel>& resources) {
+    (void)resources;
+    // Not implemented
+    return Status::ok();
+}
+
+Status ResourceManagerService::checkResourceAvailability(
+        const std::vector<MediaResourceParcel>& resourcesNeeded,
+        bool* _aidl_return) {
+    (void)resourcesNeeded;
+    // Not implemented
+    if (_aidl_return) {
+        *_aidl_return = false;
     }
     return Status::ok();
 }

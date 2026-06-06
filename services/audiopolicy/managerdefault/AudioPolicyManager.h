@@ -194,16 +194,17 @@ public:
          * Set the volume index for a given volume group and device.
          *
          * @param groupId the volume group id
+         * @param uid to consider
          * @param index the volume index to set
          * @param muted state of the volume group
          * @param device the device to set the volume index for
          * @return NO_ERROR if the call is successful, otherwise an error code
          */
-        virtual status_t setVolumeIndexForGroup(volume_group_t groupId, int index,
+        virtual status_t setVolumeIndexForGroup(volume_group_t groupId, uid_t uid, int index,
                 bool muted, audio_devices_t device);
 
         /**
-         * Get the volume index for a given volume group and device.
+         * Get the volume index for a given volume group.
          *
          * @param groupId the volume group id
          * @param index the volume index to get
@@ -258,14 +259,15 @@ public:
                                 const DeviceTypeSet& deviceTypes) const;
 
         // return the strategy corresponding to a given stream type
-        virtual product_strategy_t getStrategyForStream(audio_stream_type_t stream)
+        virtual product_strategy_t getStrategyForStream(audio_stream_type_t stream, uid_t uid)
         {
-            return streamToStrategy(stream);
+            return streamToStrategy(stream, uid);
         }
-        product_strategy_t streamToStrategy(audio_stream_type_t stream) const
+
+        product_strategy_t streamToStrategy(audio_stream_type_t stream, uid_t uid = 0) const
         {
             auto attributes = mEngine->getAttributesForStreamType(stream);
-            return mEngine->getProductStrategyForAttributes(attributes);
+            return mEngine->getProductStrategyForAttributes(attributes, uid);
         }
 
         /**
@@ -290,15 +292,15 @@ public:
          *    (from the default Engine::getOutputDevicesForAttributes() implementation).
          *
          * @param attributes to be considered
+         * @param uid to be considered
+         * @param forVolume  true if the devices are to be associated with current device volume.
          * @param devices    an AudioDeviceTypeAddrVector container passed in that
          *                   will be filled on success.
-         * @param forVolume  true if the devices are to be associated with current device volume.
          * @return           NO_ERROR on success.
          */
         virtual status_t getDevicesForAttributes(
-                const audio_attributes_t &attributes,
-                AudioDeviceTypeAddrVector *devices,
-                bool forVolume);
+                const audio_attributes_t &attributes, uid_t uid, bool forVolume,
+                AudioDeviceTypeAddrVector *devices);
 
         virtual audio_io_handle_t getOutputForEffect(const effect_descriptor_t *desc = NULL);
         virtual status_t registerEffect(const effect_descriptor_t *desc,
@@ -335,8 +337,7 @@ public:
 
         virtual status_t listAudioPorts(audio_port_role_t role,
                                         audio_port_type_t type,
-                                        unsigned int *num_ports,
-                                        struct audio_port_v7 *ports,
+                                        std::vector<audio_port_v7>& ports,
                                         unsigned int *generation);
                 status_t listDeclaredDevicePorts(media::AudioPortRole role,
                                                  std::vector<media::AudioPortFw>* result) override;
@@ -346,8 +347,7 @@ public:
                                            uid_t uid);
         virtual status_t releaseAudioPatch(audio_patch_handle_t handle,
                                               uid_t uid);
-        virtual status_t listAudioPatches(unsigned int *num_patches,
-                                          struct audio_patch *patches,
+        virtual status_t listAudioPatches(std::vector<audio_patch>& patches,
                                           unsigned int *generation);
         virtual status_t setAudioPortConfig(const struct audio_port_config *config);
 
@@ -452,11 +452,22 @@ public:
             return mEngine->listAudioProductStrategies(strategies);
         }
 
+        virtual status_t setProductStrategiesZoneIdForUserId(userid_t userId, int zoneId)
+        {
+            return mEngine->setProductStrategiesZoneIdForUserId(userId, zoneId);
+        }
+
+        virtual status_t resetProductStrategiesZoneIdForUserId(userid_t userId)
+        {
+            return mEngine->resetProductStrategiesZoneIdForUserId(userId);
+        }
+
         virtual status_t getProductStrategyFromAudioAttributes(
                 const audio_attributes_t &aa, product_strategy_t &productStrategy,
                 bool fallbackOnDefault)
         {
-            productStrategy = mEngine->getProductStrategyForAttributes(aa, fallbackOnDefault);
+            productStrategy = mEngine->getProductStrategyForAttributes(aa, /* uid */ 0,
+                    fallbackOnDefault);
             return (fallbackOnDefault && productStrategy == PRODUCT_STRATEGY_NONE) ?
                     BAD_VALUE : NO_ERROR;
         }
@@ -487,10 +498,12 @@ public:
         virtual status_t releaseSpatializerOutput(audio_io_handle_t output);
 
         virtual audio_direct_mode_t getDirectPlaybackSupport(const audio_attributes_t *attr,
+                                                             uid_t uid,
                                                              const audio_config_t *config);
 
         virtual status_t getDirectProfilesForAttributes(const audio_attributes_t* attr,
-                                                         AudioProfileVector& audioProfiles);
+                                                        uid_t uid,
+                                                        AudioProfileVector& audioProfiles);
 
         status_t getSupportedMixerAttributes(
                 audio_port_handle_t portId,
@@ -502,6 +515,7 @@ public:
                 const audio_mixer_attributes_t* mixerAttributes) override;
         status_t getPreferredMixerAttributes(const audio_attributes_t* attr,
                                              audio_port_handle_t portId,
+                                             uid_t uid,
                                              audio_mixer_attributes_t* mixerAttributes) override;
         status_t clearPreferredMixerAttributes(const audio_attributes_t* attr,
                                                audio_port_handle_t portId,
@@ -517,6 +531,15 @@ public:
         status_t getMmapPolicyForDevice(
                 media::audio::common::AudioMMapPolicyType policyType,
                 media::audio::common::AudioMMapPolicyInfo *policyInfo) override;
+
+        status_t getFlushFromFrameSupport(
+                const audio_config_base_t& config,
+                const audio_attributes_t& attr,
+                uid_t uid,
+                audio_output_flags_t flags,
+                media::audio::common::FlushFromFrameSupport* support) override;
+
+        status_t useMmapForPcmOffload(bool* result) override;
 
         status_t initialize();
 
@@ -581,10 +604,10 @@ protected:
          * fallbackOnDefault is set or none.
          */
         VolumeSource toVolumeSource(
-            const audio_attributes_t &attributes, bool fallbackOnDefault = true) const
+            const audio_attributes_t &attributes, uid_t uid, bool fallbackOnDefault = true) const
         {
             return toVolumeSource(mEngine->getVolumeGroupForAttributes(
-                attributes, fallbackOnDefault));
+                attributes, uid, fallbackOnDefault));
         }
         VolumeSource toVolumeSource(
             audio_stream_type_t stream, bool fallbackOnDefault = true) const
@@ -702,18 +725,11 @@ protected:
 
         void setVoiceVolume(int index, IVolumeCurves &curves, bool isVoiceVolSrc, int delayMs);
 
-        // returns true if the supplied set of volume source and devices are consistent with
-        // call volume rules:
-        // if Bluetooth SCO and voice call use different volume curves:
-        // - do not apply voice call volume if Bluetooth SCO is used for call
-        // - do not apply Bluetooth SCO volume if SCO or Hearing Aid is not used for call.
-        // Also updates the booleans isVoiceVolSrc and isBtScoVolSrc according to the
+        // Updates the booleans isVoiceVolSrc and isBtScoVolSrc according to the
         // volume source supplied.
-        bool isVolumeConsistentForCalls(VolumeSource volumeSource,
-                                       const DeviceTypeSet& deviceTypes,
-                                       bool& isVoiceVolSrc,
-                                       bool& isBtScoVolSrc,
-                                       const char* caller);
+        void updateVoiceBtScoVolumeSrcForCalls(VolumeSource volumeSource,
+                                              bool& isVoiceVolSrc,
+                                              bool& isBtScoVolSrc);
         // apply all stream volumes to the specified output and device
         void applyStreamVolumes(const sp<AudioOutputDescriptor>& outputDesc,
                                 const DeviceTypeSet& deviceTypes,
@@ -784,7 +800,7 @@ protected:
         // if 'onOutputsChecked' callback is provided, it is executed after the outputs
         // check via 'checkOutputForAllStrategies'. If the callback returns 'true',
         // A2DP suspend status is rechecked.
-        void checkForDeviceAndOutputChanges(std::function<bool()> onOutputsChecked = nullptr);
+        void checkForDeviceAndOutputChanges(std::function<void()> onOutputsChecked = nullptr);
 
         /**
          * @brief updates routing for all outputs (including call if call in progress).
@@ -802,6 +818,11 @@ protected:
                                            const sp<DeviceDescriptor> &sinkDevice,
                                            uint32_t delayMs);
 
+        void rerouteTelephonyAudioSource(const sp<SourceClientDescriptor> &source,
+                                         const sp<DeviceDescriptor> &srcDevice,
+                                         const sp<DeviceDescriptor> &sinkDevice,
+                                         uint32_t delayMs);
+
         bool isTelephonyRxOrTx(const sp<SwAudioOutputDescriptor>& desc) const {
             return (mCallRxSourceClient != nullptr && mCallRxSourceClient->belongsToOutput(desc))
                     || (mCallTxSourceClient != nullptr
@@ -814,30 +835,30 @@ protected:
         void updateInputRouting();
 
         /**
-         * @brief checkOutputForAttributes checks and if necessary changes outputs used for the
+         * @brief checkOutputForStrategy checks and if necessary changes outputs used for the
          * given audio attributes.
          * must be called every time a condition that affects the output choice for a given
          * attributes changes: connected device, phone state, force use...
          * Must be called before updateDevicesAndOutputs()
-         * @param attr to be considered
+         * @param psId strategy id to be considered
          */
-        void checkOutputForAttributes(const audio_attributes_t &attr);
+        void checkOutputForStrategy(const product_strategy_t psId);
 
         /**
-         * @brief checkAudioSourceForAttributes checks if any AudioSource following the same routing
-         * as the given audio attributes is not routed and try to connect it.
-         * It must be called once checkOutputForAttributes has been called for orphans AudioSource,
+         * @brief checkAudioSourceForStrategy checks if any AudioSource following the same routing
+         * as the given strategy is not routed and try to connect it.
+         * It must be called once checkOutputForStrategy has been called for orphans AudioSource,
          * aka AudioSource not attached to any Audio Output (e.g. AudioSource connected to direct
          * Output which has been disconnected (and output closed) due to sink device unavailable).
-         * @param attr to be considered
+         * @param psId strategy id to be considered
          */
-        void checkAudioSourceForAttributes(const audio_attributes_t &attr);
+        void checkAudioSourceForStrategy(const product_strategy_t psId);
 
-        bool followsSameRouting(const audio_attributes_t &lAttr,
-                                const audio_attributes_t &rAttr) const;
+        bool followsSameRouting(uid_t luid, const audio_attributes_t &lAttr,
+                                uid_t ruid, const audio_attributes_t &rAttr) const;
 
         /**
-         * @brief checkOutputForAllStrategies Same as @see checkOutputForAttributes()
+         * @brief checkOutputForAllStrategies Same as @see checkOutputForStrategy()
          *      but for a all product strategies in order of priority
          */
         void checkOutputForAllStrategies();
@@ -845,9 +866,6 @@ protected:
         // Same as checkOutputForStrategy but for secondary outputs. Make sure if a secondary
         // output condition changes, the track is properly rerouted
         void checkSecondaryOutputs();
-
-        // manages A2DP output suspend/restore according to phone state and BT SCO usage
-        void checkA2dpSuspend();
 
         // selects the most appropriate device on output for current state
         // must be called every time a condition that affects the device choice for a given output is
@@ -923,7 +941,7 @@ protected:
                                           audio_format_t format,
                                           audio_channel_mask_t channelMask,
                                           audio_output_flags_t flags,
-                                          bool directOnly);
+                                          bool directOnly) const;
         /**
         * Same as getProfileForOutput, but it looks for an MSD profile
         */
@@ -996,7 +1014,8 @@ protected:
                              const sp<TrackClientDescriptor>& client,
                              uint32_t *delayMs);
         status_t stopSource(const sp<SwAudioOutputDescriptor>& outputDesc,
-                            const sp<TrackClientDescriptor>& client);
+                            const sp<TrackClientDescriptor>& client,
+                            uint32_t delayMs);
 
         void clearAudioPatches(uid_t uid);
         void clearSessionRoutes(uid_t uid);
@@ -1061,6 +1080,13 @@ protected:
         void checkSpatializedClientsReroute(const sp<SwAudioOutputDescriptor>& outputDesc,
                                             const DeviceVector &devices);
 
+        bool shouldBeSpatialized(const audio_attributes_t *attr,
+                                 const audio_config_t *config,
+                                 const AudioDeviceTypeAddrVector &devices,
+                                 const audio_output_flags_t flags,
+                                 audio_session_t session,
+                                 const sp<PreferredMixerAttributesInfo>& prefMixerConfigInfo);
+
         const uid_t mUidCached;                         // AID_AUDIOSERVER
         sp<const AudioPolicyConfig> mConfig;
         EngineInstance mEngine;                         // Audio Policy Engine instance
@@ -1084,12 +1110,22 @@ protected:
         bool    mLimitRingtoneVolume;        // limit ringtone volume to music volume if headset connected
 
         float   mLastVoiceVolume;            // last voice volume value sent to audio HAL
-        bool    mA2dpSuspended;  // true if A2DP output is suspended
 
         EffectDescriptorCollection mEffects;  // list of registered audio effects
         HwModuleCollection mHwModules; // contains modules that have been loaded successfully
 
+        // latest generation count for audio mix ports, audio device ports or audio patches
         std::atomic<uint32_t> mAudioPortGeneration;
+        // latest generation count for audio mixes: increased when input or output mixes are opened
+        // or closed
+        uint32_t mAudioMixPortGeneration = 1;
+        // latest generation count for audio devices: increased when audio devices are connected or
+        // disconnected
+        uint32_t mAudioDevicePortGeneration = 1;
+        // latest generation count for audio patches: increased when audio patches are created or
+        // released, when audio mixes are opened or closed or when devices are connected or
+        // disconnected.
+        uint32_t mAudioPatchGeneration = 1;
 
         AudioPatchCollection mAudioPatches;
 
@@ -1134,6 +1170,8 @@ protected:
         // end point.
         sp<SourceClientDescriptor> mCallRxSourceClient;
         sp<SourceClientDescriptor> mCallTxSourceClient;
+
+        std::optional<bool> mUseMmapForPcmOffload;
 
         std::map<audio_port_handle_t,
                  std::map<product_strategy_t,
@@ -1196,7 +1234,7 @@ private:
 
         // updates device caching and output for streams that can influence the
         //    routing of notifications
-        void handleNotificationRoutingForStream(audio_stream_type_t stream);
+        void handleNotificationRoutingForStream(audio_stream_type_t stream, uid_t uid);
         uint32_t curAudioPortGeneration() const { return mAudioPortGeneration; }
         // internal method, get audio_attributes_t from either a source audio_attributes_t
         // or audio_stream_type_t, respectively.
@@ -1236,7 +1274,7 @@ private:
                 audio_stream_type_t stream,
                 audio_session_t session,
                 const audio_config_t *config,
-                audio_output_flags_t flags,
+                audio_output_flags_t *flags,
                 const DeviceVector &devices,
                 audio_io_handle_t *output,
                 audio_attributes_t attributes);
@@ -1349,7 +1387,8 @@ private:
         status_t createAudioPatchInternal(const struct audio_patch *patch,
                                           audio_patch_handle_t *handle,
                                           uid_t uid, uint32_t delayMs,
-                                          const sp<SourceClientDescriptor>& sourceDesc);
+                                          const sp<SourceClientDescriptor>& sourceDesc,
+                                          bool secondarySourcePatch = false);
         /**
          * @brief releaseAudioPatchInternal internal function to remove an audio patch
          * @param[in] handle of the patch to be removed
@@ -1439,14 +1478,30 @@ private:
                                             audio_format_t format,
                                             audio_channel_mask_t channelMask,
                                             audio_output_flags_t flags,
-                                            bool directOnly);
+                                            bool directOnly) const;
 
         // Filters only the relevant flags for getProfileForOutput
-        audio_output_flags_t getRelevantFlags (audio_output_flags_t flags, bool directOnly);
+        audio_output_flags_t getRelevantFlags (audio_output_flags_t flags, bool directOnly) const;
 
-        status_t getDevicesForAttributes(const audio_attributes_t &attr,
+        status_t getDevicesForAttributesInternal(const audio_attributes_t &attr, uid_t uid,
                                          DeviceVector &devices,
-                                         bool forVolume);
+                                         const sp<DeviceDescriptor> &preferredDevice = nullptr,
+                                         bool forVolume = false, bool fromCache = false);
+
+        /**
+         * Get the devices expected to be routed for given attributes and UID.
+         * It takes first dynamic mixes into account (if FLAG_MULTI_ZONE_AUDIO is enabled), then
+         * rely on engine device selection.
+         * @param attr to be considered
+         * @param uid to be considered
+         * @param preferredDevice non null if preferred device shall be considered
+         * @param forVolume if true, the request is specific to device selection from volume
+         * @param fromCache if set, the engine selection will be taken from current cache
+         * @return one or more devices matching the given attributes and uid.
+         */
+        DeviceVector getOutputDevicesForAttributes(const audio_attributes_t &attr, uid_t uid,
+                const sp<DeviceDescriptor> &preferredDevice = nullptr, bool forVolume = false,
+                bool fromCache = false);
 
         // A helper method used by getDevicesForAttributes to retrieve input devices when
         // capture preset is available in the given audio attributes parameter.
@@ -1492,6 +1547,8 @@ private:
 
         status_t updateMmapPolicyInfos(media::audio::common::AudioMMapPolicyType policyType);
 
+        void updateTelephonyRxOutputDevice(uint32_t delayMs);
+
         // Contains for devices that support absolute volume the audio attributes
         // corresponding to the streams that are driving the volume changes
         std::unordered_map<audio_devices_t, audio_attributes_t> mAbsoluteVolumeDrivingStreams;
@@ -1501,6 +1558,8 @@ private:
         std::map<media::audio::common::AudioMMapPolicyType,
                 const std::map<media::audio::common::AudioDeviceDescription,
                          media::audio::common::AudioMMapPolicy>> mMmapPolicyByDeviceType;
+
+        uid_t enforceUid(uid_t uid);
 };
 
 };

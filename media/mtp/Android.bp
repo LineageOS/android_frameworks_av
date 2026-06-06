@@ -59,15 +59,14 @@ cc_defaults {
     cflags: [
         "-DMTP_DEVICE",
         "-DMTP_HOST",
-        "-Wall",
-        "-Wextra",
-        "-Werror",
     ],
     shared_libs: [
         "libasyncio",
         "libbase",
         "liblog",
         "libusbhost",
+        "server_configurable_flags",
+        "android.hardware.usb.flags-aconfig-cc-lib",
     ],
     header_libs: ["libcutils_headers"],
 }

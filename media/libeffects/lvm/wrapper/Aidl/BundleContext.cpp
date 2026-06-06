@@ -621,7 +621,7 @@ RetCode BundleContext::applyCommonParameter(LVM_ControlParams_t& params) const {
             mCommon.output.base.channelMask);
     auto outputChannelMaskConv = aidl2legacy_AudioChannelLayout_audio_channel_mask_t(
             mCommon.output.base.channelMask, /*isInput*/ false);
-    RETURN_VALUE_IF(!outputChannelMaskConv.ok(), RetCode::ERROR_ILLEGAL_PARAMETER,
+    RETURN_VALUE_IF(!outputChannelMaskConv.has_value(), RetCode::ERROR_ILLEGAL_PARAMETER,
                     " outputChannelMaskNotValid");
 
     params.NrChannels = outputChannelCount;

@@ -47,6 +47,7 @@ class RenderedFrameInfo;
 class Surface;
 struct ICrypto;
 class IMemory;
+class IBinder;
 
 namespace hardware {
 class HidlMemory;
@@ -143,8 +144,10 @@ struct CodecBase : public AHandler, /* static */ ColorUtils {
          *
          * @param componentName the unique name of the component specified in
          *                      MediaCodecList.
+         * @param componentBinder the binder handle to the component.
          */
-        virtual void onComponentAllocated(const char *componentName) = 0;
+        virtual void onComponentAllocated(const char *componentName,
+                                          const sp<IBinder> &componentBinder = nullptr) = 0;
         /**
          * Notify MediaCodec that the underlying component is configured.
          *
@@ -542,6 +545,27 @@ public:
      * @param     generation    MediaCodec's surface specifier
      */
     virtual void onBufferAttachedToOutputSurface(uint32_t /*generation*/) {
+        // default: no-op
+    };
+
+    /**
+     * Notify buffers are detached from output surface.
+     *
+     * @param     generation    MediaCodec's surface specifier
+     * @param     bufferId      ID of the removed buffer
+     */
+    virtual void onBufferDetachedFromOutputSurface(uint32_t /*generation*/, uint64_t /*bufferId*/) {
+        // default: no-op
+    };
+
+    /**
+     * Notify buffers are removed from output surface.
+     *
+     * @param     generation    MediaCodec's surface specifier
+     * @param     bufferIds     IDs of the removed buffers
+     */
+    virtual void onBuffersRemovedFromOutputSurface(uint32_t /*generation*/,
+                                                   const std::vector<uint64_t>& /*bufferIds*/) {
         // default: no-op
     };
 

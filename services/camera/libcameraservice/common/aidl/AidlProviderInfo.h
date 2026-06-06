@@ -55,6 +55,7 @@ struct AidlProviderInfo : public CameraProviderManager::ProviderInfo {
     startProviderInterface();
 
     virtual status_t setUpVendorTags() override;
+    virtual status_t dumpInterface(int fd, const Vector<String16>& args) override;
     virtual status_t notifyDeviceStateChange(int64_t newDeviceState) override;
 
     virtual bool successfullyStartedProviderInterface() override;
@@ -121,6 +122,7 @@ struct AidlProviderInfo : public CameraProviderManager::ProviderInfo {
 
         virtual status_t setTorchMode(bool enabled) override;
         virtual status_t turnOnTorchWithStrengthLevel(int32_t torchStrength) override;
+        virtual status_t warmUp() override;
         virtual status_t getTorchStrengthLevel(int32_t *torchStrength) override;
 
         virtual status_t dumpState(int fd) override;

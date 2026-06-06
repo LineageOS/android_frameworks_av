@@ -9,9 +9,9 @@ package {
 
 cc_defaults {
     name: "aidl_clearkey_service_defaults-use-shared-deps",
+    defaults: ["android.hardware.drm-media_drm-ndk-shared"],
 
     shared_libs: [
-        "android.hardware.drm-V1-ndk",
         "libbase",
         "libbinder_ndk",
         "libcrypto",
@@ -29,6 +29,7 @@ cc_defaults {
 
 cc_defaults {
     name: "aidl_clearkey_service_defaults-use-static-deps",
+    defaults: ["android.hardware.drm-media_drm-ndk-shared"],
 
     stl: "c++_static",
 
@@ -41,7 +42,6 @@ cc_defaults {
     static_libs: [
         "android.hardware.common-V2-ndk",
         "android.hardware.drm.common-V1-ndk",
-        "android.hardware.drm-V1-ndk",
         "libbase",
         "libclearkeybase",
         "libjsoncpp",
@@ -64,8 +64,6 @@ cc_defaults {
     relative_install_path: "hw",
 
     cflags: [
-        "-Wall",
-        "-Werror",
         "-Wthread-safety",
     ],
 
@@ -139,6 +137,7 @@ phony {
 
 cc_defaults {
     name: "fuzz_aidl_clearkey_service_defaults",
+    defaults: ["android.hardware.drm-media_drm-ndk-shared"],
 
     srcs: [
         "CreatePluginFactories.cpp",
@@ -150,15 +149,12 @@ cc_defaults {
     relative_install_path: "hw",
 
     cflags: [
-        "-Wall",
-        "-Werror",
         "-Wthread-safety",
     ],
 
     include_dirs: ["frameworks/av/include"],
 
     shared_libs: [
-        "android.hardware.drm-V1-ndk",
         "libbase",
         "libbinder_ndk",
         "libcrypto",

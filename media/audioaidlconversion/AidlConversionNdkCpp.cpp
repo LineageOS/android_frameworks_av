@@ -147,6 +147,8 @@ GENERATE_CONVERTERS(android::media::audio::common, AudioMMapPolicyInfo);
 GENERATE_ENUM_CONVERTERS(android::media::audio::common, AudioMMapPolicyType);
 GENERATE_ENUM_CONVERTERS(android::media::audio::common, AudioMode);
 GENERATE_CONVERTERS(android::media::audio::common, AudioPort);
+GENERATE_CONVERTERS(android::media::audio::common, AudioPortConfig);
+GENERATE_ENUM_CONVERTERS(android::media::audio::common, FlushFromFrameSupport);
 
 namespace {
 
@@ -167,7 +169,7 @@ void filterOutNonVendorTags(T& audioHalEngineConfig) {
 ConversionResult<::aidl::android::media::audio::common::AudioHalEngineConfig>
 cpp2ndk_AudioHalEngineConfig(const ::android::media::audio::common::AudioHalEngineConfig& cpp) {
     auto conv = cpp2ndk_Impl_AudioHalEngineConfig(cpp);
-    if (conv.ok()) {
+    if (conv.has_value()) {
         filterOutNonVendorTags(conv.value());
     }
     return conv;
@@ -177,7 +179,7 @@ ConversionResult<::android::media::audio::common::AudioHalEngineConfig>
 ndk2cpp_AudioHalEngineConfig(
         const ::aidl::android::media::audio::common::AudioHalEngineConfig& ndk) {
     auto conv = ndk2cpp_Impl_AudioHalEngineConfig(ndk);
-    if (conv.ok()) {
+    if (conv.has_value()) {
         filterOutNonVendorTags(conv.value());
     }
     return conv;

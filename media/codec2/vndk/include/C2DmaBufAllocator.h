@@ -18,6 +18,7 @@
 #define STAGEFRIGHT_CODEC2_ALLOCATOR_BUF_H_
 
 #include <BufferAllocator/BufferAllocator.h>
+#include <C2AllocatorCommon.h>
 #include <C2Buffer.h>
 #include <sys/stat.h>  // stat
 
@@ -94,6 +95,8 @@ class C2DmaBufAllocator : public C2Allocator {
         return (cached_result == 1);
     };
 
+
+
    private:
     c2_status_t mInit;
     BufferAllocator mBufferAllocator;
@@ -117,6 +120,12 @@ class C2DmaBufAllocator : public C2Allocator {
     std::list<MapperKeyValue> mUsageMapperLru;
     std::unordered_map<MapperKey, MapperKeyValuePointer, MapperKeyHash> mUsageMapperCache;
 };
+
+c2_status_t MapDmaBufAllocation(
+        const std::shared_ptr<C2LinearAllocation> &allocation,
+        size_t offset, size_t size, C2MemoryUsage usage, C2Fence* fence, void** addr,
+        uint32_t mappingTag);
+
 }  // namespace android
 
 #endif  // STAGEFRIGHT_CODEC2_ALLOCATOR_BUF_H_

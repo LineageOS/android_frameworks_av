@@ -42,4 +42,15 @@ interface IVirtualCameraService {
      * the camera device in the camera framework.
      */
     @utf8InCpp String getCameraId(in IBinder token);
+
+    /**
+     * Closes any open session for the camera corresponding to the given binder token and notifies
+     * the camera framework of device error
+     */
+    void closeSession(in IBinder token);
+
+    /**
+     * Notifies the camera framework of a capture request error for the given frame.
+     */
+    void notifyRequestError(in IBinder token, int frameId);
 }

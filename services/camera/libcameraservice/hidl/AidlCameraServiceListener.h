@@ -76,6 +76,9 @@ struct H2BCameraServiceListener :
             const std::string& /*clientPackageId*/, int32_t /*deviceId*/, bool /*primaryClient*/) {
         return binder::Status::ok();
     }
+    virtual binder::Status onStatusChangedBatched(
+            [[maybe_unused]] const std::vector<hardware::CameraStatus>& cameraStatuses,
+            [[maybe_unused]] const std::vector<hardware::TorchStatus>& torchStatuses) override;
 };
 
 } // implementation

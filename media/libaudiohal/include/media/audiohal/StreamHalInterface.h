@@ -19,7 +19,8 @@
 
 #include <vector>
 
-#include <android/media/MicrophoneInfoFw.h>
+#include <android/media/audio/common/MicrophoneDynamicInfo.h>
+#include <android/media/audio/common/MicrophoneInfo.h>
 #include <media/audiohal/EffectHalInterface.h>
 #include <system/audio.h>
 #include <utils/Errors.h>
@@ -28,6 +29,11 @@
 #include <utils/Vector.h>
 
 namespace android {
+
+struct MicrophoneInfoHal {
+    media::audio::common::MicrophoneInfo info;
+    media::audio::common::MicrophoneDynamicInfo dynamic;
+};
 
 class StreamHalInterface : public virtual RefBase
 {
@@ -150,24 +156,25 @@ protected:
  * meaning, 'getRenderPosition' does not exist in the AIDL HAL interface.
  * The table below summarizes frame count behavior for 'getPresentationPosition':
  *
- *               | Mixed      | Direct       | Direct
- *               |            | non-offload  | offload
- * ==============|============|==============|==============
- *  PCM          | Continuous |              |
- *               |            |              |
- *               |            |              |
- * --------------|------------| Continuous†  |
- *  Bitstream    |            |              | Reset on
- *  encapsulated |            |              | flush, drain
- *  into PCM     |            |              | and standby
- *               | Not        |              |
- * --------------| supported  |--------------|
- *  Bitstream    |            | Reset on     |
- *               |            | flush, drain |
- *               |            | and standby  |
- *               |            |              |
+ *               | Mixed      | Direct
+ *               |            |
+ * ==============|============|==============
+ *  PCM          | Continuous |
+ *               |            |
+ *               |            |
+ * --------------|------------|
+ *  Bitstream    |            | Reset on
+ *  encapsulated |            | flush, drain
+ *  into PCM     |            | and standby
+ *               | Not        |
+ * --------------| supported  |
+ *  Bitstream    |            |
+ *               |            |
+ *               |            |
+ *               |            |
  *
- * † - on standby, reset of the frame count happens at the framework level.
+ * Note: For HIDL HALs, in the case of "direct non-offloaded" streams, the HAL
+ * reporting is continuous, but the framework resets the frame count on standby.
  */
 class StreamOutHalInterface : public virtual StreamHalInterface {
   public:
@@ -312,7 +319,7 @@ class StreamInHalInterface : public virtual StreamHalInterface {
     virtual status_t getCapturePosition(int64_t *frames, int64_t *time) = 0;
 
     // Get active microphones
-    virtual status_t getActiveMicrophones(std::vector<media::MicrophoneInfoFw> *microphones) = 0;
+    virtual status_t getActiveMicrophones(std::vector<MicrophoneInfoHal> *microphones) = 0;
 
     // Set direction for capture processing
     virtual status_t setPreferredMicrophoneDirection(audio_microphone_direction_t) = 0;

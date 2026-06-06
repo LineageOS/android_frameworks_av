@@ -16,14 +16,18 @@
 
 #pragma once
 
+// go/keep-sorted start
+#include <android/media/IAudioPolicyService.h>
 #include <android/media/IAudioTrackCallback.h>
 #include <android/media/IEffectClient.h>
+#include <android/media/SharedFileRegion.h>
 #include <android/media/audio/common/AudioPlaybackRate.h>
-#include <audiomanager/IAudioManager.h>
+#include <android/media/audio/common/FlushFromFrameAccuracy.h>
 #include <audio_utils/DeferredExecutor.h>
 #include <audio_utils/MelProcessor.h>
 #include <audio_utils/TimerQueue.h>
 #include <audio_utils/mutex.h>
+#include <audiomanager/IAudioManager.h>
 #include <binder/MemoryDealer.h>
 #include <datapath/AudioStreamIn.h>
 #include <datapath/AudioStreamOut.h>
@@ -33,11 +37,12 @@
 #include <media/DeviceDescriptorBase.h>
 #include <media/MmapStreamInterface.h>
 #include <media/audiohal/StreamHalInterface.h>
-#include <media/nblog/NBLog.h>
 #include <timing/SyncEvent.h>
 #include <utils/RefBase.h>
 #include <vibrator/ExternalVibration.h>
+// go/keep-sorted end
 
+#include <chrono>
 #include <optional>
 
 namespace com::android::media::permission {
@@ -63,6 +68,7 @@ class IAfTrack;
 class IAfTrackBase;
 class Client;
 class MelReporter;
+class AudioHwDevice;
 
 // Note this is exposed through IAfThreadBase::afThreadCallback()
 // and hence may be used by the Effect / Track framework.
@@ -88,6 +94,7 @@ public:
             REQUIRES(mutex()) = 0;
     virtual const sp<IAfPatchPanel>& getPatchPanel() const = 0;
     virtual const sp<MelReporter>& getMelReporter() const = 0;
+    virtual const std::shared_ptr<audio_utils::TimerQueue>& getTimerQueue() const = 0;
     virtual const sp<EffectsFactoryHalInterface>& getEffectsFactoryHal() const = 0;
     // AudioService interfaces
     virtual sp<IAudioManager> getOrCreateAudioManager() = 0;
@@ -124,9 +131,11 @@ public:
     virtual const ::com::android::media::permission::IPermissionProvider&
             getPermissionProvider() = 0;
 
-    virtual bool isHardeningOverrideEnabled() const = 0;
+    virtual media::IAudioPolicyService::HardeningOverride getHardeningOverride() const = 0;
 
     virtual bool hasAlreadyCaptured(uid_t uid) const = 0;
+
+    virtual bool isPrimary(const AudioHwDevice* device) const = 0;
 };
 
 class IAfThreadBase : public virtual RefBase {
@@ -149,11 +158,15 @@ public:
     static std::string formatToString(audio_format_t format);  // compliant for MediaMetrics
     static bool isValidPcmSinkChannelMask(audio_channel_mask_t channelMask);
     static bool isValidPcmSinkFormat(audio_format_t format);
+    static bool invalidateOnDirectFreeze();
+    static bool invalidateOnOffloadFreeze();
+    static bool shouldInvalidateOnFreeze(audio_output_flags_t flags);
 
     virtual status_t readyToRun() = 0;
     virtual void clearPowerManager() EXCLUDES_ThreadBase_Mutex = 0;
     virtual status_t initCheck_l() const REQUIRES(mutex()) = 0;
     virtual status_t initCheck() const EXCLUDES_ThreadBase_Mutex = 0;
+    virtual bool shouldInvalidateOnFreeze() const = 0;
     virtual type_t type() const = 0;
     virtual bool isDuplicating() const = 0;
     virtual audio_io_handle_t id() const = 0;
@@ -204,10 +217,6 @@ public:
             EXCLUDES_ThreadBase_Mutex = 0;
     virtual status_t sendReleaseAudioPatchConfigEvent(audio_patch_handle_t handle)
             EXCLUDES_ThreadBase_Mutex = 0;
-    virtual status_t sendUpdateOutDeviceConfigEvent(
-            const DeviceDescriptorBaseVector& outDevices) EXCLUDES_ThreadBase_Mutex = 0;
-    virtual void sendResizeBufferConfigEvent_l(int32_t maxSharedAudioHistoryMs)
-            REQUIRES(mutex()) = 0;
     virtual void sendCheckOutputStageEffectsEvent() EXCLUDES_ThreadBase_Mutex = 0;
     virtual void sendCheckOutputStageEffectsEvent_l()
             REQUIRES(mutex()) = 0;
@@ -361,6 +370,11 @@ public:
 
     virtual void broadcast_l() REQUIRES(mutex()) = 0;
 
+    // asyncBroadcast() signals the Thread asynchronously via a separate thread.
+    // It may be called without holding the ThreadBase mutex and is used to avoid
+    // deadlocks in complex call stacks.
+    virtual void asyncBroadcast(std::chrono::nanoseconds delay = std::chrono::nanoseconds(0)) = 0;
+
     virtual bool isTimestampCorrectionEnabled_l() const REQUIRES(mutex()) = 0;
 
     virtual bool isMsdDevice() const = 0;
@@ -372,6 +386,12 @@ public:
 
     virtual audio_utils::mutex& mutex() const
             RETURN_CAPABILITY(audio_utils::ThreadBase_Mutex) = 0;
+
+    virtual void onClientUnfrozen(pid_t pid) EXCLUDES_ThreadBase_Mutex = 0;
+    virtual void onClientFrozen(pid_t pid) EXCLUDES_ThreadBase_Mutex = 0;
+
+    virtual std::vector<sp<IAfTrackBase>> getTracksForPid_l(pid_t pid) const
+            REQUIRES(mutex()) = 0;
 
     virtual void onEffectEnable(const sp<IAfEffectModule>& effect) EXCLUDES_ThreadBase_Mutex = 0;
     virtual void onEffectDisable(const sp<IAfEffectModule>& effect) EXCLUDES_ThreadBase_Mutex = 0;
@@ -385,12 +405,10 @@ public:
 
     virtual bool isStreamInitialized_l() const REQUIRES(mutex()) = 0;
     virtual bool isStreamInitialized() const EXCLUDES_ThreadBase_Mutex = 0;
-    virtual void startMelComputation_l(const sp<audio_utils::MelProcessor>& processor)
-            REQUIRES(audio_utils::AudioFlinger_Mutex) = 0;
-    virtual void stopMelComputation_l()
-            REQUIRES(audio_utils::AudioFlinger_Mutex) = 0;
+    virtual void asyncStartMelComputation(const sp<audio_utils::MelProcessor>& processor) = 0;
+    virtual void asyncStopMelComputation() = 0;
 
-    virtual product_strategy_t getStrategyForStream(audio_stream_type_t stream) const
+    virtual product_strategy_t getStrategyForStream(audio_stream_type_t stream, uid_t uid) const
             EXCLUDES_AUDIO_ALL = 0;
 
     virtual void setEffectSuspended_l(
@@ -514,7 +532,8 @@ public:
             const sp<media::IAudioTrackCallback>& callback,
             bool isSpatialized,
             bool isBitPerfect,
-            audio_output_flags_t* afTrackFlags)
+            audio_output_flags_t* afTrackFlags,
+            const std::string& codecProvenance)
             REQUIRES(audio_utils::AudioFlinger_Mutex) = 0;
 
     virtual status_t addTrack_l(const sp<IAfTrack>& track) REQUIRES(mutex()) = 0;
@@ -567,6 +586,12 @@ public:
     virtual void setStandby() EXCLUDES_ThreadBase_Mutex = 0;
     virtual void setStandby_l() REQUIRES(mutex()) = 0;
 
+    virtual status_t flushFromFrame(
+            const wp<IAfTrack>& track,
+            media::audio::common::FlushFromFrameAccuracy accuracy,
+            int64_t requestedPosition, int64_t* actualFlushedPosition)
+            EXCLUDES_ThreadBase_Mutex = 0;
+
     static constexpr uint32_t kWaitHalTimeoutMs = 2'000;
     virtual bool waitForHalStart(uint32_t timeoutMs = kWaitHalTimeoutMs)
             EXCLUDES_ThreadBase_Mutex = 0;
@@ -590,9 +615,11 @@ class IAfDuplicatingThread : public virtual IAfPlaybackThread {
 public:
     static sp<IAfDuplicatingThread> create(
             const sp<IAfThreadCallback>& afThreadCallback, IAfPlaybackThread* mainThread,
-            audio_io_handle_t id, bool systemReady);
+            audio_io_handle_t id, bool systemReady)
+            REQUIRES(audio_utils::AudioFlinger_Mutex) EXCLUDES_ThreadBase_Mutex;
 
-    virtual void addOutputTrack(IAfPlaybackThread* thread) EXCLUDES_ThreadBase_Mutex = 0;
+    virtual void addOutputTrack(IAfPlaybackThread* thread) EXCLUDES_ThreadBase_Mutex
+            REQUIRES(audio_utils::AudioFlinger_Mutex) EXCLUDES_ThreadBase_Mutex = 0;
     virtual uint32_t waitTimeMs() const = 0;
     virtual void removeOutputTrack(IAfPlaybackThread* thread) EXCLUDES_ThreadBase_Mutex = 0;
 };
@@ -622,6 +649,8 @@ public:
             REQUIRES(audio_utils::AudioFlinger_Mutex) EXCLUDES_ThreadBase_Mutex = 0;
     virtual void destroyTrack_l(const sp<IAfRecordTrack>& track) REQUIRES(mutex()) = 0;
     virtual void removeTrack_l(const sp<IAfRecordTrack>& track) REQUIRES(mutex()) = 0;
+    virtual void sendResizeBufferConfigEvent_l(int32_t maxSharedAudioHistoryMs)
+            REQUIRES(mutex()) = 0;
 
     virtual status_t start(
             IAfRecordTrack* recordTrack, AudioSystem::sync_event_t event,
@@ -672,7 +701,8 @@ public:
     // Creates a Mmap playback thread from an AudioStreamOut ptr.
     static sp<IAfMmapThread> create(
             const sp<IAfThreadCallback>& afThreadCallback, audio_io_handle_t id,
-            AudioHwDevice* hwDev, AudioStreamOut* output, bool systemReady);
+            AudioHwDevice* hwDev, AudioStreamOut* output, bool systemReady,
+            const std::shared_ptr<audio_utils::TimerQueue>& timerQueue);
 
     // Creates a Mmap capture thread from an AudioStreamIn ptr.
     static sp<IAfMmapThread> create(
@@ -695,10 +725,14 @@ public:
             EXCLUDES_ThreadBase_Mutex = 0;
     virtual status_t getMmapPosition(struct audio_mmap_position* position) const
             EXCLUDES_ThreadBase_Mutex = 0;
-    virtual status_t start(
-            const AudioClient& client, const audio_attributes_t* attr,
-            audio_port_handle_t* handle) EXCLUDES_ThreadBase_Mutex = 0;
-    virtual status_t stop(audio_port_handle_t handle) EXCLUDES_ThreadBase_Mutex = 0;
+    virtual status_t createTrack(
+            const AudioClient& client, const audio_attributes_t& attr,
+            audio_port_handle_t* portId, audio_io_handle_t* ioHandle,
+            android::media::SharedFileRegion* sharedFileRegion)
+            EXCLUDES_ThreadBase_Mutex = 0;
+    virtual status_t startTrack(audio_port_handle_t portId) EXCLUDES_ThreadBase_Mutex = 0;
+    virtual status_t stopTrack(audio_port_handle_t portId) EXCLUDES_ThreadBase_Mutex = 0;
+    virtual status_t releaseTrack(audio_port_handle_t portId) EXCLUDES_ThreadBase_Mutex = 0;
     virtual status_t standby() EXCLUDES_ThreadBase_Mutex = 0;
     virtual status_t getObservablePosition(uint64_t* position, int64_t* timeNanos) const
             EXCLUDES_ThreadBase_Mutex = 0;

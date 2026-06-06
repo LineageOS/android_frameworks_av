@@ -29,6 +29,7 @@
 #include <gui/Surface.h>
 
 #include <android/hardware/ICameraService.h>
+#include <android/content/res/CameraCompatibilityInfo.h>
 #include <camera/CameraSessionStats.h>
 #include <camera/StringUtils.h>
 #include <com_android_window_flags.h>
@@ -59,11 +60,11 @@ Camera2ClientBase<TClientBase>::Camera2ClientBase(
         std::shared_ptr<AttributionAndPermissionUtils> attributionAndPermissionUtils,
         const AttributionSourceState& clientAttribution, int callingPid, bool systemNativeClient,
         const std::string& cameraId, int api1CameraId, int cameraFacing, int sensorOrientation,
-        int servicePid, bool overrideForPerfClass, int rotationOverride, bool sharedMode,
-        bool isVendorClient, bool legacyClient)
+        int servicePid, bool overrideForPerfClass, const CameraCompatibilityInfo& compatInfo,
+        bool sharedMode, bool isVendorClient, bool legacyClient)
     : TClientBase(cameraService, remoteCallback, attributionAndPermissionUtils, clientAttribution,
                   callingPid, systemNativeClient, cameraId, api1CameraId, cameraFacing,
-                  sensorOrientation, servicePid, rotationOverride, sharedMode),
+                  sensorOrientation, servicePid, compatInfo, sharedMode),
       mSharedCameraCallbacks(remoteCallback),
       mCameraServiceProxyWrapper(cameraServiceProxyWrapper),
       mDeviceActive(false),
@@ -117,22 +118,22 @@ status_t Camera2ClientBase<TClientBase>::initializeImpl(TProviderPtr providerPtr
                     new HidlCamera3Device(mCameraServiceProxyWrapper,
                             TClientBase::mAttributionAndPermissionUtils,
                             TClientBase::mCameraIdStr, mOverrideForPerfClass,
-                            TClientBase::mRotationOverride, mIsVendorClient,
+                            TClientBase::mCompatInfo, mIsVendorClient,
                             mLegacyClient);
             break;
         case IPCTransport::AIDL:
-            if (flags::camera_multi_client() && TClientBase::mSharedMode) {
+            if (TClientBase::mSharedMode) {
                 mDevice = AidlCamera3SharedDevice::getInstance(mCameraServiceProxyWrapper,
                             TClientBase::mAttributionAndPermissionUtils,
                             TClientBase::mCameraIdStr, mOverrideForPerfClass,
-                            TClientBase::mRotationOverride, mIsVendorClient,
+                            TClientBase::mCompatInfo, mIsVendorClient,
                             mLegacyClient);
             } else {
                 mDevice =
                     new AidlCamera3Device(mCameraServiceProxyWrapper,
                             TClientBase::mAttributionAndPermissionUtils,
                             TClientBase::mCameraIdStr, mOverrideForPerfClass,
-                            TClientBase::mRotationOverride, mIsVendorClient,
+                            TClientBase::mCompatInfo, mIsVendorClient,
                             mLegacyClient);
             }
             break;
@@ -177,7 +178,7 @@ template <typename TClientBase>
 Camera2ClientBase<TClientBase>::~Camera2ClientBase() {
     ATRACE_CALL();
 
-    if (!flags::camera_multi_client() || !TClientBase::mDisconnected) {
+    if (!TClientBase::mDisconnected) {
         TClientBase::mDestructionStarted = true;
         disconnect();
     }
@@ -189,7 +190,8 @@ Camera2ClientBase<TClientBase>::~Camera2ClientBase() {
 
 template <typename TClientBase>
 status_t Camera2ClientBase<TClientBase>::dumpClient(int fd,
-                                              const Vector<String16>& args) {
+                                              const Vector<String16>& args,
+                                              bool /*ignoreResult*/) {
     std::string result;
     result += fmt::sprintf("Camera2ClientBase[%s] (%p) PID: %d, dump:\n",
             TClientBase::mCameraIdStr.c_str(),
@@ -267,7 +269,7 @@ status_t Camera2ClientBase<TClientBase>::dumpDevice(
 template <typename TClientBase>
 binder::Status Camera2ClientBase<TClientBase>::disconnect() {
 
-   if (!flags::camera_multi_client() || !TClientBase::mDisconnected) {
+   if ( !TClientBase::mDisconnected) {
        return disconnectImpl();
    }
    return binder::Status::ok();
@@ -308,8 +310,8 @@ binder::Status Camera2ClientBase<TClientBase>::disconnectImpl() {
 template <typename TClientBase>
 void Camera2ClientBase<TClientBase>::detachDevice() {
     if (mDevice == 0) return;
-    if (flags::camera_multi_client() && TClientBase::mSharedMode) {
-        mDevice->disconnectClient(TClientBase::getClientCallingPid());
+    if (TClientBase::mSharedMode) {
+        mDevice->disconnectClient(mInitialClientPid);
     } else {
         mDevice->disconnect();
     }
@@ -363,38 +365,36 @@ void Camera2ClientBase<TClientBase>::notifyClientSharedAccessPriorityChanged(boo
 template <typename TClientBase>
 void Camera2ClientBase<TClientBase>::notifyPhysicalCameraChange(const std::string &physicalId) {
     using android::hardware::ICameraService;
-    // We're only interested in this notification if rotationOverride is turned on.
-    if (TClientBase::mRotationOverride == ICameraService::ROTATION_OVERRIDE_NONE) {
+    // We're only interested in this notification if compatInfo is turned on.
+    if (!TClientBase::mCompatInfo.shouldRotateAndCrop()
+        && !TClientBase::mCompatInfo.shouldOverrideSensorOrientation()) {
         return;
     }
 
     auto physicalCameraMetadata = mDevice->infoPhysical(physicalId);
     auto orientationEntry = physicalCameraMetadata.find(ANDROID_SENSOR_ORIENTATION);
-
     if (orientationEntry.count == 1) {
         int orientation = orientationEntry.data.i32[0];
         int rotateAndCropMode = ANDROID_SCALER_ROTATE_AND_CROP_NONE;
-        bool landscapeSensor =  (orientation == 0 || orientation == 180);
-        bool rotationAndSensorOverride = TClientBase::mRotationOverride ==
-                ICameraService::ROTATION_OVERRIDE_OVERRIDE_TO_PORTRAIT;
-        bool rotationOnlyOverride = TClientBase::mRotationOverride ==
-                ICameraService::ROTATION_OVERRIDE_ROTATION_ONLY;
-        bool reverseRotationOnlyOverride =
-                wm_flags::enable_camera_compat_check_device_rotation_bugfix() &&
-                        TClientBase::mRotationOverride ==
-                        ICameraService::ROTATION_OVERRIDE_ROTATION_ONLY_REVERSE;
-        if ((rotationAndSensorOverride && landscapeSensor) ||
-                (wm_flags::enable_camera_compat_for_desktop_windowing() && rotationOnlyOverride &&
-                        !landscapeSensor)) {
-            rotateAndCropMode = ANDROID_SCALER_ROTATE_AND_CROP_90;
-        } else if (wm_flags::enable_camera_compat_for_desktop_windowing()
-                && !landscapeSensor
-                && reverseRotationOnlyOverride) {
-            rotateAndCropMode = ANDROID_SCALER_ROTATE_AND_CROP_270;
+        std::optional<ui::Rotation> rotateAndCropRotation = TClientBase::mCompatInfo
+                .getRotateAndCropRotation();
+        bool sensorOrientationLandscape = orientation == 0 || orientation == 180;
+        // Check for static orientation override.
+        // TODO(b/483776201): check sensor orientation before populating CameraCompatibilityInfo.
+        //  This discrepancy only happens with static rotate-and-crop
+        //  (camera.enable_landscape_to_portrait).
+        if (TClientBase::mCompatInfo.shouldOverrideSensorOrientation()
+                == sensorOrientationLandscape) {
+            if (rotateAndCropRotation.has_value() &&
+                rotateAndCropRotation.value() == ui::ROTATION_90) {
+                rotateAndCropMode = ANDROID_SCALER_ROTATE_AND_CROP_90;
+            } else if (rotateAndCropRotation.has_value() && rotateAndCropRotation.value() ==
+                                                            ui::ROTATION_270) {
+                rotateAndCropMode = ANDROID_SCALER_ROTATE_AND_CROP_270;
+            }
         }
-
         static_cast<TClientBase *>(this)->setRotateAndCropOverride(rotateAndCropMode,
-                                                                   /*fromHal*/ true);
+                /*fromHal*/ true);
     }
 }
 
@@ -421,7 +421,7 @@ void Camera2ClientBase<TClientBase>::notifyIdleWithUserTag(
         std::pair<int32_t, int32_t> mostRequestedFpsRange,
         const std::vector<hardware::CameraStreamStats>& streamStats,
         const std::string& userTag, int videoStabilizationMode, bool usedUltraWide,
-        bool usedZoomOverride) {
+        bool usedZoomOverride, int32_t errorState) {
     if (mDeviceActive) {
         status_t res = TClientBase::finishCameraStreamingOps();
         if (res != OK) {
@@ -430,7 +430,7 @@ void Camera2ClientBase<TClientBase>::notifyIdleWithUserTag(
         }
         mCameraServiceProxyWrapper->logIdle(TClientBase::mCameraIdStr,
                 requestCount, resultErrorCount, deviceError, userTag, videoStabilizationMode,
-                usedUltraWide, usedZoomOverride, mostRequestedFpsRange, streamStats);
+                usedUltraWide, usedZoomOverride, mostRequestedFpsRange, streamStats, errorState);
     }
     mDeviceActive = false;
 

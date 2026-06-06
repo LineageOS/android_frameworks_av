@@ -72,8 +72,9 @@ static const std::unordered_map<int, std::string> gProductStrategyMap = {
                        TRANSMITTED_THROUGH_SPEAKER),
         STRATEGY_ENTRY(AudioProductStrategyType::ACCESSIBILITY, ACCESSIBILITY),
         STRATEGY_ENTRY(AudioProductStrategyType::SYS_RESERVED_REROUTING, REROUTING),
-        STRATEGY_ENTRY(AudioProductStrategyType::SYS_RESERVED_CALL_ASSISTANT, CALL_ASSISTANT),
-        STRATEGY_ENTRY(10, PATCH), //TODO b/416445424: define in AudioProductStrategyType.aidl
+        STRATEGY_ENTRY(AudioProductStrategyType::CALL_ASSISTANT, CALL_ASSISTANT),
+        STRATEGY_ENTRY(AudioProductStrategyType::SYS_RESERVED_PATCH, PATCH),
+        STRATEGY_ENTRY(AudioProductStrategyType::ASSISTANT, ASSISTANT),
     };
 #undef STRATEGY_ENTRY
 
@@ -550,7 +551,7 @@ status_t ProductStrategyTraits::deserialize(_xmlDoc *doc, const _xmlNode *child,
         }
     } else {
         const auto& res = aidlAudioHalProductStrategyNameToId(name);
-        if (res.ok()) {
+        if (res.has_value()) {
             id = res.value();
         } else if (!gIsConfigurableEngine) {
             return BAD_VALUE;
@@ -870,14 +871,14 @@ ParsingResult convert(const ::android::media::audio::common::AudioHalEngineConfi
     config->version = 1.0f;
     if (auto conv = convertContainer<engineConfig::ProductStrategies>(
                     aidlConfig.productStrategies,
-                    aidl2legacy_AudioHalProductStrategy_ProductStrategy); conv.ok()) {
+                    aidl2legacy_AudioHalProductStrategy_ProductStrategy); conv.has_value()) {
         config->productStrategies = std::move(conv.value());
     } else {
         return ParsingResult{};
     }
     if (auto conv = convertContainer<engineConfig::VolumeGroups>(
                     aidlConfig.volumeGroups,
-                    aidl2legacy_AudioHalVolumeGroup_VolumeGroup); conv.ok()) {
+                    aidl2legacy_AudioHalVolumeGroup_VolumeGroup); conv.has_value()) {
         config->volumeGroups = std::move(conv.value());
     } else {
         return ParsingResult{};

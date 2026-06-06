@@ -10,11 +10,9 @@ package {
 
 cc_defaults {
     name: "libaaudio_tests_defaults",
-    cflags: [
-        "-Wall",
-        "-Werror",
+    defaults: [
+        "libaaudio_internal_defaults",
     ],
-
     sanitize: {
         integer_overflow: true,
         misc_undefined: ["bounds"],
@@ -26,12 +24,13 @@ cc_test {
     defaults: ["libaaudio_tests_defaults"],
     srcs: ["test_marshalling.cpp"],
     shared_libs: [
+        // go/keep-sorted start
         "aaudio-aidl-cpp",
-        "libaaudio_internal",
         "libbinder",
         "libcutils",
         "libutils",
         "shared-file-region-aidl-cpp",
+        // go/keep-sorted end
     ],
 }
 
@@ -40,10 +39,11 @@ cc_test {
     defaults: ["libaaudio_tests_defaults"],
     srcs: ["test_clock_model.cpp"],
     shared_libs: [
-        "libaaudio_internal",
+        // go/keep-sorted start
         "libaudioutils",
         "libcutils",
         "libutils",
+        // go/keep-sorted end
     ],
 }
 
@@ -51,7 +51,6 @@ cc_test {
     name: "test_block_adapter",
     defaults: ["libaaudio_tests_defaults"],
     srcs: ["test_block_adapter.cpp"],
-    shared_libs: ["libaaudio_internal"],
 }
 
 cc_binary {
@@ -137,7 +136,6 @@ cc_test {
     name: "test_atomic_fifo",
     defaults: ["libaaudio_tests_defaults"],
     srcs: ["test_atomic_fifo.cpp"],
-    shared_libs: ["libaaudio_internal"],
 }
 
 cc_test {
@@ -145,11 +143,12 @@ cc_test {
     defaults: ["libaaudio_tests_defaults"],
     srcs: ["test_flowgraph.cpp"],
     shared_libs: [
-        "libaaudio_internal",
+        // go/keep-sorted start
         "libaudioutils",
         "libbinder",
         "libcutils",
         "libutils",
+        // go/keep-sorted end
     ],
 }
 
@@ -158,10 +157,11 @@ cc_test {
     defaults: ["libaaudio_tests_defaults"],
     srcs: ["test_monotonic_counter.cpp"],
     shared_libs: [
-        "libaaudio_internal",
+        // go/keep-sorted start
         "libbinder",
         "libcutils",
         "libutils",
+        // go/keep-sorted end
     ],
 }
 
@@ -227,10 +227,11 @@ cc_test {
     ],
     srcs: ["test_mmap_path.cpp"],
     shared_libs: [
+        // go/keep-sorted start
         "libaaudio",
-        "libaaudio_internal",
-        "libaudioclient",
+        "libaudiobase",
         "liblog",
+        // go/keep-sorted end
     ],
 }
 
@@ -238,9 +239,6 @@ cc_test {
     name: "test_resampler",
     defaults: ["libaaudio_tests_defaults"],
     srcs: ["test_resampler.cpp"],
-    shared_libs: [
-        "libaaudio_internal",
-    ],
 }
 
 cc_binary {

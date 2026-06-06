@@ -257,9 +257,9 @@ status_t AudioPolicyService::AudioPolicyClient::setAudioPortConfig(
     return mAudioPolicyService->clientSetAudioPortConfig(config, delayMs);
 }
 
-void AudioPolicyService::AudioPolicyClient::onAudioPortListUpdate()
+void AudioPolicyService::AudioPolicyClient::onAudioPortListUpdate(audio_port_type_t type)
 {
-    mAudioPolicyService->onAudioPortListUpdate();
+    mAudioPolicyService->onAudioPortListUpdate(type);
 }
 
 void AudioPolicyService::AudioPolicyClient::onAudioPatchListUpdate()
@@ -381,6 +381,20 @@ status_t AudioPolicyService::AudioPolicyClient::getMmapPolicyInfos(
         return PERMISSION_DENIED;
     }
     return af->getMmapPolicyInfos(policyType, policyInfos);
+}
+
+status_t AudioPolicyService::AudioPolicyClient::getFlushFromFrameSupport(
+        audio_module_handle_t module,
+        const media::audio::common::AudioPortConfig& config,
+        media::audio::common::FlushFromFrameSupport* support) const {
+    sp<IAudioFlinger> af = AudioSystem::get_audio_flinger();
+    if (af == nullptr) {
+        return PERMISSION_DENIED;
+    }
+
+    int aidlModule = VALUE_OR_RETURN_STATUS(legacy2aidl_audio_module_handle_t_int32_t(module));
+
+    return af->getFlushFromFrameSupport(aidlModule, config, support);
 }
 
 } // namespace android

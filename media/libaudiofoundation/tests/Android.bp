@@ -36,16 +36,12 @@ cc_test {
         "audiofoundation_parcelable_test.cpp",
     ],
 
-    cflags: [
-        "-Wall",
-        "-Werror",
-    ],
-
     test_suites: ["device-tests"],
 }
 
 cc_test {
     name: "audiofoundation_containers_test",
+    host_supported: true,
 
     shared_libs: [
         "liblog",
@@ -61,11 +57,6 @@ cc_test {
 
     srcs: [
         "audiofoundation_containers_test.cpp",
-    ],
-
-    cflags: [
-        "-Wall",
-        "-Werror",
     ],
 
     test_suites: ["device-tests"],

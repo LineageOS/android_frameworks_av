@@ -35,6 +35,7 @@
 using namespace android;
 using namespace android::hardware::camera;
 using android::hardware::camera2::CameraMetadataInfo;
+using android::hardware::camera2::ICameraDeviceUser;
 
 // Empty service listener.
 class TestCameraServiceListener : public hardware::BnCameraServiceListener {
@@ -83,6 +84,12 @@ public:
             const std::string& /*clientPackageName*/, int32_t /*deviceId*/,
             bool /*isPrimaryClient*/) {
         // No op
+        return binder::Status::ok();
+    }
+
+    virtual binder::Status onStatusChangedBatched(
+            [[maybe_unused]] const std::vector<hardware::CameraStatus>& cameraStatuses,
+            [[maybe_unused]] const std::vector<hardware::TorchStatus>& torchStatuses) {
         return binder::Status::ok();
     }
 };
@@ -176,6 +183,11 @@ public:
         return mCameraServiceProxy->notifyWatchdog(pid, isNative);
     }
 
+    virtual binder::Status notifyCameraDistractionRestriction(
+            ICameraDeviceUser::AudioRestriction mode) {
+        return mCameraServiceProxy->notifyCameraDistractionRestriction(mode);
+    }
+
     void setCameraDisabled(bool cameraDisabled) {
         mCameraDisabled = cameraDisabled;
     }
@@ -257,7 +269,7 @@ TEST_F(CameraPermissionsTest, TestCameraDisabled) {
         binder::Status status =
                 sCameraService->connectDevice(callbacks, s.cameraId,
                 0/*oomScoreDiff*/, /*targetSdkVersion*/__ANDROID_API_FUTURE__,
-                hardware::ICameraService::ROTATION_OVERRIDE_NONE,
+                CameraCompatibilityInfo(),
                 clientAttribution, /*devicePolicy*/0, /*sharedMode*/false, &device);
         AutoDisconnectDevice autoDisconnect(device);
         ASSERT_TRUE(!status.isOk()) << "connectDevice returned OK status";
@@ -272,7 +284,7 @@ TEST_F(CameraPermissionsTest, TestCameraDisabled) {
         binder::Status status =
                 sCameraService->connectDevice(callbacks, s.cameraId,
                 0/*oomScoreDiff*/, /*targetSdkVersion*/__ANDROID_API_FUTURE__,
-                hardware::ICameraService::ROTATION_OVERRIDE_NONE,
+                CameraCompatibilityInfo(),
                 clientAttribution, /*devicePolicy*/0, /*sharedMode*/false, &device);
         AutoDisconnectDevice autoDisconnect(device);
         ASSERT_TRUE(status.isOk());
@@ -296,7 +308,7 @@ TEST_F(CameraPermissionsTest, TestConsecutiveConnections) {
         binder::Status status =
                 sCameraService->connectDevice(callbacks, s.cameraId,
                 0/*oomScoreDiff*/, /*targetSdkVersion*/__ANDROID_API_FUTURE__,
-                hardware::ICameraService::ROTATION_OVERRIDE_NONE,
+                CameraCompatibilityInfo(),
                 clientAttribution, /*devicePolicy*/0, /*sharedMode*/false, &deviceA);
         AutoDisconnectDevice autoDisconnectA(deviceA);
         ASSERT_TRUE(status.isOk()) << "Exception code " << status.exceptionCode() <<
@@ -304,7 +316,7 @@ TEST_F(CameraPermissionsTest, TestConsecutiveConnections) {
         status =
                 sCameraService->connectDevice(callbacks, s.cameraId,
                 0/*oomScoreDiff*/, /*targetSdkVersion*/__ANDROID_API_FUTURE__,
-                hardware::ICameraService::ROTATION_OVERRIDE_NONE,
+                CameraCompatibilityInfo(),
                 clientAttribution, /*devicePolicy*/0, /*sharedMode*/false, &deviceB);
         AutoDisconnectDevice autoDisconnectB(deviceB);
         ASSERT_TRUE(status.isOk()) << "Exception code " << status.exceptionCode() <<
@@ -330,7 +342,7 @@ TEST_F(CameraPermissionsTest, TestConflictingOomScoreOffset) {
         binder::Status status =
                 sCameraService->connectDevice(callbacks, s.cameraId,
                 0/*oomScoreDiff*/, /*targetSdkVersion*/__ANDROID_API_FUTURE__,
-                hardware::ICameraService::ROTATION_OVERRIDE_NONE,
+                CameraCompatibilityInfo(),
                 clientAttribution, /*devicePolicy*/0, /*sharedMode*/false, &deviceA);
         AutoDisconnectDevice autoDisconnectA(deviceA);
         ASSERT_TRUE(status.isOk()) << "Exception code " << status.exceptionCode() <<
@@ -338,10 +350,28 @@ TEST_F(CameraPermissionsTest, TestConflictingOomScoreOffset) {
         status =
                 sCameraService->connectDevice(callbacks, s.cameraId,
                 1/*oomScoreDiff*/, /*targetSdkVersion*/__ANDROID_API_FUTURE__,
-                hardware::ICameraService::ROTATION_OVERRIDE_NONE,
+                CameraCompatibilityInfo(),
                 clientAttribution, /*devicePolicy*/0, /*sharedMode*/false, &deviceB);
         AutoDisconnectDevice autoDisconnectB(deviceB);
         ASSERT_TRUE(status.isOk()) << "Exception code " << status.exceptionCode() <<
                 " service specific error code " << status.serviceSpecificErrorCode();
     }
+}
+
+TEST_F(CameraPermissionsTest, TestWarmUpPermissionEnforcement) {
+    const std::string cameraId = "0"; // Example camera ID
+
+    // Attempt to call warmUp.
+    // The test process runs as shell, which does not have the
+    // CAMERA_WARMUP signature permission. This call is expected to fail.
+    AttributionSourceState clientAttribution;
+    clientAttribution.deviceId = kDefaultDeviceId;
+    clientAttribution.uid = android::CameraService::USE_CALLING_UID;
+    auto status = sCameraService->warmUp(cameraId, clientAttribution, 0/*devicePolicy*/);
+
+    // Check if the call failed due to a security exception.
+    ASSERT_FALSE(status.isOk());
+    ASSERT_EQ(status.serviceSpecificErrorCode(), hardware::ICameraService::ERROR_PERMISSION_DENIED)
+        << "warmUp should fail with ERROR_PERMISSION_DENIED when called without "
+        << "CAMERA_WARMUP permission. Status: " << status.toString8().c_str();
 }

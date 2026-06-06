@@ -18,6 +18,7 @@
 #define ANDROID_SERVERS_CAMERA_CAMERA2CLIENT_BASE_H
 
 #include "common/CameraDeviceBase.h"
+#include <android/content/res/CameraCompatibilityInfo.h>
 #include "camera/CameraMetadata.h"
 #include "camera/CaptureResult.h"
 #include "utils/CameraServiceProxyWrapper.h"
@@ -56,13 +57,14 @@ public:
                       const AttributionSourceState& clientAttribution, int callingPid,
                       bool systemNativeClient, const std::string& cameraId, int api1CameraId,
                       int cameraFacing, int sensorOrientation, int servicePid,
-                      bool overrideForPerfClass, int rotationOverride,  bool sharedMode,
-                      bool isVendorClient, bool legacyClient = false);
+                      bool overrideForPerfClass, const CameraCompatibilityInfo& compatInfo,
+                      bool sharedMode, bool isVendorClient, bool legacyClient = false);
     virtual ~Camera2ClientBase();
 
     virtual status_t      initialize(sp<CameraProviderManager> manager,
             const std::string& monitorTags) override;
-    virtual status_t      dumpClient(int fd, const Vector<String16>& args) override;
+    virtual status_t      dumpClient(int fd, const Vector<String16>& args,
+                                     bool ignoreResult) override;
     virtual status_t      startWatchingTags(const std::string &tags, int out) override;
     virtual status_t      stopWatchingTags(int out) override;
     virtual status_t      dumpWatchedEventsToVector(std::vector<std::string> &out) override;
@@ -79,7 +81,8 @@ public:
     virtual void          notifyIdle(int64_t /*requestCount*/, int64_t /*resultErrorCount*/,
                                      bool /*deviceError*/,
                                      std::pair<int32_t, int32_t> /*mostRequestedFpsRange*/,
-                                     const std::vector<hardware::CameraStreamStats>&) {}
+                                     const std::vector<hardware::CameraStreamStats>&,
+                                     int32_t) {}
     virtual void          notifyShutter(const CaptureResultExtras& resultExtras,
                                         nsecs_t timestamp);
     virtual void          notifyAutoFocus(uint8_t newState, int triggerId);
@@ -96,7 +99,7 @@ public:
                                      std::pair<int32_t, int32_t> mostRequestedFpsRange,
                                      const std::vector<hardware::CameraStreamStats>& streamStats,
                                      const std::string& userTag, int videoStabilizationMode,
-                                     bool usedUltraWide, bool usedZoomOverride);
+                                     bool usedUltraWide, bool usedZoomOverride, int32_t errorState);
 
     int                   getCameraId() const;
     const sp<CameraDeviceBase>&

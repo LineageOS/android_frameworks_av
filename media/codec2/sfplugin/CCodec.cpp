@@ -46,6 +46,8 @@
 #include <media/omx/1.0/WOmxNode.h>
 #include <media/openmax/OMX_Core.h>
 #include <media/openmax/OMX_IndexExt.h>
+#include <android/binder_libbinder.h>
+#include <android/binder_auto_utils.h>
 #include <media/stagefright/foundation/avc_utils.h>
 #include <media/stagefright/foundation/AUtils.h>
 #include <media/stagefright/aidlpersistentsurface/AidlGraphicBufferSource.h>
@@ -67,8 +69,6 @@
 #include "CCodecConfig.h"
 #include "Codec2Mapper.h"
 #include "InputSurfaceWrapper.h"
-
-extern "C" android::PersistentSurface *CreateInputSurface();
 
 namespace android {
 
@@ -168,7 +168,8 @@ public:
             uint32_t width,
             uint32_t height,
             uint64_t usage)
-        : mSurface(surface), mWidth(width), mHeight(height), mInputDoneCount(0) {
+        : mSurface(surface), mWidth(width), mHeight(height),
+        mInputDoneCount(0), mInputEmptyCount(0) {
         // Configurations are not passed until connect().
         mDataSpace = HAL_DATASPACE_BT709;
         mConfig.mUsage = usage;
@@ -177,6 +178,7 @@ public:
     ~C2InputSurfaceWrapper() override = default;
 
     status_t connect(const std::shared_ptr<Codec2Client::Component> &comp) override {
+        ALOGV("C2IS connect");
         if (mConnection != nullptr) {
             return ALREADY_EXISTS;
         }
@@ -196,6 +198,7 @@ public:
     }
 
     void disconnect() override {
+        ALOGV("C2IS disconnect");
         if (mConnection) {
             mConnection->disconnect();
             mConnection.reset();
@@ -205,12 +208,23 @@ public:
     }
 
     status_t start() override {
-        // InputSurface starts when connect().
-        // no-op here.
+        ALOGV("C2IS start");
+        if (mConnection == nullptr) {
+            ALOGE("InputSurface start requested without connection");
+            return UNKNOWN_ERROR;
+        }
+        std::vector<std::unique_ptr<C2SettingResult>> failures;
+        C2InputSurfaceStartTuning start{C2_TRUE};
+        c2_status_t err = mSurface->config({&start}, C2_MAY_BLOCK, &failures);
+        if (err != C2_OK) {
+            ALOGE("InputSurface start error from HAL %d", err);
+            return UNKNOWN_ERROR;
+        }
         return OK;
     }
 
     status_t signalEndOfInputStream() override {
+        ALOGV("C2IS signalEoS");
         if (mConnection) {
             if (mConnection->signalEos() != C2_OK) {
                 return UNKNOWN_ERROR;
@@ -222,6 +236,7 @@ public:
     status_t configure(Config &config) {
         std::vector<C2Param*> params;
         std::vector<std::unique_ptr<C2SettingResult>> failures;
+        std::stringstream status;
 
         std::shared_ptr<C2PortMinFrameRateTuning::output> minFps;
         std::shared_ptr<C2PortMaxFrameRateTuning::output> maxFps;
@@ -235,6 +250,7 @@ public:
         std::shared_ptr<C2PortTimestampGapTuning::output> gap;
 
         if (config.mMinFps > 0 && config.mMinFps != mConfig.mMinFps) {
+            status << " minFps=" << config.mMinFps;
             minFps = std::make_shared<C2PortMinFrameRateTuning::output>(config.mMinFps);
             params.push_back(minFps.get());
             mConfig.mMinFps = config.mMinFps;
@@ -260,16 +276,19 @@ public:
         }
         if ((config.mMaxFps > 0 || (fixedFpsMode && config.mMaxFps == -1))
                 && config.mMaxFps != mConfig.mMaxFps) {
+            status << " maxFps=" << config.mMaxFps;
             maxFps = std::make_shared<C2PortMaxFrameRateTuning::output>(config.mMaxFps);
             params.push_back(maxFps.get());
             mConfig.mMaxFps = config.mMaxFps;
         }
         if (config.mTimeOffsetUs != mConfig.mTimeOffsetUs) {
+            status << " timeOffset " << config.mTimeOffsetUs << "us";
             timeOffset = std::make_shared<C2ComponentTimeOffsetTuning>(config.mTimeOffsetUs);
             params.push_back(timeOffset.get());
             mConfig.mTimeOffsetUs = config.mTimeOffsetUs;
         }
         if (config.mCaptureFps != mConfig.mCaptureFps || config.mCodedFps != mConfig.mCodedFps) {
+            status << " timeLapse " << config.mCaptureFps << "fps as " << config.mCodedFps << "fps";
             captureFps = std::make_shared<C2PortCaptureFrameRateTuning::output>(
                     config.mCaptureFps);
             codedFps = std::make_shared<C2StreamFrameRateInfo::output>(0u, config.mCodedFps);
@@ -281,6 +300,7 @@ public:
 
         if (config.mStartAtUs != mConfig.mStartAtUs
                 || (config.mStopped != mConfig.mStopped && !config.mStopped)) {
+            status << " start at " << config.mStartAtUs << "us";
             started = std::make_shared<C2PortStartTimestampTuning::output>(config.mStartAtUs);
             stopped = std::make_shared<C2PortStopTimestampTuning::output>();
             params.push_back(started.get());
@@ -289,9 +309,11 @@ public:
             mConfig.mStopped = config.mStopped;
         }
         if (config.mSuspended != mConfig.mSuspended) {
+            status << " " << (config.mSuspended ? "suspend" : "resume")
+                    << " at " << config.mSuspendAtUs << "us";
             if (config.mSuspended) {
                 suspended = std::make_shared<C2PortSuspendTimestampTuning::output>(
-                        mConfig.mSuspendAtUs);
+                        config.mSuspendAtUs);
                 resumed = std::make_shared<C2PortResumeTimestampTuning::output>();
             } else {
                 suspended = std::make_shared<C2PortSuspendTimestampTuning::output>();
@@ -303,18 +325,32 @@ public:
             mConfig.mSuspended = config.mSuspended;
             mConfig.mSuspendAtUs = config.mSuspendAtUs;
         }
+        bool stopRequested = false;
         if (config.mStopped != mConfig.mStopped && config.mStopped) {
+            status << " stop at " << config.mStopAtUs << "us";
             started = std::make_shared<C2PortStartTimestampTuning::output>();
             stopped = std::make_shared<C2PortStopTimestampTuning::output>(config.mStopAtUs);
             params.push_back(started.get());
             params.push_back(stopped.get());
             mConfig.mStopAtUs = config.mStopAtUs;
             mConfig.mStopped = config.mStopped;
+            stopRequested = true;
         }
         c2_status_t err = mSurface->config(params, C2_MAY_BLOCK, &failures);
         if (err != C2_OK) {
             ALOGE("C2InputSurfaceWrapper::config err(%d)", err);
             return UNKNOWN_ERROR;
+        }
+        if (stopRequested) {
+            C2PortStopTimeOffset::output offsetDelay(0);
+            c2_status_t err = mSurface->query({&offsetDelay}, {}, C2_DONT_BLOCK, nullptr);
+            if (err == C2_OK) {
+                status << " delaUs = " << offsetDelay.value << "us";
+                mConfig.mInputDelayUs = offsetDelay.value;
+            }
+        }
+        if (!status.str().empty()) {
+            ALOGV("C2IS config:%s", status.str().c_str());
         }
         return OK;
     }
@@ -1190,7 +1226,7 @@ private:
 
 CCodec::CCodec()
     : mChannel(new CCodecBufferChannel(std::make_shared<CCodecCallbackImpl>(this))),
-      mConfig(new CCodecConfig) {
+      mConfig(new CCodecConfig), mReleaseCompleted(false) {
 }
 
 CCodec::~CCodec() {
@@ -1261,6 +1297,9 @@ void CCodec::allocate(const sp<MediaCodecInfo> &codecInfo) {
         Mutexed<State>::Locked state(mState);
         state->set(RELEASED);
         state.unlock();
+        // TODO: Mapping c2_status_t to status_t could help with more descriptive error code here.
+        // mCallback->onError(toStatusT(status, C2_OPERATION_ComponentStore_createComponent),
+        //                    ACTION_CODE_FATAL);
         mCallback->onError((status == C2_NO_MEMORY ? NO_MEMORY : UNKNOWN_ERROR), ACTION_CODE_FATAL);
         state.lock();
         return;
@@ -1292,12 +1331,15 @@ void CCodec::allocate(const sp<MediaCodecInfo> &codecInfo) {
     }
     config->queryConfiguration(comp);
 
-    if (android::media::codec::codec_availability_support()) {
-        std::string storeName = mClient->getServiceName();
-        mCodecResources = std::make_unique<CCodecResources>(storeName);
+    std::string storeName = mClient->getServiceName();
+    mCodecResources = std::make_unique<CCodecResources>(storeName);
+
+    sp<IBinder> componentBinder = nullptr;
+    if (Codec2Client::IsAidlSelected()) {
+        componentBinder = AIBinder_toPlatformBinder(comp->getAidlBase().get());
     }
 
-    mCallback->onComponentAllocated(componentName.c_str());
+    mCallback->onComponentAllocated(componentName.c_str(), componentBinder);
 }
 
 void CCodec::initiateConfigureComponent(const sp<AMessage> &format) {
@@ -2127,8 +2169,8 @@ sp<PersistentSurface> CCodec::CreateOmxInputSurface() {
     return nullptr;
 }
 
-sp<PersistentSurface> CCodec::CreateCompatibleInputSurface() {
-    sp<PersistentSurface> surface(CreateInputSurface());
+sp<PersistentSurface> CCodec::createCompatibleInputSurface() {
+    sp<PersistentSurface> surface(CreateInputSurface(mClient));
 
     if (surface == nullptr) {
         surface = CreateOmxInputSurface();
@@ -2150,7 +2192,7 @@ void CCodec::createInputSurface() {
         usage = config->mISConfig ? config->mISConfig->mUsage : 0;
     }
 
-    sp<PersistentSurface> persistentSurface = CreateCompatibleInputSurface();
+    sp<PersistentSurface> persistentSurface = createCompatibleInputSurface();
     PersistentSurface::SurfaceType surfaceType = persistentSurface->getType();
     if (surfaceType == PersistentSurface::TYPE_AIDLSOURCE) {
         ::ndk::SpAIBinder aidlTarget = persistentSurface->getAidlTarget();
@@ -2622,12 +2664,20 @@ void CCodec::initiateRelease(bool sendCallback /* = true */) {
     mChannel->reset();
     bool pushBlankBuffer = mConfig.lock().get()->mPushBlankBuffersOnStop;
     // thiz holds strong ref to this while the thread is running.
+    // thiz holds codecLooper to extend lifecycle of the ALooper until thiz finishes.
+    // (If not, codecLooper will be destroyed after MediaCodec is gone after
+    // async release.)
     sp<CCodec> thiz(this);
-    std::thread([thiz, sendCallback, pushBlankBuffer]
-                { thiz->release(sendCallback, pushBlankBuffer); }).detach();
+    sp<ALooper> codecLooper = this->looper();
+    std::thread([thiz, sendCallback, pushBlankBuffer, codecLooper]
+                { thiz->release(sendCallback, pushBlankBuffer, codecLooper); }).detach();
 }
 
-void CCodec::release(bool sendCallback, bool pushBlankBuffer) {
+void CCodec::release(bool sendCallback, bool pushBlankBuffer, sp<ALooper> codecLooper) {
+    // keep codecLooper active during the release, and prevent
+    // codecLooper destruction from elsewhere of CCodec.
+    sp<ALooper> releaseLooper = codecLooper;
+    ALOGD("hold CodecLooper(%d) until release", bool(releaseLooper));
     std::shared_ptr<Codec2Client::Component> comp;
     {
         Mutexed<State>::Locked state(mState);
@@ -2673,6 +2723,11 @@ void CCodec::release(bool sendCallback, bool pushBlankBuffer) {
     (new AMessage(kWhatRelease, this))->post();
     if (sendCallback) {
         mCallback->onReleaseCompleted();
+    }
+    {
+        // No more onWorkDone() from here.
+        Mutexed<std::list<std::unique_ptr<C2Work>>>::Locked queue(mWorkDoneQueue);
+        mReleaseCompleted = true;
     }
 }
 
@@ -3031,10 +3086,17 @@ std::vector<InstanceResourceInfo> CCodec::getRequiredSystemResources() {
 void CCodec::onWorkDone(std::list<std::unique_ptr<C2Work>> &workItems) {
     if (!workItems.empty()) {
         Mutexed<std::list<std::unique_ptr<C2Work>>>::Locked queue(mWorkDoneQueue);
+        // Note: We don't want to destroy CodecLooper here.
+        // creation of AMessage may create an active reference of
+        // CodecLooper, which can be destoyed here if it becomes the
+        // only active reference after the work.
+        if (mReleaseCompleted) {
+            return;
+        }
         bool shouldPost = queue->empty();
         queue->splice(queue->end(), workItems);
         if (shouldPost) {
-            (new AMessage(kWhatWorkDone, this))->post();
+            sp<AMessage>::make(kWhatWorkDone, this)->post();
         }
     }
 }
@@ -3151,7 +3213,7 @@ void CCodec::onMessageReceived(const sp<AMessage> &msg) {
                         updates.push_back(C2Param::Copy(*param));
                     }
                     // Check for change in resources required.
-                    if (!updates.empty() && android::media::codec::codec_availability_support()) {
+                    if (!updates.empty()) {
                         for (const std::unique_ptr<C2Param>& param : updates) {
                             if (param->index() == C2ResourcesNeededTuning::PARAM_TYPE) {
                                 // Update the required resources.
@@ -3368,10 +3430,17 @@ void CCodec::initiateReleaseIfStuck() {
 }
 
 // static
-PersistentSurface *CCodec::CreateInputSurface() {
+PersistentSurface *CCodec::CreateInputSurface(const std::shared_ptr<Codec2Client> &client) {
     using namespace android;
-    std::shared_ptr<Codec2Client::InputSurface> inputSurface =
-            Codec2Client::CreateInputSurface();
+    std::shared_ptr<Codec2Client::InputSurface> inputSurface;
+    if (!client) {
+        inputSurface = Codec2Client::CreateInputSurface();
+    } else {
+        c2_status_t res = client->createInputSurface(&inputSurface);
+        if (res != C2_OK && res != C2_OMITTED) {
+            ALOGE("creating InputSurface from client failed %d", res);
+        }
+    }
     if (inputSurface) {
         ::ndk::SpAIBinder interface = inputSurface->getHalInterface();
         ANativeWindow *window = inputSurface->getNativeWindow();
@@ -3781,11 +3850,7 @@ std::shared_ptr<C2GraphicBlock> CCodec::FetchGraphicBlock(
 
 //static
 std::vector<GlobalResourceInfo> CCodec::GetGloballyAvailableResources() {
-    if (android::media::codec::codec_availability_support()) {
-        return CCodecResources::GetGloballyAvailableResources();
-    }
-
-    return std::vector<GlobalResourceInfo>{};
+    return CCodecResources::GetGloballyAvailableResources();
 }
 
 }  // namespace android
