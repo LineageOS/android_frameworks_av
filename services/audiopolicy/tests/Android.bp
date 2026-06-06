@@ -8,6 +8,22 @@ package {
     default_applicable_licenses: ["frameworks_av_license"],
 }
 
+cc_library_static {
+    name: "libaudiopolicy_tests_aidl_helper",
+    defaults: [
+        "latest_android_media_audio_common_types_cpp_static",
+    ],
+    srcs: ["AudioAidlTestConfigs.cpp"],
+    export_include_dirs: ["."],
+    shared_libs: [
+        "audiopolicy-aidl-cpp",
+        "libaudioclient_aidl_conversion",
+    ],
+    header_libs: [
+        "libaudiopolicycommon",
+    ],
+}
+
 cc_test {
     name: "audiopolicy_tests",
 
@@ -23,6 +39,7 @@ cc_test {
 
     shared_libs: [
         "audiopolicy-aidl-cpp",
+        "libaudioclient_aidl_conversion",
         "libaudiofoundation",
         "libaudiopolicy",
         "libaudiopolicymanagerdefault",
@@ -39,6 +56,7 @@ cc_test {
     ],
 
     static_libs: [
+        "libaudiopolicy_tests_aidl_helper",
         "android.media.audiopolicy-aconfig-cc",
         "audioclient-types-aidl-cpp",
         "com.android.media.audio-aconfig-cc",
