@@ -1185,6 +1185,14 @@ status_t CCodecConfig::initialize(
             addLocalParam(
                     new C2StreamSurfaceScalingInfo::output(0u, VIDEO_SCALING_MODE_SCALE_TO_FIT),
                     C2_PARAMKEY_SURFACE_SCALING_MODE);
+            if (android::media::codec::provider_->agtm_metadata()) {
+                addLocalParam(
+                        C2StreamHdrDynamicMetadataInfo::input::AllocUnique(0u, 0u),
+                        C2_PARAMKEY_INPUT_HDR_DYNAMIC_INFO);
+                addLocalParam(
+                        C2StreamHdrDynamicMetadataInfo::output::AllocUnique(0u, 0u),
+                        C2_PARAMKEY_OUTPUT_HDR_DYNAMIC_INFO);
+            }
         } else {
             addLocalParam(new C2StreamColorAspectsInfo::input(0u), C2_PARAMKEY_COLOR_ASPECTS);
 
@@ -1344,6 +1352,12 @@ bool CCodecConfig::updateConfiguration(
         return updateFormats(domain);
     }
     return false;
+}
+
+sp<AMessage> CCodecConfig::getFormatForParams(
+        const std::vector<C2Param*> &params, Domain domain) {
+    ReflectedParamUpdater::Dict reflected = mParamUpdater->getParams(params);
+    return getFormatForDomain(reflected, domain);
 }
 
 bool CCodecConfig::updateFormats(Domain domain) {
