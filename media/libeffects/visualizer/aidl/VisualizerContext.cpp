@@ -200,9 +200,9 @@ std::vector<uint8_t> VisualizerContext::capture() {
 
     // large sample rate, latency, or capture size, could cause overflow.
     // do not offset more than the size of buffer.
-    if (deltaSamples > kMaxCaptureBufSize) {
+    if (deltaSamples > kCaptureBufSize) {
         android_errorWriteLog(0x534e4554, "31781965");
-        deltaSamples = kMaxCaptureBufSize;
+        deltaSamples = kCaptureBufSize;
     }
 
     int32_t capturePoint;
@@ -213,8 +213,8 @@ std::vector<uint8_t> VisualizerContext::capture() {
         if (size > captureSamples) {
             size = captureSamples;
         }
-        std::copy(std::begin(mCaptureBuf) + kMaxCaptureBufSize - size,
-                  std::begin(mCaptureBuf) + kMaxCaptureBufSize, result.begin());
+        std::copy(std::begin(mCaptureBuf) + kCaptureBufSize - size,
+                  std::begin(mCaptureBuf) + kCaptureBufSize, result.begin());
         captureSamples -= size;
         capturePoint = 0;
     }
@@ -285,7 +285,7 @@ IEffect::Status VisualizerContext::process(float* in, float* out, int samples) {
     uint32_t inIdx;
     for (inIdx = 0, captIdx = mCaptureIdx; inIdx < (unsigned)samples; captIdx++) {
         // wrap
-        if (captIdx >= kMaxCaptureBufSize) {
+        if (captIdx >= kCaptureBufSize) {
             captIdx = 0;
         }
 
