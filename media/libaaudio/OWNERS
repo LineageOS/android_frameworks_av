@@ -1,7 +1,6 @@
 # Bug component: 48436
 jiabin@google.com
 hunga@google.com
-elaurent@google.com
 jmtrivi@google.com
 robertwu@google.com
 include platform/frameworks/av:/media/janitors/audio_OWNERS #{LAST_RESORT_SUGGESTION}

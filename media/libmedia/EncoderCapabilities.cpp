@@ -74,6 +74,8 @@ void EncoderCapabilities::init(std::string mediaType, std::vector<ProfileLevel> 
     mLayeringSchemaPointerArray.clear();
     mLayeringSchemas.clear();
     mBitControl = (1 << BITRATE_MODE_VBR);
+    mDefaultComplexity = 0;
+    mDefaultQuality = 0;
 
     applyLevelLimits();
     parseFromInfo(format);
