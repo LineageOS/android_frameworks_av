@@ -470,7 +470,8 @@ status_t DeprecatedCamera3StreamSplitter::attachBufferToOutputs(
     uint64_t bufferId = gb->getId();
 
     // Initialize buffer tracker for this input buffer
-    auto tracker = std::make_unique<BufferTracker>(gb, surface_ids);
+    std::vector<size_t> successful_surface_ids;
+    status_t last_res = OK;
 
     for (auto& surface_id : surface_ids) {
         sp<IGraphicBufferProducer>& gbp = mOutputs[surface_id];
@@ -478,11 +479,14 @@ status_t DeprecatedCamera3StreamSplitter::attachBufferToOutputs(
             // Output surface got likely removed by client.
             continue;
         }
+
         int slot = getSlotForOutputLocked(gbp, gb);
         if (slot != BufferItem::INVALID_BUFFER_SLOT) {
             // Buffer is already attached to this output surface.
+            successful_surface_ids.push_back(surface_id);
             continue;
         }
+
         // Temporarly Unlock the mutex when trying to attachBuffer to the output
         // queue, because attachBuffer could block in case of a slow consumer. If
         // we block while holding the lock, onFrameAvailable and onBufferReleased
@@ -499,13 +503,14 @@ status_t DeprecatedCamera3StreamSplitter::attachBufferToOutputs(
         if (res != OK) {
             SP_LOGE("%s: Cannot attachBuffer from GraphicBufferProducer %p: %s (%d)", __FUNCTION__,
                     gbp.get(), strerror(-res), res);
-            // TODO: might need to detach/cleanup the already attached buffers before return?
-            return res;
+            last_res = res;
+            continue;
         }
         if ((slot < 0) || (slot > BufferQueue::NUM_BUFFER_SLOTS)) {
             SP_LOGE("%s: Slot received %d either bigger than expected maximum %d or negative!",
                     __FUNCTION__, slot, BufferQueue::NUM_BUFFER_SLOTS);
-            return BAD_VALUE;
+            last_res = BAD_VALUE;
+            continue;
         }
         auto& outputSlots = *mOutputSlots[gbp];
         if (static_cast<size_t>(slot + 1) > outputSlots.size()) {
@@ -520,11 +525,17 @@ status_t DeprecatedCamera3StreamSplitter::attachBufferToOutputs(
         SP_LOGV("%s: Attached buffer %p to slot %d on output %p.", __FUNCTION__, gb.get(), slot,
                 gbp.get());
         outputSlots[slot] = gb;
+        successful_surface_ids.push_back(surface_id);
     }
 
+    if (successful_surface_ids.empty()) {
+        return (last_res != OK) ? last_res : UNKNOWN_ERROR;
+    }
+
+    auto tracker = std::make_unique<BufferTracker>(gb, successful_surface_ids);
     mBuffers[bufferId] = std::move(tracker);
 
-    return res;
+    return OK;
 }
 
 void DeprecatedCamera3StreamSplitter::onFrameAvailable(const BufferItem& /*item*/) {
