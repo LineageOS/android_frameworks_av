@@ -7,6 +7,14 @@ container: "system"
 
 # go/keep-sorted start block=yes newline_separated=yes by_regex=name:\s*"([^"]+)"
 flag {
+    name: "ambisonics_updownmix"
+    namespace: "media_audio"
+    description: "Supports use of Ambisonics audio tracks on mixer threads by enabling "
+        "up/downmixing for audio with Ambisonics channel masks."
+    bug: "508227775"
+}
+
+flag {
     name: "cap_engine_preferred_device_improvement"
     namespace: "media_audio"
     description:
