@@ -372,3 +372,14 @@ flag {
         purpose: PURPOSE_FEATURE
     }
 }
+
+flag {
+    namespace: "camera_platform"
+    name: "extension_green_screen"
+    is_exported: true
+    description: "Add Green Screen to camera extensions"
+    bug: "517988641"
+    metadata {
+        purpose: PURPOSE_FEATURE
+    }
+}
