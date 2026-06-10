@@ -414,18 +414,8 @@ static bool isValidOta(const uint8_t *buf, size_t size) {
     return false;
 }
 
-bool SniffMidiLegacy(CDataSource *source, float *confidence) {
-    MidiEngine p(source, NULL, NULL);
-    if (p.initCheck() == OK) {
-        *confidence = 0.8;
-        ALOGV("SniffMidi: yes");
-        return true;
-    }
-    ALOGV("SniffMidi: no");
-    return false;
-}
-
-bool SniffMidiEfficiently(CDataSource *source, float *confidence) {
+// Sniffer
+bool SniffMidi(CDataSource *source, float *confidence) {
     uint8_t header[128];
     int filled = source->readAt(source->handle, 0, header, sizeof(header));
 
@@ -456,14 +446,6 @@ bool SniffMidiEfficiently(CDataSource *source, float *confidence) {
     }
     ALOGV("SniffMidi: no");
     return false;
-}
-
-// Sniffer
-bool SniffMidi(CDataSource *source, float *confidence) {
-    if(com::android::media::extractor::flags::extractor_sniff_midi_optimizations()) {
-        return SniffMidiEfficiently(source, confidence);
-    }
-    return SniffMidiLegacy(source, confidence);
 }
 
 static const char *extensions[] = {
