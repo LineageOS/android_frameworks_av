@@ -362,3 +362,13 @@ flag {
         purpose: PURPOSE_FEATURE
     }
 }
+
+flag {
+    namespace: "camera_platform"
+    name: "lazy_cameraserver"
+    description: "Enable lazy cameraserver"
+    bug: "501036259"
+    metadata {
+        purpose: PURPOSE_FEATURE
+    }
+}
