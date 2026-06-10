@@ -102,9 +102,6 @@ int OutputConfiguration::getMirrorMode() const {
 }
 
 int OutputConfiguration::getMirrorMode(ParcelableSurfaceType surface) const {
-    if (!flags::mirror_mode_shared_surfaces()) {
-        return mMirrorMode;
-    }
 
     if (mSurfaces.size() != mMirrorModeForProducers.size()) {
         ALOGE("%s: mSurfaces size doesn't match mMirrorModeForProducers: %zu vs %zu",
