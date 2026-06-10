@@ -33,13 +33,6 @@ flag {
 }
 
 flag {
-  name: "avc_keep_threads_active"
-  namespace: "codec_fwk"
-  description: "Enable keep_threads_active in avc encoder"
-  bug: "288998933"
-}
-
-flag {
   name: "dataspace_v0_gralloc4"
   is_exported: false
   is_fixed_read_only: true
