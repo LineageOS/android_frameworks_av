@@ -643,13 +643,15 @@ ParsingResult convert(const ::android::media::audio::common::AudioHalEngineConfi
         ALOGE("%s: no Cap Engine config", __func__);
         return ParsingResult{};
     }
-    for (auto& aidlCriteria: aidlConfig.capSpecificConfig.value().criteriaV2.value()) {
-        if (aidlCriteria.has_value()) {
-            if (auto conv = aidl2legacy_AudioHalCapCriterionV2_Criterion(aidlCriteria.value());
-                    conv.has_value()) {
-                config->capCriteria.push_back(std::move(conv.value()));
-            } else {
-                return ParsingResult{};
+    if (aidlConfig.capSpecificConfig.value().criteriaV2.has_value()) {
+        for (auto& aidlCriteria: aidlConfig.capSpecificConfig.value().criteriaV2.value()) {
+            if (aidlCriteria.has_value()) {
+                if (auto conv = aidl2legacy_AudioHalCapCriterionV2_Criterion(aidlCriteria.value());
+                        conv.has_value()) {
+                    config->capCriteria.push_back(std::move(conv.value()));
+                } else {
+                    return ParsingResult{};
+                }
             }
         }
     }
