@@ -1875,6 +1875,17 @@ private:
                 }
             }
 
+            // Some codecs have a frame delay between input frames and output frames.
+            // For these codecs, we need to mark input buffers as done without marking work
+            // done. Work done for these inputs will be marked by later outputs.
+            auto it = mWorkMap.find(frameIndex);
+            if (it != mWorkMap.end()) {
+                for (size_t i = 0; i < it->second->input.buffers.size(); ++i) {
+                    listener->onInputBufferDone(frameIndex, i);
+                }
+                it->second->input.buffers.clear();
+            }
+
             if (!workItems.empty()) {
                 listener->onWorkDone(mComponent, workItems);
             }

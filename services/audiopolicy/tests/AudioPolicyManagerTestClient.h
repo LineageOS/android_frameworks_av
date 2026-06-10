@@ -242,11 +242,18 @@ public:
     status_t invalidateTracks(const std::vector<audio_port_handle_t>& portIds) override {
         ALOGD("%s: called with %zu tracks", __func__, portIds.size());
         mInvalidateTracksCount++;
+        mInvalidatedTrackPortIds.insert(mInvalidatedTrackPortIds.end(),
+                                        portIds.begin(), portIds.end());
         return NO_ERROR;
     }
 
     void resetInvalidateTracksCounter() {
         mInvalidateTracksCount = 0;
+        mInvalidatedTrackPortIds.clear();
+    }
+
+    const std::vector<audio_port_handle_t>& getInvalidatedTrackPortIds() const {
+        return mInvalidatedTrackPortIds;
     }
 
     size_t getInvalidateTracksCounter() const {
@@ -444,6 +451,7 @@ private:
     size_t mAudioPortListUpdateCount = 0;
     size_t mRoutingUpdatedUpdateCount = 0;
     size_t mInvalidateTracksCount = 0;
+    std::vector<audio_port_handle_t> mInvalidatedTrackPortIds;
     std::vector<struct audio_port_v7> mConnectedDevicePorts;
     std::vector<struct audio_port_v7> mDisconnectedDevicePorts;
     std::set<audio_format_t> mSupportedFormats;

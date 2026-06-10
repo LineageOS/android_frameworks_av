@@ -410,8 +410,9 @@ status_t AudioPolicyManager::setDeviceConnectionStateInt(const sp<DeviceDescript
                             && !desc->isDuplicated()
                             && (!device_distinguishes_on_address(device->type())
                                     // always force when disconnecting (a non-duplicated device)
-                                    || (state == AUDIO_POLICY_DEVICE_STATE_UNAVAILABLE)
-                                    // alwyas force when skipping ARC/EARC duplicate connect
+                                    || (state == AUDIO_POLICY_DEVICE_STATE_UNAVAILABLE
+                                            && desc->devices().contains(device))
+                                    // always force when skipping ARC/EARC duplicate connect
                                     || skipCheckConnect);
                     if (desc->mPreferredAttrInfo != nullptr && newDevices != desc->devices()) {
                         // If the device is using preferred mixer attributes, the output need to
@@ -8165,7 +8166,10 @@ void AudioPolicyManager::checkOutputForStrategy(const product_strategy_t psId)
         }
         // Move tracks associated to this stream (and linked) from previous output to new output
         if (!invalidatedOutputs.empty()) {
-            invalidateStreams(mEngine->getStreamTypesForProductStrategy(psId));
+            // Invalidate streams only on the specific outputs whose routing has changed.
+            invalidateStreamsForOutputs(invalidatedOutputs,
+                                        mEngine->getStreamTypesForProductStrategy(psId));
+
             for (sp<SwAudioOutputDescriptor> desc : invalidatedOutputs) {
                 desc->setTracksInvalidatedStatusByStrategy(psId);
             }
@@ -10078,6 +10082,27 @@ void AudioPolicyManager::invalidateStreams(StreamTypeVector streams) const {
         clients.insert(clients.end(), clientsForStream.begin(), clientsForStream.end());
     }
     mpClientInterface->invalidateTracks(clients);
+}
+
+void AudioPolicyManager::invalidateStreamsForOutputs(
+        const std::vector<sp<SwAudioOutputDescriptor>>& outputs,
+        const StreamTypeVector& streams) const {
+    ALOGV("%s: Invalidating %zu streams for %zu outputs",
+          __func__, streams.size(), outputs.size());
+    std::set<audio_port_handle_t> uniqueClients;
+    for (const sp<SwAudioOutputDescriptor>& desc : outputs) {
+        for (auto s : streams) {
+            // Find the clients on this specific output that match the stream type
+            PortHandleVector clientsForStream = desc->getClientsForStream(s);
+            uniqueClients.insert(clientsForStream.begin(), clientsForStream.end());
+        }
+    }
+    if (!uniqueClients.empty()) {
+        PortHandleVector clientsToInvalidate(uniqueClients.begin(), uniqueClients.end());
+        ALOGV("%s: Calling mpClientInterface->invalidateTracks with %zu clients (%s)",
+              __func__, clientsToInvalidate.size(), toString(clientsToInvalidate).c_str());
+        mpClientInterface->invalidateTracks(clientsToInvalidate);
+    }
 }
 
 void AudioPolicyManager::updateClientsInternalMute(
