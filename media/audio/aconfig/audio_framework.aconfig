@@ -280,6 +280,13 @@ flag {
 }
 
 flag {
+    name: "manage_assistant_audio_permission_special"
+    namespace: "media_audio"
+    description: "Change type of permission MANAGE_ASSISTANT_AUDIO to special permission."
+    bug: "512610949"
+}
+
+flag {
     name: "mute_background_audio"
     namespace: "media_audio"
     description: "mute audio playing in background"
