@@ -257,6 +257,13 @@ flag {
 }
 
 flag {
+    name: "leaudio_member_spatial_enable"
+    namespace: "media_audio"
+    description: "Enable spatialization based on LE Audio member connection"
+    bug: "506079836"
+}
+
+flag {
     name: "leaudio_sw_offload"
     namespace: "media_audio"
     description: "Changes related to LEA SW offload"
