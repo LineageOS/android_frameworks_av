@@ -79,7 +79,7 @@ static void skipScalingList(ABitReader *br, size_t sizeOfScalingList) {
     size_t nextScale = 8;
     for (size_t j = 0; j < sizeOfScalingList; ++j) {
         if (nextScale != 0) {
-            signed delta_scale = parseSE(br);
+            signed delta_scale = parseSEWithFallback(br, 0);
             // ISO_IEC_14496-10_201402-ITU, 7.4.2.1.1.1, The value of delta_scale
             // shall be in the range of −128 to +127, inclusive.
             if (delta_scale < -128) {
@@ -103,26 +103,26 @@ void FindAVCDimensions(
         int32_t *sarWidth, int32_t *sarHeight) {
     ABitReader br(seqParamSet->data() + 1, seqParamSet->size() - 1);
 
-    unsigned profile_idc = br.getBits(8);
+    unsigned profile_idc = br.getBitsWithFallback(8, 0);
     br.skipBits(16);
-    parseUE(&br);  // seq_parameter_set_id
+    parseUEWithFallback(&br, 0);  // seq_parameter_set_id
 
     unsigned chroma_format_idc = 1;  // 4:2:0 chroma format
 
     if (profile_idc == 100 || profile_idc == 110
             || profile_idc == 122 || profile_idc == 244
             || profile_idc == 44 || profile_idc == 83 || profile_idc == 86) {
-        chroma_format_idc = parseUE(&br);
+        chroma_format_idc = parseUEWithFallback(&br, 0);
         if (chroma_format_idc == 3) {
             br.skipBits(1);  // residual_colour_transform_flag
         }
-        parseUE(&br);  // bit_depth_luma_minus8
-        parseUE(&br);  // bit_depth_chroma_minus8
+        parseUEWithFallback(&br, 0);  // bit_depth_luma_minus8
+        parseUEWithFallback(&br, 0);  // bit_depth_chroma_minus8
         br.skipBits(1);  // qpprime_y_zero_transform_bypass_flag
 
-        if (br.getBits(1)) {  // seq_scaling_matrix_present_flag
+        if (br.getBitsWithFallback(1, 0)) {  // seq_scaling_matrix_present_flag
             for (size_t i = 0; i < 8; ++i) {
-                if (br.getBits(1)) {  // seq_scaling_list_present_flag[i]
+                if (br.getBitsWithFallback(1, 0)) {  // seq_scaling_list_present_flag[i]
 
                     // WARNING: the code below has not ever been exercised...
                     // need a real-world example.
@@ -139,32 +139,32 @@ void FindAVCDimensions(
         }
     }
 
-    parseUE(&br);  // log2_max_frame_num_minus4
-    unsigned pic_order_cnt_type = parseUE(&br);
+    parseUEWithFallback(&br, 0);  // log2_max_frame_num_minus4
+    unsigned pic_order_cnt_type = parseUEWithFallback(&br, 0);
 
     if (pic_order_cnt_type == 0) {
-        parseUE(&br);  // log2_max_pic_order_cnt_lsb_minus4
+        parseUEWithFallback(&br, 0);  // log2_max_pic_order_cnt_lsb_minus4
     } else if (pic_order_cnt_type == 1) {
         // offset_for_non_ref_pic, offset_for_top_to_bottom_field and
         // offset_for_ref_frame are technically se(v), but since we are
         // just skipping over them the midpoint does not matter.
 
-        br.getBits(1);  // delta_pic_order_always_zero_flag
-        parseUE(&br);  // offset_for_non_ref_pic
-        parseUE(&br);  // offset_for_top_to_bottom_field
+        br.getBitsWithFallback(1, 0);  // delta_pic_order_always_zero_flag
+        parseUEWithFallback(&br, 0);  // offset_for_non_ref_pic
+        parseUEWithFallback(&br, 0);  // offset_for_top_to_bottom_field
 
-        unsigned num_ref_frames_in_pic_order_cnt_cycle = parseUE(&br);
-        for (unsigned i = 0; i < num_ref_frames_in_pic_order_cnt_cycle; ++i) {
-            parseUE(&br);  // offset_for_ref_frame
+        unsigned num_ref_frames_in_pic_order_cnt_cycle = parseUEWithFallback(&br, 0);
+        for (unsigned i = 0; i < num_ref_frames_in_pic_order_cnt_cycle && !br.overRead(); ++i) {
+            parseUEWithFallback(&br, 0);  // offset_for_ref_frame
         }
     }
 
-    parseUE(&br);  // num_ref_frames
-    br.getBits(1);  // gaps_in_frame_num_value_allowed_flag
+    parseUEWithFallback(&br, 0);  // num_ref_frames
+    br.getBitsWithFallback(1, 0);  // gaps_in_frame_num_value_allowed_flag
 
-    unsigned pic_width_in_mbs_minus1 = parseUE(&br);
-    unsigned pic_height_in_map_units_minus1 = parseUE(&br);
-    unsigned frame_mbs_only_flag = br.getBits(1);
+    unsigned pic_width_in_mbs_minus1 = parseUEWithFallback(&br, 0);
+    unsigned pic_height_in_map_units_minus1 = parseUEWithFallback(&br, 0);
+    unsigned frame_mbs_only_flag = br.getBitsWithFallback(1, 0);
 
     //    *width = pic_width_in_mbs_minus1 * 16 + 16;
     if (__builtin_mul_overflow(pic_width_in_mbs_minus1, 16, &pic_width_in_mbs_minus1) ||
@@ -183,16 +183,16 @@ void FindAVCDimensions(
     }
 
     if (!frame_mbs_only_flag) {
-        br.getBits(1);  // mb_adaptive_frame_field_flag
+        br.getBitsWithFallback(1, 0);  // mb_adaptive_frame_field_flag
     }
 
-    br.getBits(1);  // direct_8x8_inference_flag
+    br.getBitsWithFallback(1, 0);  // direct_8x8_inference_flag
 
-    if (br.getBits(1)) {  // frame_cropping_flag
-        unsigned frame_crop_left_offset = parseUE(&br);
-        unsigned frame_crop_right_offset = parseUE(&br);
-        unsigned frame_crop_top_offset = parseUE(&br);
-        unsigned frame_crop_bottom_offset = parseUE(&br);
+    if (br.getBitsWithFallback(1, 0)) {  // frame_cropping_flag
+        unsigned frame_crop_left_offset = parseUEWithFallback(&br, 0);
+        unsigned frame_crop_right_offset = parseUEWithFallback(&br, 0);
+        unsigned frame_crop_top_offset = parseUEWithFallback(&br, 0);
+        unsigned frame_crop_bottom_offset = parseUEWithFallback(&br, 0);
 
         unsigned cropUnitX, cropUnitY;
         if (chroma_format_idc == 0  /* monochrome */) {
@@ -239,15 +239,15 @@ void FindAVCDimensions(
         *sarHeight = 0;
     }
 
-    if (br.getBits(1)) {  // vui_parameters_present_flag
+    if (br.getBitsWithFallback(1, 0)) {  // vui_parameters_present_flag
         unsigned sar_width = 0, sar_height = 0;
 
-        if (br.getBits(1)) {  // aspect_ratio_info_present_flag
-            unsigned aspect_ratio_idc = br.getBits(8);
+        if (br.getBitsWithFallback(1, 0)) {  // aspect_ratio_info_present_flag
+            unsigned aspect_ratio_idc = br.getBitsWithFallback(8, 0);
 
             if (aspect_ratio_idc == 255 /* extendedSAR */) {
-                sar_width = br.getBits(16);
-                sar_height = br.getBits(16);
+                sar_width = br.getBitsWithFallback(16, 0);
+                sar_height = br.getBitsWithFallback(16, 0);
             } else {
                 static const struct { unsigned width, height; } kFixedSARs[] = {
                         {   0,  0 }, // Invalid
@@ -284,6 +284,17 @@ void FindAVCDimensions(
 
         if (sarHeight != NULL) {
             *sarHeight = sar_height;
+        }
+    }
+
+    if (br.overRead()) {
+        *width = 0;
+        *height = 0;
+        if (sarWidth != NULL) {
+            *sarWidth = 0;
+        }
+        if (sarHeight != NULL) {
+            *sarHeight = 0;
         }
     }
 }
