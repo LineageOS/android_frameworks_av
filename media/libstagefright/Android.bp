@@ -326,8 +326,6 @@ cc_library {
         "libutils",
         "packagemanager_aidl-cpp",
         "server_configurable_flags",
-        "libaconfig_storage_read_api_cc",
-        "aconfig_mediacodec_flags_c_lib",
         "camera_platform_flags_c_lib",
         "media_quality_aidl_interface-cpp",
     ],

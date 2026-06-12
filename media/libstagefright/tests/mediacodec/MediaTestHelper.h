@@ -44,6 +44,9 @@ public:
     static void WriteCodecInfos(
             const std::shared_ptr<MediaCodecListWriter> &writer,
             std::vector<sp<MediaCodecInfo>> *codecInfos);
+    static void SetLifetimeStartNs(const sp<MediaCodec> &codec, nsecs_t startNs);
+    static void SetEncodedPtsUs(
+            const sp<MediaCodec> &codec, int64_t earliestUs, int64_t latestUs);
 };
 
 }  // namespace android

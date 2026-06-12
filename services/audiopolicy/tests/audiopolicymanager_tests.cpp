@@ -48,7 +48,9 @@
 #include "AudioPolicyManagerTestClient.h"
 #include "AudioPolicyTestClient.h"
 #include "AudioPolicyTestManager.h"
+#include "AudioAidlTestConfigs.h"
 #include "test_execution_tracer.h"
+#include "AudioAidlTestConstants.h"
 
 using namespace android;
 using testing::UnorderedElementsAre;
@@ -102,6 +104,13 @@ AttributionSourceState createAttributionSourceState(uid_t uid) {
     attributionSourceState.token = sp<BBinder>::make();
     return attributionSourceState;
 }
+
+sp<HwModule> findModule(const HwModuleCollection& modules, const std::string& name) {
+    for (const auto& m : modules) {
+        if (m->getName() == name) return m;
+    }
+    return nullptr;
+}
 } // namespace
 
 TEST(AudioPolicyConfigTest, DefaultConfigForTestsIsEmpty) {
@@ -134,6 +143,95 @@ TEST(AudioPolicyConfigTest, LoadForTests) {
         EXPECT_FALSE(result.value()->getInputDevices().isEmpty());
         EXPECT_FALSE(result.value()->getOutputDevices().isEmpty());
     }
+}
+
+TEST(AudioPolicyConfigTest, LoadFromAidlPrimaryOnly) {
+    auto aidlConfig = AudioAidlTestConfigs::createPrimaryOnlyConfig();
+
+    auto aidlConfigLoaded = AudioPolicyConfig::loadFromApmAidlConfigWithFallback(aidlConfig);
+    ASSERT_NE(nullptr, aidlConfigLoaded);
+    EXPECT_EQ(AudioPolicyConfig::kAidlConfigSource, aidlConfigLoaded->getSource());
+
+    // Verify loaded config properties
+    EXPECT_EQ("default", aidlConfigLoaded->getEngineLibraryNameSuffix());
+
+    const auto& modules = aidlConfigLoaded->getHwModules();
+    ASSERT_EQ(1, modules.size());
+    EXPECT_STREQ(test::kPrimaryModuleName, modules[0]->getName());
+
+    const auto& outDevices = aidlConfigLoaded->getOutputDevices();
+    ASSERT_EQ(1, outDevices.size());
+    EXPECT_EQ(AUDIO_DEVICE_OUT_SPEAKER, outDevices[0]->type());
+
+    const auto& inDevices = aidlConfigLoaded->getInputDevices();
+    ASSERT_EQ(1, inDevices.size());
+    EXPECT_EQ(AUDIO_DEVICE_IN_BUILTIN_MIC, inDevices[0]->type());
+
+    ASSERT_NE(nullptr, aidlConfigLoaded->getDefaultOutputDevice());
+    EXPECT_EQ(AUDIO_DEVICE_OUT_SPEAKER, aidlConfigLoaded->getDefaultOutputDevice()->type());
+
+    // Verify AudioPolicyManager initialization
+    AudioPolicyManagerTestClient client;
+    AudioPolicyTestManager manager(aidlConfigLoaded, &client);
+    ASSERT_EQ(NO_ERROR, manager.initialize());
+    ASSERT_EQ(NO_ERROR, manager.initCheck());
+}
+
+TEST(AudioPolicyConfigTest, LoadFromAidlWithBluetooth) {
+    auto aidlConfig = AudioAidlTestConfigs::createBluetoothConfig();
+
+    auto aidlConfigLoaded = AudioPolicyConfig::loadFromApmAidlConfigWithFallback(aidlConfig);
+    ASSERT_NE(nullptr, aidlConfigLoaded);
+    EXPECT_EQ(AudioPolicyConfig::kAidlConfigSource, aidlConfigLoaded->getSource());
+
+    // Verify loaded config properties
+    const auto& modules = aidlConfigLoaded->getHwModules();
+    ASSERT_EQ(2, modules.size());
+
+    EXPECT_NE(nullptr, findModule(modules, test::kPrimaryModuleName));
+    EXPECT_NE(nullptr, findModule(modules, test::kBluetoothModuleName));
+
+    // Attached devices: Speaker only. BTS A2DP Out has connection "bt-a2dp" so it is not attached.
+    const auto& outDevices = aidlConfigLoaded->getOutputDevices();
+    ASSERT_EQ(1, outDevices.size());
+    EXPECT_EQ(AUDIO_DEVICE_OUT_SPEAKER, outDevices[0]->type());
+
+    // Verify AudioPolicyManager initialization
+    AudioPolicyManagerTestClient client;
+    AudioPolicyTestManager manager(aidlConfigLoaded, &client);
+    ASSERT_EQ(NO_ERROR, manager.initialize());
+    ASSERT_EQ(NO_ERROR, manager.initCheck());
+}
+
+TEST(AudioPolicyConfigTest, LoadFromAidlWithRemoteSubmix) {
+    auto aidlConfig = AudioAidlTestConfigs::createRemoteSubmixConfig();
+
+    auto aidlConfigLoaded = AudioPolicyConfig::loadFromApmAidlConfigWithFallback(aidlConfig);
+    ASSERT_NE(nullptr, aidlConfigLoaded);
+    EXPECT_EQ(AudioPolicyConfig::kAidlConfigSource, aidlConfigLoaded->getSource());
+
+    // Verify loaded config properties
+    const auto& modules = aidlConfigLoaded->getHwModules();
+    ASSERT_EQ(2, modules.size());
+
+    EXPECT_NE(nullptr, findModule(modules, test::kPrimaryModuleName));
+    EXPECT_NE(nullptr, findModule(modules, test::kRemoteSubmixModuleName));
+
+    // Attached outputs: Speaker only. Remote Submix Out is not attached.
+    const auto& outDevices = aidlConfigLoaded->getOutputDevices();
+    ASSERT_EQ(1, outDevices.size());
+    EXPECT_EQ(AUDIO_DEVICE_OUT_SPEAKER, outDevices[0]->type());
+
+    // Attached inputs: Remote Submix In only (no primary inputs in this config).
+    const auto& inDevices = aidlConfigLoaded->getInputDevices();
+    ASSERT_EQ(1, inDevices.size());
+    EXPECT_EQ(AUDIO_DEVICE_IN_REMOTE_SUBMIX, inDevices[0]->type());
+
+    // Verify AudioPolicyManager initialization
+    AudioPolicyManagerTestClient client;
+    AudioPolicyTestManager manager(aidlConfigLoaded, &client);
+    ASSERT_EQ(NO_ERROR, manager.initialize());
+    ASSERT_EQ(NO_ERROR, manager.initCheck());
 }
 
 TEST(AudioPolicyManagerTestInit, EngineFailure) {

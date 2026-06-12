@@ -4486,12 +4486,10 @@ status_t Camera3Device::RequestThread::prepareHalRequests() {
                 isZslCapture = true;
             }
 
-            if (flags::zoom_method()) {
-                e = camera_metadata_ro_entry_t();
-                find_camera_metadata_ro_entry(settings, ANDROID_CONTROL_ZOOM_METHOD, &e);
-                if ((e.count > 0) && (e.data.u8[0] == ANDROID_CONTROL_ZOOM_METHOD_ZOOM_RATIO)) {
-                    useZoomRatio = true;
-                }
+            e = camera_metadata_ro_entry_t();
+            find_camera_metadata_ro_entry(settings, ANDROID_CONTROL_ZOOM_METHOD, &e);
+            if ((e.count > 0) && (e.data.u8[0] == ANDROID_CONTROL_ZOOM_METHOD_ZOOM_RATIO)) {
+                useZoomRatio = true;
             }
         }
         bool passSurfaceMap =
