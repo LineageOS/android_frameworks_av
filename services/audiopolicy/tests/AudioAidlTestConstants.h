@@ -43,5 +43,33 @@ inline constexpr char kVirtualConnection[] = "virtual";
 // Device Addresses
 inline constexpr char kRemoteSubmixAddress[] = "0";
 
+// Engine Config: Volume Groups (Shared/Coupled)
+inline constexpr char kNavVolGroupName[] = "navvol";
+inline constexpr char kEntertainmentGroupName[] = "entertainment";
+
+// Engine Config: Product Strategies
+inline constexpr char kOemTrafficAnnouncementStrategyName[] = "oem_traffic_announcement";
+inline constexpr char kMusicStrategyName[] = "music";
+
+// Engine Config: Vendor Tags
+inline constexpr char kOemTxTag[] = "VX_OEM=TA";
+
+// Engine Config: Product Strategy IDs
+inline constexpr int32_t kOemTrafficAnnouncementStrategyId = 1000;
+inline constexpr int32_t kMusicStrategyId = 1008;
+
+// Engine Config: Volume Group Index Min/Max
+inline constexpr int32_t kVolumeIndexMin = 0;
+inline constexpr int32_t kVolumeIndexMinNav = 5;
+inline constexpr int32_t kVolumeIndexMax = 40;
+
+// Engine Config: Curve Point Attenuation (in millibels)
+inline constexpr int32_t kSpeakerAttenuationPoint0 = -8400;
+inline constexpr int32_t kSpeakerAttenuationPoint40 = -211;
+
+// Engine Config: Audio Zones
+inline constexpr int32_t kDefaultAudioZoneId = 0;
+inline constexpr int32_t kTestAudioZone1 = 1;
+
 } // namespace test
 } // namespace android
