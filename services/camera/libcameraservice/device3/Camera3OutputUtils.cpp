@@ -389,6 +389,19 @@ void sendCaptureResult(
 
     captureResult.mMetadata.sort();
 
+    // Check Night Mode Indicator
+    camera_metadata_entry entry = captureResult.mMetadata.find(
+            ANDROID_EXTENSION_NIGHT_MODE_INDICATOR);
+    if (entry.count == 1) {
+        states.sessionStatsBuilder.setNightModeIndicator(entry.data.u8[0]);
+    }
+
+    // Check AE Mode
+    entry = captureResult.mMetadata.find(ANDROID_CONTROL_AE_MODE);
+    if (entry.count == 1) {
+        states.sessionStatsBuilder.setAeMode(entry.data.u8[0]);
+    }
+
     // Check that there's a timestamp in the result metadata
     camera_metadata_entry timestamp = captureResult.mMetadata.find(ANDROID_SENSOR_TIMESTAMP);
     if (timestamp.count == 0) {
