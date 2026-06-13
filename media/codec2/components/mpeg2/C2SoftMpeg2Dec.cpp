@@ -18,8 +18,6 @@
 #define LOG_TAG "C2SoftMpeg2Dec"
 #include <log/log.h>
 
-#include <android_media_swcodec_flags.h>
-
 #include <media/stagefright/foundation/MediaDefs.h>
 
 #include <C2Debug.h>
@@ -570,7 +568,6 @@ status_t C2SoftMpeg2Dec::initDecoder() {
     status_t ret = getNumMemRecords();
     if (OK != ret) return ret;
 
-    mKeepThreadsActive = android::media::swcodec::flags::mpeg2_keep_threads_active();
     ret = fillMemRecords();
     if (OK != ret) return ret;
 
