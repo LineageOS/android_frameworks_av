@@ -884,8 +884,7 @@ sp<IAfTrack> IAfTrack::create(
         float speed,
         bool isSpatialized,
         bool isBitPerfect,
-        const std::string& codecProvenance,
-        int32_t sampleRateScale) {
+        const std::string& codecProvenance) {
     // Note: sp<>::make does not propagate thread safety analysis, so use "new" here.
     return new Track(thread,
             client,
@@ -908,8 +907,7 @@ sp<IAfTrack> IAfTrack::create(
             speed,
             isSpatialized,
             isBitPerfect,
-            codecProvenance,
-            sampleRateScale);
+            codecProvenance);
 }
 
 // Track constructor must be called with AudioFlinger::mLock and ThreadBase::mLock held
@@ -935,8 +933,7 @@ Track::Track(
             float speed,
             bool isSpatialized,
             bool isBitPerfect,
-            const std::string& codecProvenance,
-            int32_t sampleRateScale)
+            const std::string& codecProvenance)
     :
     AfPlaybackCommon(*this, *thread,
                      attr, attributionSource, thread->isOffloadOrMmap(), type != TYPE_PATCH),
@@ -965,7 +962,6 @@ Track::Track(
     mVolumeHandler(new media::VolumeHandler(sampleRate)),
     mOpPlayAudioMonitor(OpPlayAudioMonitor::createIfNeeded(thread, attributionSource, attr, id(),
         streamType)),
-    mSampleRateScale(sampleRateScale),
     // mSinkTimestamp
     mFastIndex(-1),
     mCachedVolume(1.0),
@@ -1240,7 +1236,7 @@ void Track::appendDump(String8& result, bool active) const
                     ? 'e' /* error */ : ' ' /* identical */;
 
     result.appendFormat("%7s %7u/%7u %7u %7u %2s 0x%03X "
-                        "%08X %08X %6u %1d "
+                        "%08X %08X %6u "
                         "%2u %3x %2x "
                         "%5.2g %5.2g %5.2g %5.2g%c %11.2g %10s "
                         "%08X %6zu%c %6zu %c %9u%c %7u %10s %12s",
@@ -1255,7 +1251,6 @@ void Track::appendDump(String8& result, bool active) const
             mFormat,
             mChannelMask,
             sampleRate(),
-            mSampleRateScale,
 
             mStreamType,
             mAttr.usage,
@@ -1935,12 +1930,7 @@ status_t Track::getTimestamp(AudioTimestamp& timestamp)
 
     audio_utils::lock_guard _l(thread->mutex());
     auto* const playbackThread = thread->asIAfPlaybackThread().get();
-    const status_t status = playbackThread->getTimestamp_l(timestamp);
-    if (status == OK) {
-        // correct for AAC SBR
-        timestamp.mPosition *= mSampleRateScale;
-    }
-    return status;
+    return playbackThread->getTimestamp_l(timestamp);
 }
 
 status_t Track::attachAuxEffect(int EffectId)
@@ -2435,14 +2425,7 @@ OutputTrack::OutputTrack(
               AUDIO_SESSION_NONE, getpid(), attributionSource, AUDIO_OUTPUT_FLAG_NONE,
               TYPE_OUTPUT, AUDIO_PORT_HANDLE_NONE,
               /*frameCountToBeReady*/ sourceFramesNeededWithTimestretch(sampleRate,
-              playbackThread->frameCount(),
-              playbackThread->sampleRate(),
-              1.f /* speed */),
-            1.f /*speed*/,
-            false /* isSpatialized */,
-            false /* isBitPerfect */,
-            {} /* codecProvenance */,
-            1 /* sampleRateScale */),
+                      playbackThread->frameCount(), playbackThread->sampleRate(), 1.0f /*speed*/)),
     mActive(false), mSourceThread(sourceThread)
 {
     if (mCblk != NULL) {

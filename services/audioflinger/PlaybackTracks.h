@@ -98,11 +98,9 @@ public:
                                 float speed = 1.0f,
                                 bool isSpatialized = false,
                                 bool isBitPerfect = false,
-                                const std::string& codecProvenance = {},
-                                int32_t sampleRateScale = 1) REQUIRES(
-                                audio_utils::AudioFlinger_Mutex, audio_utils::ThreadBase_Mutex);
-                                ~Track() override;
-
+                                const std::string& codecProvenance = {}) REQUIRES(
+            audio_utils::AudioFlinger_Mutex, audio_utils::ThreadBase_Mutex);
+    ~Track() override;
     status_t initCheck() const final;
     void appendDumpHeader(String8& result) const final;
     void appendDump(String8& result, bool active) const final;
@@ -130,8 +128,6 @@ public:
                             & (AUDIO_OUTPUT_FLAG_COMPRESS_OFFLOAD
                                     | AUDIO_OUTPUT_FLAG_DIRECT)) != 0; }
     bool isStatic() const final { return  mSharedBuffer.get() != nullptr; }
-
-    int32_t getSampleRateScale() const final { return mSampleRateScale; }
 
     status_t setParameters(const String8& keyValuePairs) final;
     status_t selectPresentation(int presentationId, int programId) final;
@@ -399,7 +395,6 @@ private:
     void                populateUsageAndContentTypeFromStreamType();
 
     size_t              mPresentationCompleteFrames = 0; // (Used for Mixed tracks)
-    const int32_t       mSampleRateScale; // (Used for AAC HE-V1/V2 scaling with implicit signaling)
                                     // The number of frames written to the
                                     // audio HAL when this track is considered fully rendered.
                                     // Zero means not monitoring.
