@@ -411,7 +411,10 @@ class Camera3Device :
     bool hasDeviceError();
 
     // Get Error State
-    int32_t getErrorState();
+    int32_t getErrorState() override;
+
+    int32_t getNightModeIndicator() override;
+    int32_t getAeMode() override;
 
     /**
      * The injection camera session to replace the internal camera

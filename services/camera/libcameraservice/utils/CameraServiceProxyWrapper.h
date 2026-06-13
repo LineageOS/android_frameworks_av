@@ -57,7 +57,8 @@ private:
 
         void onOpen(sp<hardware::ICameraServiceProxy>& proxyBinder);
         void onClose(sp<hardware::ICameraServiceProxy>& proxyBinder, int32_t latencyMs,
-                bool deviceError, int32_t errorState);
+                bool deviceError, int32_t errorState,
+                int32_t nightModeIndicator, int32_t aeMode);
         void onStreamConfigured(int operatingMode, bool internalReconfig,
                                 int32_t latencyMs, int32_t inputFormat);
         void onActive(sp<hardware::ICameraServiceProxy>& proxyBinder, float maxPreviewFps);
@@ -65,7 +66,9 @@ private:
                 int64_t requestCount, int64_t resultErrorCount, bool deviceError,
                 const std::string& userTag, int32_t videoStabilizationMode, bool usedUltraWide,
                 bool usedZoomOverride, std::pair<int32_t, int32_t> mostRequestedFpsRange,
-                const std::vector<hardware::CameraStreamStats>& streamStats, int32_t errorState);
+                const std::vector<hardware::CameraStreamStats>& streamStats,
+                int32_t errorState,
+                int32_t nightModeIndicator, int32_t aeMode);
 
         std::string updateExtensionSessionStats(
                 const hardware::CameraExtensionSessionStats& extStats);
@@ -106,7 +109,8 @@ public:
             bool sharedMode, int32_t latencyMs);
 
     // Close
-    void logClose(const std::string& id, int32_t latencyMs, bool deviceError, int32_t errorState);
+    void logClose(const std::string& id, int32_t latencyMs, bool deviceError, int32_t errorState,
+            int32_t nightModeIndicator, int32_t aeMode);
 
     // Stream configuration
     void logStreamConfigured(const std::string& id, int operatingMode, bool internalReconfig,
@@ -120,7 +124,9 @@ public:
             int64_t requestCount, int64_t resultErrorCount, bool deviceError,
             const std::string& userTag, int32_t videoStabilizationMode, bool usedUltraWide,
             bool usedZoomOverride, std::pair<int32_t, int32_t> mostRequestedFpsRange,
-            const std::vector<hardware::CameraStreamStats>& streamStats, int32_t errorState);
+            const std::vector<hardware::CameraStreamStats>& streamStats,
+            int32_t errorState,
+            int32_t nightModeIndicator, int32_t aeMode);
 
     // Feature combination query
     void logFeatureCombinationQuery(const std::string &id, int clientUid,

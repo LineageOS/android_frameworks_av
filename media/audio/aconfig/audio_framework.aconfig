@@ -257,6 +257,13 @@ flag {
 }
 
 flag {
+    name: "leaudio_member_spatial_enable"
+    namespace: "media_audio"
+    description: "Enable spatialization based on LE Audio member connection"
+    bug: "506079836"
+}
+
+flag {
     name: "leaudio_sw_offload"
     namespace: "media_audio"
     description: "Changes related to LEA SW offload"
@@ -277,6 +284,13 @@ flag {
     description: "Add new permission for managing the assistant audio experience"
     bug: "442485756"
     is_exported: true
+}
+
+flag {
+    name: "manage_assistant_audio_permission_special"
+    namespace: "media_audio"
+    description: "Change type of permission MANAGE_ASSISTANT_AUDIO to special permission."
+    bug: "512610949"
 }
 
 flag {

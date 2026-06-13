@@ -75,7 +75,9 @@ bool CameraServiceWatchdog::threadLoop()
                 mCameraServiceProxyWrapper->logClose(mCameraId, 0 /*latencyMs*/,
                         true /*deviceError*/,
                         android::framework::stats
-                            ::CAMERA_ACTION_EVENT__ERROR_STATE__CAMERA_WATCHDOG_ERROR);
+                            ::CAMERA_ACTION_EVENT__ERROR_STATE__CAMERA_WATCHDOG_ERROR,
+                        0 /*nightModeIndicator*/,
+                        -1 /*aeMode*/);
                 // We use abort here so we can get a tombstone for better
                 // debugging.
                 for (pid_t pid : mProviderPids) {

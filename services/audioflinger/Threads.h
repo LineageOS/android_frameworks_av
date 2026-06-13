@@ -1266,7 +1266,8 @@ public:
                                 bool isSpatialized,
                                 bool isBitPerfect,
                                 audio_output_flags_t* afTrackFlags,
-                                const std::string& codecProvenance) final
+                                const std::string& codecProvenance,
+                                int32_t sampleRateScale) final
             REQUIRES(audio_utils::AudioFlinger_Mutex);
 
     bool isTrackActive_l(const sp<IAfTrack>& track) const final REQUIRES(mutex()) {

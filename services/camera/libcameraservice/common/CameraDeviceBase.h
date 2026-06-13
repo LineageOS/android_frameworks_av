@@ -613,6 +613,9 @@ class CameraDeviceBase : public virtual FrameProducer {
      */
     virtual int32_t getErrorState() = 0;
 
+    virtual int32_t getNightModeIndicator() = 0;
+    virtual int32_t getAeMode() = 0;
+
     // Lock to synchronize onDeviceActive and onDeviceIdle callbacks when camera
     // has been opened in shared mode.
     mutable Mutex mSharedDeviceActiveLock;

@@ -609,13 +609,14 @@ void  AidlCamera3SharedDevice::notifyIdle(int64_t requestCount, int64_t resultEr
                                      bool deviceError,
                                      std::pair<int32_t, int32_t> mostRequestedFpsRange,
                                      const std::vector<hardware::CameraStreamStats>& stats,
-                                     int32_t errorState) {
+                                     int32_t errorState, int32_t nightModeIndicator,
+                                     int32_t aeMode) {
     Mutex::Autolock l(mSharedDeviceActiveLock);
     for (auto clientListener : mClientListeners) {
         sp<NotificationListener> listener =  clientListener.second.promote();
         if (listener != NULL) {
             listener->notifyIdle(requestCount, resultErrorCount, deviceError, mostRequestedFpsRange,
-                    stats, errorState);
+                    stats, errorState, nightModeIndicator, aeMode);
         }
     }
 }

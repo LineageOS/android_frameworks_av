@@ -20,7 +20,6 @@
 #define KEEP_THREADS_ACTIVE 0
 #endif
 #include <android_media_swcodec_flags.h>
-#include <android-base/properties.h>
 #include <log/log.h>
 
 #include <media/stagefright/foundation/MediaDefs.h>
@@ -83,9 +82,7 @@ public:
 
         std::vector<uint32_t> profiles = {C2Config::PROFILE_HEVC_MAIN,
                                           C2Config::PROFILE_HEVC_MAIN_STILL};
-
-        if (android::media::swcodec::flags::hevc_400() && isAtLeast37() &&
-                android::base::GetBoolProperty("ro.media.swcodec.hevc.allow_400", false)) {
+        if (android::media::swcodec::flags::hevc_400()) {
             profiles.push_back(C2Config::PROFILE_HEVC_MONO);
         }
 
@@ -428,8 +425,7 @@ status_t C2SoftHevcDec::createDecoder() {
     s_create_ip.s_ivd_create_ip_t.u4_size = sizeof(ivdext_create_ip_t);
     s_create_ip.u4_keep_threads_active = KEEP_THREADS_ACTIVE;
     s_create_ip.u4_enable_yuv_formats = 0;
-    if (android::media::swcodec::flags::hevc_400() && isAtLeast37() &&
-            android::base::GetBoolProperty("ro.media.swcodec.hevc.allow_400", false)) {
+    if (android::media::swcodec::flags::hevc_400()) {
         s_create_ip.u4_enable_yuv_formats |= (1 << CHROMA_FMT_IDC_MONOCHROME);
     }
     s_create_ip.s_ivd_create_ip_t.e_cmd = IVD_CMD_CREATE;

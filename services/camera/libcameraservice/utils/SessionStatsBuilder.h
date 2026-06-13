@@ -24,6 +24,7 @@
 #include <mutex>
 #include <unordered_map>
 #include <utility>
+#include <system/camera_metadata.h>
 
 namespace android {
 
@@ -68,7 +69,9 @@ public:
             /*out*/bool* deviceError,
             /*out*/std::pair<int32_t, int32_t>* mostRequestedFpsRange,
             /*out*/std::map<int, StreamStats>* statsMap,
-            /*out*/int32_t* errorState);
+            /*out*/int32_t* errorState,
+            /*out*/int32_t* nightModeIndicator,
+            /*out*/int32_t* aeMode);
 
     // Stream specific counter
     void startCounter(int streamId);
@@ -81,6 +84,12 @@ public:
     void onDeviceError(int32_t errorState);
     int32_t getErrorState();
 
+    void setNightModeIndicator(int32_t indicator);
+    void setAeMode(int32_t mode);
+
+    int32_t getNightModeIndicator();
+    int32_t getAeMode();
+
     // Session specific statistics
 
     // Limit on size of FPS range histogram
@@ -89,7 +98,8 @@ public:
     void incFpsRequestedCount(int32_t minFps, int32_t maxFps, int64_t frameNumber);
 
     SessionStatsBuilder() : mRequestCount(0), mErrorResultCount(0),
-             mCounterStopped(false), mDeviceError(false), mErrorState(0) {}
+             mCounterStopped(false), mDeviceError(false), mErrorState(0),
+             mNightModeIndicator(ANDROID_EXTENSION_NIGHT_MODE_INDICATOR_UNKNOWN), mAeMode(-1) {}
 private:
     std::mutex mLock;
     int64_t mRequestCount;
@@ -105,6 +115,8 @@ private:
     // Map from stream id to stream statistics
     std::map<int, StreamStats> mStatsMap;
     int32_t mErrorState;
+    int32_t mNightModeIndicator;
+    int32_t mAeMode;
 };
 
 }; // namespace android
