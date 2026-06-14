@@ -37,7 +37,7 @@ cc_defaults {
         "libaudiopolicyservice",
         "libdl",
         "libvndksupport",
-        "mediametricsservice-aidl-V1-cpp",
+        "mediametricsservice-aidl-V1-ndk",
     ],
     header_libs: [
         "libaudiopolicymanager_interface_headers",

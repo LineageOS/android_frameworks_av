@@ -62,11 +62,15 @@ cc_fuzz {
         "libaudiomanager",
         "libaudioutils",
         "libbinder",
+        "libbinder_ndk", // in mediametrics shared_libs, but doesn't seem to propagate
         "libdl",
         "libmediautils",
         "libutils",
         "libxml2",
-        "mediametricsservice-aidl-V1-cpp",
+        // the media.metrics native aidl
+        "mediametricsservice-aidl-V1-ndk",
+        // the media_metrics java/system server
+        "media_metrics_aidl_interface-V1-ndk",
     ],
     header_libs: [
         "libaudiofoundation_headers_system",

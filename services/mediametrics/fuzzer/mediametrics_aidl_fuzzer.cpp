@@ -13,7 +13,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-#include <fuzzbinder/libbinder_driver.h>
+#include <fuzzbinder/libbinder_ndk_driver.h>
 
 #include <mediametricsservice/MediaMetricsService.h>
 
@@ -23,7 +23,8 @@ using ::android::MediaMetricsService;
 
 extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
     signal(SIGPIPE, SIG_IGN);
-    auto service = sp<MediaMetricsService>::make();
-    fuzzService(service, FuzzedDataProvider(data, size));
+    auto service = ndk::SharedRefBase::make<MediaMetricsService>();
+    fuzzService(service->asBinder().get(), FuzzedDataProvider(data, size));
+
     return 0;
 }

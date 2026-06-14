@@ -227,6 +227,7 @@ cc_library {
     ],
 
     srcs: [
+        // go/keep-sorted start
         ":libstagefright_mediacodeclistgenerator_aidl",
         "AACWriter.cpp",
         "ACodec.cpp",
@@ -257,6 +258,7 @@ cc_library {
         "MediaCodecSource.cpp",
         "MediaExtractor.cpp",
         "MediaExtractorFactory.cpp",
+        "MediaMetricsAParcel.cpp",
         "MediaMuxer.cpp",
         "MediaSource.cpp",
         "MediaSync.cpp",
@@ -275,6 +277,7 @@ cc_library {
         "VideoFrameSchedulerBase.cpp",
         "VideoRenderQualityTracker.cpp",
         "VvcUtils.cpp",
+        // go/keep-sorted end
     ],
 
     aidl: {

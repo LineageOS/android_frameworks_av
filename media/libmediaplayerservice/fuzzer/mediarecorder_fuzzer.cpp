@@ -421,8 +421,10 @@ extern "C" int LLVMFuzzerInitialize(int /* *argc */, char /* ***argv */) {
     AudioFlinger::instantiate();
     ResourceManagerService::instantiate();
     CameraService::instantiate();
+    auto service = ndk::SharedRefBase::make<MediaMetricsService>();
+    sp<IBinder> platformBinder = AIBinder_toPlatformBinder(service->asBinder().get());
     fakeServiceManager->addService(String16(MediaMetricsService::kServiceName),
-                                    new MediaMetricsService());
+                                   platformBinder);
     return 0;
 }
 

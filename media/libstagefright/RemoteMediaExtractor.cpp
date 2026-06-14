@@ -17,19 +17,21 @@
 //#define LOG_NDEBUG 0
 #define LOG_TAG "RemoteMediaExtractor"
 
-#include <list>
-#include <pthread.h>
-#include <condition_variable>
-#include <mutex>
-
-#include <utils/Log.h>
-
+// go/keep-sorted start
 #include <binder/IPCThreadState.h>
 #include <cutils/properties.h>
-#include <media/stagefright/InterfaceUtils.h>
 #include <media/MediaMetricsItem.h>
+#include <media/stagefright/InterfaceUtils.h>
+#include <media/stagefright/MediaMetricsAParcel.h>
 #include <media/stagefright/MediaSource.h>
 #include <media/stagefright/RemoteMediaExtractor.h>
+#include <pthread.h>
+#include <utils/Log.h>
+// go/keep-sorted end
+
+#include <condition_variable>
+#include <list>
+#include <mutex>
 
 // still doing some on/off toggling here.
 #define MEDIA_LOG       1
@@ -207,7 +209,7 @@ status_t RemoteMediaExtractor::getMetrics(Parcel *reply) {
         return UNKNOWN_ERROR;
     }
 
-    mMetricsItem->writeToParcel(reply);
+    (void)MediaMetricsToParcel(mMetricsItem, reply);  // failure logged by method
     return OK;
 }
 
