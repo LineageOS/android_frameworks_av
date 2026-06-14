@@ -1043,137 +1043,6 @@ sp<Client> AudioFlinger::registerClient(pid_t pid, uid_t uid)
     return client;
 }
 
-/**
- * Convert HE-AAC and HE-AAC v2 profiles to the AAC-LC profile
- * when implicit signaling can be used.
- *
- * For the purposes of discussion, we cite ISO/IEC 14496-3:2009(E).
- *
- * The AAC-LC profile, the HE-AAC profile, and the HE-AAC-v2 profile are defined
- * in 1.5.2.1 (9)(10)(11).
- *
- * 1.5.2.1 Profiles
- *  9. The AAC Profile contains the audio object type 2 (AAC-LC).
- * 10. The High Efficiency AAC Profile contains the audio object types
- *     5 (SBR) and 2 (AAC LC). The High Efficiency AAC Profile is a
- *     superset of the AAC Profile.
- * 11. The High Efficiency AAC v2 Profile contains the audio object
- *     types 5 (SBR), 29 (PS) and 2 (AAC LC). The High Efficiency AAC
- *     v2 Profile is a superset of the High Efficiency AAC Profile.
- *
- * For details on implicit signaling, please see:
- *
- * 1.6.5 Signaling of SBR
- * 1.6.5.2 Implicit and explicit signaling of SBR
- * 1.6.6 Signaling of Parametric Stereo (PS)
- * 1.6.6.2 Implicit and Explicit Signaling of Parametric Stereo
- */
-
-static inline bool convertToImplicitAAC(
-        audio_format_t& format, uint32_t& sampleRate, audio_channel_mask_t& channelMask) {
-    // Applies to HE-AAC and HE-AAC v2 profiles.
-    if (format == AUDIO_FORMAT_AAC_HE_V1 || format == AUDIO_FORMAT_AAC_HE_V2) {
-        const audio_format_t oldFormat = format;
-        const uint32_t oldSampleRate = sampleRate;
-        const audio_channel_mask_t oldChannelMask = channelMask;
-
-        bool scaled = false;
-
-        /*
-         * The standard sample rates for backward compatibility will be from
-         * 1.6.3.4 samplingFrequencyIndex
-            0x0 96000
-            0x1 88200
-            0x2 64000
-            0x3 48000
-            0x4 44100
-            0x5 32000
-            0x6 24000
-            0x7 22050
-            0x8 16000
-            0x9 12000
-            0xa 11025
-            0xb 8000
-            0xc 7350
-            0xd reserved
-            0xe reserved
-            0xf escape value
-        */
-        switch (sampleRate) {
-            // level 5 can report a sample rate > 48000
-            case 96000:
-            case 88200:
-            case 64000:
-                // 1.5.2.3 Levels within the profiles:
-                // It is a possibility that levels 3, 4 may be running
-                // in "single rate (downsampled) SBR mode" but this is uncommon.
-                // Level 1 doesn't apply and level 2 always runs with dual rate SBR.
-                // We assume the classic dual rate SBR mode here.
-            case 48000:
-            case 44100:
-            case 32000:
-            case 24000:
-            case 22050:
-            case 16000:
-                // Dual rate SBR.  Core AAC runs at half rate and SBR
-                // doubles the sampleRate.
-                sampleRate >>= 1;
-                scaled = true;
-                break;
-            default:
-                // Sample rates below 16000 would result in a core sample rate
-                // below 8000, outside the range of the SBR tool so dual rate cannot occur.
-                // Halving a custom sample rate for dual rate SBR is technically possible,
-                // as the SBR tool would map to associated standard sample rate by
-                // 4.5.1.1 GASpecificConfig(), but would be an unlikely
-                // success scenario for a HW DSP codec.  Reject any modification.
-                return false;
-        }
-
-        if (format == AUDIO_FORMAT_AAC_HE_V2 &&
-                channelMask == AUDIO_CHANNEL_OUT_STEREO) {
-            // This is the classic implicit signaling case for the Parametric Stereo tool.
-            // It is possible for a MONO output stream for HE-AAC-v2, but the channel
-            // mask would be MONO in any case.
-            channelMask = AUDIO_CHANNEL_OUT_MONO;
-        }
-
-        // Declare AAC_LC (AOT 2)
-        format = AUDIO_FORMAT_AAC_LC;
-
-        ALOGI("%s: Offload AAC implicit signal conversion from %d %s %#x to %d %s %#x",
-              __func__, oldSampleRate, toString(oldFormat).c_str(), oldChannelMask,
-              sampleRate, toString(format).c_str(), channelMask);
-        return scaled;
-    }
-    return false;
-}
-
-/**
- * Consistency check between config and its offload info.
- */
-static inline bool checkOffloadConsistency(const audio_config_t& config) {
-    bool correct = true;
-    const auto& offloadInfo = config.offload_info;
-    if (config.format != offloadInfo.format) {
-        ALOGW("%s: mismatch format config %#x vs offload %#x", __func__,
-              config.format, offloadInfo.format);
-        correct = false;
-    }
-    if (config.sample_rate != offloadInfo.sample_rate) {
-        ALOGW("%s: mismatch sample rate config %u vs offload %u", __func__,
-              config.sample_rate, offloadInfo.sample_rate);
-        correct = false;
-    }
-    // sometimes offloadInfo does not specify the channel mask.
-    if (offloadInfo.channel_mask && config.channel_mask != offloadInfo.channel_mask) {
-        ALOGW("%s: mismatch channel mask config %#x vs offload %#x", __func__,
-              config.channel_mask, offloadInfo.channel_mask);
-        correct = false;
-    }
-    return correct;
-}
-
 // IAudioFlinger interface
 
 status_t AudioFlinger::createTrack(const media::CreateTrackRequest& _input,
@@ -1182,36 +1051,6 @@ status_t AudioFlinger::createTrack(const media::CreateTrackRequest& _input,
     ATRACE_CALL();
     // Local version of VALUE_OR_RETURN, specific to this method's calling conventions.
     CreateTrackInput input = VALUE_OR_RETURN_STATUS(CreateTrackInput::fromAidl(_input));
-
-    const auto originalInputSampleRate = input.config.sample_rate;
-    // Workaround for Compressed Offload AAC decoding:
-    // Use implicit signaling for SBR and PS tools as the audio DSP doesn't
-    // properly handle sample rate.
-    //
-    // This is default enabled, controlled by bool property
-    // persist.audio.compressed_offload_implicit_aac
-
-    int32_t sampleRateScale = 1;
-    if ((input.flags & AUDIO_OUTPUT_FLAG_COMPRESS_OFFLOAD) != AUDIO_OUTPUT_FLAG_NONE &&
-            property_get_bool("persist.audio.compressed_offload_implicit_aac", true) &&
-            checkOffloadConsistency(input.config)) {
-        const bool scaled = convertToImplicitAAC(
-                input.config.format,
-                input.config.sample_rate,
-                input.config.channel_mask);
-
-        // checkOffloadConsistency() validates that the config and the config.offload_info
-        // have identical format, sample_rate, and channel_mask (if specified in offload_info).
-        // So the scale return value is ignored below because it is the same as above.
-        (void) convertToImplicitAAC(
-                input.config.offload_info.format,
-                input.config.offload_info.sample_rate,
-                input.config.offload_info.channel_mask);
-        if (scaled) {
-            sampleRateScale = 2;
-        }
-    }
-
     CreateTrackOutput output;
 
     sp<IAfTrack> track;
@@ -1360,9 +1199,7 @@ status_t AudioFlinger::createTrack(const media::CreateTrackRequest& _input,
                                       input.sharedBuffer, sessionId, &output.flags,
                                       callingPid, adjAttributionSource, input.clientInfo.clientTid,
                                       &lStatus, portId, input.audioTrackCallback, isSpatialized,
-                                      isBitPerfect, &output.afTrackFlags, input.codecProvenance,
-                                      sampleRateScale);
-
+                                      isBitPerfect, &output.afTrackFlags, input.codecProvenance);
         LOG_ALWAYS_FATAL_IF((lStatus == NO_ERROR) && (track == 0));
 
         // Double checked atomic rollback.
@@ -1384,7 +1221,7 @@ status_t AudioFlinger::createTrack(const media::CreateTrackRequest& _input,
         }
 
         // we don't abort yet if lStatus != NO_ERROR; there is still work to be done regardless
-        output.sampleRate = originalInputSampleRate; // in case of scaling, restore original.
+
         output.afFrameCount = thread->frameCount();
         output.afSampleRate = thread->sampleRate();
         output.afChannelMask = static_cast<audio_channel_mask_t>(thread->channelMask() |
