@@ -42,6 +42,13 @@ flag {
 }
 
 flag {
+    name: "call_centralization_impl"
+    namespace: "media_audio"
+    description: "Flag for call centralization implementation"
+    bug: "523012877"
+}
+
+flag {
     name: "camera_shutter_sound"
     namespace: "media_audio"
     description: "Manage camera sound depending on locale and sim"

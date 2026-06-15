@@ -101,6 +101,13 @@ flag {
 }
 
 flag {
+    name: "bt_state_update_api"
+    namespace: "media_audio"
+    description: "API for BT / audio notification / control"
+    bug: "523013154"
+}
+
+flag {
     name: "codec_provenance_api"
     namespace: "media_audio"
     description: "Add API to specify the original codec for an audio track."
@@ -291,6 +298,13 @@ flag {
     namespace: "media_audio"
     description: "Change type of permission MANAGE_ASSISTANT_AUDIO to special permission."
     bug: "512610949"
+}
+
+flag {
+    name: "multi_device_support_api"
+    namespace: "media_audio"
+    description: "Api for modules to query audio multi-device support"
+    bug: "523012862"
 }
 
 flag {
