@@ -78,6 +78,35 @@ constexpr char kJuliaFractalFragmentShader[] = R"(#version 300 es
       fragColor = vec4(yuv_2_rgb(vec3(juliaVal, vUVCoord.x, vUVCoord.y), itu_601_full_range), 0.0);
     })";
 
+constexpr char kJuliaFractalAlternativeFragmentShader[] = R"(#version 300 es
+    #extension GL_EXT_YUV_target : require
+    precision mediump float;
+
+    const float kIter = 64.0;
+
+    in vec2 vFractalCoord;
+    in vec2 vUVCoord;
+    out vec4 fragColor;
+    uniform vec2 uC;
+
+    vec2 imSq(vec2 n){
+      return vec2(pow(n.x,2.0)-pow(n.y,2.0), 2.0*n.x*n.y);
+    }
+
+    float julia(vec2 n, vec2 c) {
+      vec2 z = n;
+      for (float i=0.0;i<kIter; i+=1.0) {
+        z = imSq(z) + c;
+        if (length(z) > 2.0) return i/kIter;
+      }
+      return 1.0;
+    }
+
+    void main() {
+      float juliaVal = julia(vFractalCoord, uC);
+      fragColor = vec4(yuv_2_rgb(vec3(juliaVal, vUVCoord.y, vUVCoord.x), itu_601_full_range), 0.0);
+    })";
+
 constexpr char kJuliaFractalFragmentShaderRgb[] = R"(#version 300 es
     precision mediump float;
 
@@ -138,6 +167,19 @@ constexpr char kExternalYuvTextureFragmentShader[] = R"(#version 300 es
       fragColor = texture(uTexture, vTextureCoord);
     })";
 
+constexpr char kExternalYuvTextureAlternativeFragmentShader[] =
+    R"(#version 300 es
+    #extension GL_OES_EGL_image_external_essl3 : require
+    #extension GL_EXT_YUV_target : require
+    precision mediump float;
+    in vec2 vTextureCoord;
+    layout (yuv) out vec4 fragColor;
+    uniform __samplerExternal2DY2YEXT uTexture;
+    void main() {
+      vec4 yuv = texture(uTexture, vTextureCoord);
+      fragColor = vec4(yuv.r, yuv.b, yuv.g, yuv.a);
+    })";
+
 // Shader to render a RGBA texture into a YUV buffer.
 constexpr char kExternalRgbaTextureFragmentShader[] = R"(#version 300 es
     #extension GL_OES_EGL_image_external_essl3 : require
@@ -149,6 +191,19 @@ constexpr char kExternalRgbaTextureFragmentShader[] = R"(#version 300 es
     void main() {
       vec4 rgbaColor = texture(uTexture, vTextureCoord);
       fragColor = vec4(rgb_2_yuv(rgbaColor.xyz, itu_601_full_range), 0.0);
+    })";
+
+constexpr char kExternalRgbaTextureAlternativeFragmentShader[] = R"(#version 300 es
+    #extension GL_OES_EGL_image_external_essl3 : require
+    #extension GL_EXT_YUV_target : require
+    precision mediump float;
+    in vec2 vTextureCoord;
+    layout (yuv) out vec4 fragColor;
+    uniform samplerExternalOES uTexture;
+    void main() {
+      vec4 rgbaColor = texture(uTexture, vTextureCoord);
+      vec3 yuv = rgb_2_yuv(rgbaColor.xyz, itu_601_full_range);
+      fragColor = vec4(yuv.r, yuv.b, yuv.g, 0.0);
     })";
 
 // Shader to render a RGBA texture into a standard RGBA buffer.
@@ -265,9 +320,15 @@ EglTestPatternProgram::EglTestPatternProgram() {
   bool isYuvSupported = isYuvTargetExtensionSupported();
   ALOGD("Using %s fragment shader",
         isYuvSupported ? "GL_EXT_YUV_target" : "fallback RGB");
-  const char* fragmentShader = isYuvSupported
-                                   ? kJuliaFractalFragmentShader
-                                   : kJuliaFractalFragmentShaderRgb;
+  const char* fragmentShader = kJuliaFractalFragmentShaderRgb;
+  if (isYuvSupported) {
+    const bool isNv21 = isImplementationDefinedNv21();
+    if (isNv21) {
+      fragmentShader = kJuliaFractalAlternativeFragmentShader;
+    } else {
+      fragmentShader = kJuliaFractalFragmentShader;
+    }
+  }
   if (initialize(kJuliaFractalVertexShader, fragmentShader)) {
     ALOGV("Successfully initialized EGL shaders for test pattern program.");
   } else {
@@ -320,11 +381,22 @@ bool EglTestPatternProgram::draw(const std::chrono::nanoseconds timestamp) {
 }
 
 EglTextureProgram::EglTextureProgram(const TextureFormat textureFormat) {
-  const char* fragmentShaderSrc;
+  const char* fragmentShaderSrc = nullptr;
   if (isYuvTargetExtensionSupported()) {
-    fragmentShaderSrc = (textureFormat == TextureFormat::YUV)
-                            ? kExternalYuvTextureFragmentShader
-                            : kExternalRgbaTextureFragmentShader;
+    const bool isNv21 = isImplementationDefinedNv21();
+    if (textureFormat == TextureFormat::YUV) {
+      if (isNv21) {
+        fragmentShaderSrc = kExternalYuvTextureAlternativeFragmentShader;
+      } else {
+        fragmentShaderSrc = kExternalYuvTextureFragmentShader;
+      }
+    } else {
+      if (isNv21) {
+        fragmentShaderSrc = kExternalRgbaTextureAlternativeFragmentShader;
+      } else {
+        fragmentShaderSrc = kExternalRgbaTextureFragmentShader;
+      }
+    }
   } else if (flags::virtual_camera_yuv_target_extension_fallback()) {
     fragmentShaderSrc = kExternalRgbaOnlyTextureFragmentShader;
   } else {
