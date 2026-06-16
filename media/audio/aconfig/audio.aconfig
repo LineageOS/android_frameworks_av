@@ -21,6 +21,16 @@ flag {
 }
 
 flag {
+    name: "asha_ringer_vibrate_fix"
+    namespace: "media_audio"
+    description: "Fix ASHA ringtone in vibrate mode"
+    bug: "485085057"
+    metadata {
+        purpose: PURPOSE_BUGFIX
+    }
+}
+
+flag {
     name: "audio_service_routing_cache_shared_memory"
     namespace: "media_audio"
     description: "Use shared memory routing cache between audioserver and AudioService"
