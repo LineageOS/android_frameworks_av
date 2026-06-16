@@ -383,3 +383,13 @@ flag {
         purpose: PURPOSE_FEATURE
     }
 }
+
+flag {
+    namespace: "camera_platform"
+    name: "child_safety"
+    description: "Enable child safety measure to blur nude camera feed"
+    bug: "521850599"
+    metadata {
+        purpose: PURPOSE_FEATURE
+    }
+}

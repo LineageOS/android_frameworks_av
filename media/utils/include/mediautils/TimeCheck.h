@@ -45,8 +45,10 @@ class TimeCheck {
     /**
      * Returns the default timeout to use for TimeCheck.
      *
-     * The default timeout of 2000ms (typical kDefaultTimeoutDurationMs) is chosen to be less than
-     * the system server watchdog timeout, and can be changed by the sysprop
+     * The default timeout (typical kDefaultTimeoutDurationMs of 2000 or 3000)
+     * is chosen to be less than the system server watchdog timeout, and
+     * generally greater than BT device configuration time requirements.
+     * The value can be adjusted by the sysprop
      * audio.timecheck.timeout_duration_ms.
      * A second chance wait may be set to extend the check.
      */

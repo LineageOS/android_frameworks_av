@@ -62,7 +62,7 @@ int getDurationMs(std::atomic<int>& cache, const char* propertyName,
 // Note: The sum of kDefaultTimeOutDurationMs and kDefaultSecondChanceDurationMs
 // should be no less than 2 seconds, otherwise spurious timeouts
 // may occur with system suspend.
-static constexpr int kDefaultTimeoutDurationMs = 2'000;
+static constexpr int kDefaultTimeoutDurationMs = 3'000;
 
 // The relaxed timeout is used when running on emulator or cuttlefish -
 // non-production devices where the CPU is virtualized and may not be
