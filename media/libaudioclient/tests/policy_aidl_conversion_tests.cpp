@@ -146,7 +146,8 @@ INSTANTIATE_TEST_SUITE_P(
                                AudioPolicyForcedConfig::ENCODED_SURROUND_ALWAYS),
                 std::make_pair(AUDIO_POLICY_FORCE_ENCODED_SURROUND_MANUAL,
                                AudioPolicyForcedConfig::ENCODED_SURROUND_MANUAL),
-                std::make_pair(AUDIO_POLICY_FORCE_BT_BLE, AudioPolicyForcedConfig::BT_BLE)));
+                std::make_pair(AUDIO_POLICY_FORCE_BT_BLE, AudioPolicyForcedConfig::BT_BLE),
+                std::make_pair(AUDIO_POLICY_FORCE_BT_ASHA, AudioPolicyForcedConfig::BT_ASHA)));
 
 // AudioPolicyDeviceState Tests
 using AudioPolicyDeviceStateParam = std::pair<audio_policy_dev_state_t, AudioPolicyDeviceState>;
