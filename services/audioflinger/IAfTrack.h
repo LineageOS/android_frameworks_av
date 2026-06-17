@@ -477,20 +477,19 @@ public:
             const AttributionSourceState& attributionSource,
             audio_output_flags_t flags,
             track_type type,
-            audio_port_handle_t portId = AUDIO_PORT_HANDLE_NONE,
-            /** default behaviour is to start when there are as many frames
-              * ready as possible (aka. Buffer is full). */
-            size_t frameCountToBeReady = SIZE_MAX,
-            float speed = 1.0f,
-            bool isSpatialized = false,
-            bool isBitPerfect = false,
-            const std::string& codecProvenance = {}) REQUIRES(
+            audio_port_handle_t portId,
+            size_t frameCountToBeReady,
+            float speed,
+            bool isSpatialized,
+            bool isBitPerfect,
+            const std::string& codecProvenance,
+            int32_t sampleRateScale) REQUIRES(
             audio_utils::AudioFlinger_Mutex, audio_utils::ThreadBase_Mutex);
 
     static constexpr std::string_view getLogHeader() {
         using namespace std::literals;
         return "Type     Id Active Client(pid/uid) Session Port Id S  Flags "
-                        "  Format Chn mask  SRate "
+                        "  Format Chn mask  SRate x "
                         "ST Usg CT "
                         " G db  L dB  R dB  VS dB  PortVol dB  PortMuted "
                         "  Server FrmCnt  FrmRdy F Underruns  Flushed BitPerfect InternalMute"
@@ -548,6 +547,8 @@ public:
     virtual void setFinalVolume(float volumeLeft, float volumeRight) = 0;
     virtual float getFinalVolume() const = 0;
     virtual void getFinalVolume(float* left, float* right) const = 0;
+
+    virtual int32_t getSampleRateScale() const = 0;
 
     using SourceMetadatas = std::vector<playback_track_metadata_v7_t>;
     using MetadataInserter = std::back_insert_iterator<SourceMetadatas>;
