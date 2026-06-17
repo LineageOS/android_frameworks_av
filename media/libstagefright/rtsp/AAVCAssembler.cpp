@@ -351,7 +351,7 @@ void AAVCAssembler::addSingleNALUnit(const sp<ABuffer> &buffer) {
     uint32_t rtpTime;
     CHECK(buffer->meta()->findInt32("rtp-time", (int32_t *)&rtpTime));
 
-    bool hasNoSps = mWidth * mHeight == 0;
+    bool hasNoSps = (mWidth == 0 || mHeight == 0);
     if (hasNoSps || dropFramesUntilIframe(buffer)) {
         sp<ARTPSource> source = nullptr;
         buffer->meta()->findObject("source", (sp<android::RefBase>*)&source);

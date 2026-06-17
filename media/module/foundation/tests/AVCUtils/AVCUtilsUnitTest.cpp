@@ -107,6 +107,13 @@ class AVCFrameTest
     }
 };
 
+struct SpsTestData {
+    const uint8_t* data;
+    size_t size;
+};
+
+class TruncatedSpsTest : public ::testing::TestWithParam<SpsTestData> {};
+
 TEST_P(MpegAudioUnitTest, AudioProfileTest) {
     tuple<uint32_t, size_t, int, int, int, int> params = GetParam();
     uint32_t header = get<0>(params);
@@ -396,6 +403,33 @@ INSTANTIATE_TEST_SUITE_P(AVCUtilsTestAll, AVCFrameTest,
                                                       "crowd_1920x1080p50f300_12000kbps_bp.info"),
                                            make_tuple("crowd_3840x2160p60f300_68000kbps_bp.h264",
                                                       "crowd_3840x2160p60f300_68000kbps_bp.info")));
+
+TEST_P(TruncatedSpsTest, ValidationTest) {
+    SpsTestData param = GetParam();
+    sp<ABuffer> spsBuffer = new ABuffer(param.size);
+    memcpy(spsBuffer->data(), param.data, param.size);
+
+    int32_t width = -1;
+    int32_t height = -1;
+    FindAVCDimensions(spsBuffer, &width, &height);
+
+    ASSERT_EQ(width, 0);
+    ASSERT_EQ(height, 0);
+}
+
+static const uint8_t kSps1[] = {0x67};
+static const uint8_t kSps2[] = {0x67, 0x42};
+static const uint8_t kSps3[] = {0x67, 0x42, 0x00};
+static const uint8_t kSps4[] = {0x67, 0x42, 0x00, 0x0a};
+
+INSTANTIATE_TEST_SUITE_P(
+        AVCUtilsTestAll, TruncatedSpsTest,
+        ::testing::Values(
+                SpsTestData{kSps1, 1},
+                SpsTestData{kSps2, 2},
+                SpsTestData{kSps3, 3},
+                SpsTestData{kSps4, 4}
+        ));
 
 int main(int argc, char **argv) {
     gEnv = new AVCUtilsTestEnvironment();
