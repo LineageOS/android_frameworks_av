@@ -27,8 +27,9 @@ class VisualizerContext final : public EffectContext {
   public:
     // need align the min/max capture size to VISUALIZER_CAPTURE_SIZE_MIN and
     // VISUALIZER_CAPTURE_SIZE_MAX because of limitation in audio_utils fixedfft.
-    static constexpr int32_t kMinCaptureBufSize = VISUALIZER_CAPTURE_SIZE_MIN;
-    static constexpr int32_t kMaxCaptureBufSize = VISUALIZER_CAPTURE_SIZE_MAX;
+    static constexpr int32_t kMinCaptureSize = VISUALIZER_CAPTURE_SIZE_MIN;
+    static constexpr int32_t kMaxCaptureSize = VISUALIZER_CAPTURE_SIZE_MAX;
+    static constexpr int32_t kCaptureBufSize = 65536;
     static constexpr uint32_t kMaxLatencyMs = 3000;  // 3 seconds of latency for audio pipeline
 
     VisualizerContext(int statusDepth, const Parameter::Common& common);
@@ -85,9 +86,9 @@ class VisualizerContext final : public EffectContext {
     Visualizer::ScalingMode mScalingMode = Visualizer::ScalingMode::NORMALIZED;
     struct timespec mBufferUpdateTime;
     // capture buf with 8 bits mono PCM samples
-    std::array<uint8_t, kMaxCaptureBufSize> mCaptureBuf;
+    std::array<uint8_t, kCaptureBufSize> mCaptureBuf;
     uint32_t mDownstreamLatency = 0;
-    int32_t mCaptureSamples = kMaxCaptureBufSize;
+    int32_t mCaptureSamples = kMaxCaptureSize;
 
     // to avoid recomputing it every time a buffer is processed
     uint8_t mChannelCount = 0;

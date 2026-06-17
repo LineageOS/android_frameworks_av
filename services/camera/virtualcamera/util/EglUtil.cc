@@ -18,10 +18,13 @@
 #define LOG_TAG "EglUtil"
 #include "EglUtil.h"
 
+#include <vndk/hardware_buffer.h>
+
 #include <cstring>
 
 #include "EglDisplayContext.h"
 #include "GLES/gl.h"
+#include "Util.h"
 #include "log/log.h"
 
 namespace android {
@@ -105,6 +108,48 @@ int getMaximumTextureSize() {
     return kDefaultMaxTextureSize;
   }
   return kMaxTextureSize;
+}
+
+bool isImplementationDefinedNv21() {
+  static const bool isNv21Format = [] {
+    if (!isYuvTargetExtensionSupported()) {
+      return false;
+    }
+
+    ALOGV("Determining layout for IMPLEMENTATION_DEFINED...");
+    std::shared_ptr<AHardwareBuffer> buffer =
+        allocateHardwareBuffer(64, 64, AHARDWAREBUFFER_FORMAT_IMPLEMENTATION_DEFINED,
+                               AHARDWAREBUFFER_USAGE_CAMERA_WRITE |
+                                   AHARDWAREBUFFER_USAGE_GPU_FRAMEBUFFER |
+                                   AHARDWAREBUFFER_USAGE_CPU_READ_OFTEN |
+                                   AHARDWAREBUFFER_USAGE_CPU_WRITE_OFTEN);
+
+    if (buffer == nullptr) {
+      ALOGE("Failed to allocate AHardwareBuffer for layout check");
+      return false;
+    }
+
+    YCbCrLockGuard ycbcrGuard(buffer, AHARDWAREBUFFER_USAGE_CPU_READ_OFTEN);
+    bool isNv21 = false;
+    if (ycbcrGuard.getStatus() == OK) {
+      const android_ycbcr& ycbcr = *ycbcrGuard;
+      uint8_t* cb = static_cast<uint8_t*>(ycbcr.cb);
+      uint8_t* cr = static_cast<uint8_t*>(ycbcr.cr);
+      isNv21 = (cr < cb);
+      ALOGV(
+          "Implementation defined buffer layout check: Cb pointer=%p, Cr "
+          "pointer=%p",
+          cb, cr);
+    } else {
+      ALOGE("Failed to lock YCbCr on allocated buffer for layout check");
+    }
+
+    ALOGI("Determined IMPLEMENTATION_DEFINED layout: %s",
+          isNv21 ? "NV21" : "NV12");
+    return isNv21;
+  }();
+
+  return isNv21Format;
 }
 
 }  // namespace virtualcamera
