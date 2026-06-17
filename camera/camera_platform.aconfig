@@ -393,3 +393,13 @@ flag {
         purpose: PURPOSE_FEATURE
     }
 }
+
+flag {
+    namespace: "camera_platform"
+    name: "cache_injected_session_params"
+    description: "Cache injected session parameters with time to live(ttl)"
+    bug: "447634260"
+    metadata {
+        purpose: PURPOSE_FEATURE
+    }
+}
