@@ -22,6 +22,12 @@
 
 #include <media/stagefright/bqhelper/FrameDropper.h>
 #include <media/stagefright/foundation/ADebug.h>
+#include <media/stagefright/bqhelper/GraphicBufferSource.h>
+#include <media/stagefright/bqhelper/ComponentWrapper.h>
+#include <gui/Surface.h>
+#include <ui/GraphicBuffer.h>
+#include <media/stagefright/foundation/ADebug.h>
+#include <com_android_graphics_libgui_flags.h>
 
 namespace android {
 
@@ -89,6 +95,29 @@ static int GetJitter(size_t i) {
     return (1 - (i % 3)) * (kMaxTestJitterUs / 2);
 }
 
+struct MockComponentWrapper : public ComponentWrapper {
+    std::vector<int32_t> mSubmittedBuffers;
+    bool mEosSubmitted = false;
+
+    status_t submitBuffer(int32_t bufferId, const sp<GraphicBuffer> &/*buffer*/,
+                          int64_t /*timestamp*/, int fenceFd) override {
+        mSubmittedBuffers.push_back(bufferId);
+        if (fenceFd >= 0) {
+            close(fenceFd);
+        }
+        return OK;
+    }
+
+    status_t submitEos(int32_t /*bufferId*/) override {
+        mEosSubmitted = true;
+        return OK;
+    }
+
+    void dispatchDataSpaceChanged(int32_t /*dataSpace*/, int32_t /*aspects*/,
+                                  int32_t /*pixelFormat*/) override {
+    }
+};
+
 class FrameDropperTest : public ::testing::Test {
 public:
     FrameDropperTest() : mFrameDropper(new FrameDropper()) {
@@ -132,6 +161,100 @@ TEST_F(FrameDropperTest, Test60Fps) {
 
 TEST_F(FrameDropperTest, TestVariableFps) {
     RunTest(testFramesVariableFps, ARRAY_SIZE(testFramesVariableFps));
+}
+
+/// Validates GBS frame replacement/dropping on stop avoids crashes.
+TEST(GraphicBufferSourceTest, ScreenRecordingSimulation) {
+#if COM_ANDROID_GRAPHICS_LIBGUI_FLAGS(WB_MEDIA_MIGRATION)
+    printf("Running ScreenRecordingSimulation under WB_MEDIA_MIGRATION...\n"); fflush(stdout);
+
+    sp<GraphicBufferSource> gbs = new GraphicBufferSource();
+    sp<MockComponentWrapper> mockComponent = new MockComponentWrapper();
+
+    // Configure GBS with 2 acquired buffers.
+    uint64_t usage = GRALLOC_USAGE_HW_VIDEO_ENCODER;
+    printf("Configuring GBS...\n"); fflush(stdout);
+    status_t err = gbs->configure(mockComponent, HAL_DATASPACE_UNKNOWN, 2, 640, 480, usage);
+    ASSERT_EQ(OK, err);
+
+    // Add codec buffers.
+    printf("Adding codec buffers...\n"); fflush(stdout);
+    err = gbs->onInputBufferAdded(0);
+    ASSERT_EQ(OK, err);
+    err = gbs->onInputBufferAdded(1);
+    ASSERT_EQ(OK, err);
+
+    sp<Surface> surface = gbs->getSurface();
+    ASSERT_NE(nullptr, surface);
+
+    printf("Connecting surface...\n"); fflush(stdout);
+    err = surface->connect(NATIVE_WINDOW_API_CPU, new StubSurfaceListener());
+    ASSERT_EQ(OK, err);
+
+    // Enable async mode for frame replacement.
+    printf("Setting async mode to true...\n"); fflush(stdout);
+    err = surface->setAsyncMode(true);
+    ASSERT_EQ(OK, err);
+
+    surface->setUsage(GRALLOC_USAGE_SW_WRITE_OFTEN);
+    surface->setBuffersDimensions(640, 480);
+    surface->setBuffersFormat(HAL_PIXEL_FORMAT_RGBA_8888);
+
+    auto queueFrame = [&](int id, int64_t timestamp) {
+        sp<GraphicBuffer> gb;
+        sp<Fence> fence;
+        printf("Dequeuing buffer %d...\n", id); fflush(stdout);
+        status_t status = surface->dequeueBuffer(&gb, &fence);
+        ASSERT_EQ(OK, status);
+
+        SurfaceQueueBufferInput input;
+        input.timestamp = timestamp;
+        input.fence = fence;
+        input.crop = Rect(0, 0, 640, 480);
+
+        printf("Queuing buffer %d...\n", id); fflush(stdout);
+        status = surface->queueBuffer(gb, input);
+        ASSERT_EQ(OK, status);
+    };
+
+    // Queue 4 frames; create backlog.
+    queueFrame(1, 1000);
+    queueFrame(2, 2000);
+    queueFrame(3, 3000);
+    queueFrame(4, 4000);
+
+    // Start GBS.
+    printf("Starting GBS...\n"); fflush(stdout);
+    err = gbs->start();
+    ASSERT_EQ(OK, err);
+
+    // Set stop time.
+    printf("Setting stop time...\n"); fflush(stdout);
+    err = gbs->setStopTimeUs(5);
+    ASSERT_EQ(OK, err);
+
+    // F1 completes, submit F3.
+    printf("Simulating onInputBufferEmptied for buffer 0 (submits F3)...\n"); fflush(stdout);
+    err = gbs->onInputBufferEmptied(0, -1);
+    ASSERT_EQ(OK, err);
+
+    // Queue F5; replace F4.
+    queueFrame(5, 5000);
+
+    // F2 completes, submit EOS.
+    printf("Simulating onInputBufferEmptied for buffer 1 (submits EOS)...\n"); fflush(stdout);
+    err = gbs->onInputBufferEmptied(1, -1);
+    ASSERT_EQ(OK, err);
+
+    // F3 completes, finish.
+    printf("Simulating onInputBufferEmptied for buffer 0 again...\n"); fflush(stdout);
+    err = gbs->onInputBufferEmptied(0, -1);
+    ASSERT_EQ(OK, err);
+
+    printf("Test finished successfully.\n"); fflush(stdout);
+#else
+    GTEST_SKIP() << "WB_MEDIA_MIGRATION flag is not enabled.";
+#endif
 }
 
 } // namespace android
