@@ -186,8 +186,7 @@ HalStream getHalStream(const Stream& stream) {
 
   uint64_t usage = static_cast<uint64_t>(stream.usage) |
                    static_cast<uint64_t>(BufferUsage::CAMERA_OUTPUT) |
-                   static_cast<uint64_t>(BufferUsage::CPU_WRITE_OFTEN) |
-                   static_cast<uint64_t>(BufferUsage::CPU_READ_OFTEN);
+                   static_cast<uint64_t>(BufferUsage::CPU_WRITE_OFTEN);
 
   if (isYuvTargetExtensionSupported()) {
     usage |= static_cast<uint64_t>(BufferUsage::GPU_RENDER_TARGET);

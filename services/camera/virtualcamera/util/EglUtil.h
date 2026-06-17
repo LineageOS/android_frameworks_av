@@ -35,9 +35,6 @@ bool isYuvTargetExtensionSupported();
 
 int getMaximumTextureSize();
 
-// Returns true if the IMPLEMENTATION_DEFINED format is NV21.
-bool isImplementationDefinedNv21();
-
 }  // namespace virtualcamera
 }  // namespace companion
 }  // namespace android
