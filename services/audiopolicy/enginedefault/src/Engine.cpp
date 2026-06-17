@@ -30,6 +30,7 @@
 #include <PolicyAudioPort.h>
 #include <IOProfile.h>
 #include <AudioIODescriptorInterface.h>
+#include <com_android_media_audio.h>
 #include <com_android_media_audioserver.h>
 #include <policy.h>
 #include <media/AudioContainers.h>
@@ -122,6 +123,7 @@ status_t Engine::setForceUse(audio_policy_force_use_t usage, audio_policy_forced
         break;
     case AUDIO_POLICY_FORCE_FOR_VIBRATE_RINGING:
         if (config != AUDIO_POLICY_FORCE_BT_SCO && config != AUDIO_POLICY_FORCE_BT_BLE
+                && config != AUDIO_POLICY_FORCE_BT_ASHA
                 && config != AUDIO_POLICY_FORCE_NONE) {
             ALOGW("setForceUse() invalid config %d for VIBRATE_RINGING", config);
             return BAD_VALUE;
@@ -315,7 +317,7 @@ DeviceVector Engine::getDevicesForStrategyInt(legacy_strategy strategy,
     } break;
 
     case STRATEGY_SONIFICATION:
-    case STRATEGY_ENFORCED_AUDIBLE:
+    case STRATEGY_ENFORCED_AUDIBLE: {
         // strategy STRATEGY_ENFORCED_AUDIBLE uses same routing policy as STRATEGY_SONIFICATION
         // except:
         //   - when in call where it doesn't default to STRATEGY_PHONE behavior
@@ -358,19 +360,40 @@ DeviceVector Engine::getDevicesForStrategyInt(legacy_strategy strategy,
 
         // if LEA headset is connected and we are told to use it, play ringtone over
         // speaker and BT LEA
-        if (!availableOutputDevices.getDevicesFromTypes(getAudioDeviceOutAllBleSet()).isEmpty()
-                && audio_is_ble_out_device(getPreferredDeviceTypeForLegacyStrategy(
-                                       availableOutputDevices, STRATEGY_PHONE))) {
+        bool ashaRingerFix = com_android_media_audio_asha_ringer_vibrate_fix();
+        if ((!availableOutputDevices.getDevicesFromTypes(getAudioDeviceOutAllBleSet()).isEmpty()
+                || (ashaRingerFix && !availableOutputDevices.getDevicesFromType(
+                        AUDIO_DEVICE_OUT_HEARING_AID).isEmpty()))
+                && (audio_is_ble_out_device(getPreferredDeviceTypeForLegacyStrategy(
+                                       availableOutputDevices, STRATEGY_PHONE))
+                || (ashaRingerFix && getPreferredDeviceTypeForLegacyStrategy(
+                        availableOutputDevices, STRATEGY_PHONE) == AUDIO_DEVICE_OUT_HEARING_AID))) {
             DeviceVector devices2;
-            devices2 = availableOutputDevices.getFirstDevicesFromTypes({
-                    AUDIO_DEVICE_OUT_BLE_HEADSET, AUDIO_DEVICE_OUT_BLE_SPEAKER,
-                    AUDIO_DEVICE_OUT_BLE_HEARING_AID});
+            auto forceVibrateRinging = getForceUse(AUDIO_POLICY_FORCE_FOR_VIBRATE_RINGING);
+            if (ashaRingerFix) {
+                if (forceVibrateRinging == AUDIO_POLICY_FORCE_BT_ASHA) {
+                    devices2 = availableOutputDevices.getFirstDevicesFromTypes({
+                            AUDIO_DEVICE_OUT_HEARING_AID});
+                } else if (forceVibrateRinging == AUDIO_POLICY_FORCE_BT_BLE) {
+                    devices2 = availableOutputDevices.getFirstDevicesFromTypes({
+                            AUDIO_DEVICE_OUT_BLE_HEADSET, AUDIO_DEVICE_OUT_BLE_SPEAKER,
+                            AUDIO_DEVICE_OUT_BLE_HEARING_AID});
+                } else {
+                    devices2 = availableOutputDevices.getFirstDevicesFromTypes({
+                            AUDIO_DEVICE_OUT_BLE_HEADSET, AUDIO_DEVICE_OUT_BLE_SPEAKER,
+                            AUDIO_DEVICE_OUT_BLE_HEARING_AID, AUDIO_DEVICE_OUT_HEARING_AID});
+                }
+            } else {
+                devices2 = availableOutputDevices.getFirstDevicesFromTypes({
+                        AUDIO_DEVICE_OUT_BLE_HEADSET, AUDIO_DEVICE_OUT_BLE_SPEAKER,
+                        AUDIO_DEVICE_OUT_BLE_HEARING_AID});
+            }
             // devices2 cannot be empty at this point
-            // Use ONLY Bluetooth LEA output when ringing in vibration mode
+            // Use ONLY Bluetooth LEA/ASHA output when ringing in vibration mode
             if (!((getForceUse(AUDIO_POLICY_FORCE_FOR_SYSTEM) == AUDIO_POLICY_FORCE_SYSTEM_ENFORCED)
                         && (strategy == STRATEGY_ENFORCED_AUDIBLE))
-                    && (getForceUse(AUDIO_POLICY_FORCE_FOR_VIBRATE_RINGING)
-                                               == AUDIO_POLICY_FORCE_BT_BLE)) {
+                    && (forceVibrateRinging == AUDIO_POLICY_FORCE_BT_BLE
+                        || (ashaRingerFix && forceVibrateRinging == AUDIO_POLICY_FORCE_BT_ASHA))) {
                 devices = devices2;
                 break;
             }
@@ -384,7 +407,7 @@ DeviceVector Engine::getDevicesForStrategyInt(legacy_strategy strategy,
             devices.add(devices2);
             break;
         }
-
+    }
         // The second device used for sonification is the same as the device used by media strategy
         FALLTHROUGH_INTENDED;
 
