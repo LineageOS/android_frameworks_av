@@ -1169,7 +1169,6 @@ c2_status_t C2SoftAvcEnc::initEncoder() {
 
     CHECK(!mStarted);
 
-    c2_status_t errType = C2_OK;
     std::shared_ptr<C2StreamGopTuning::output> gop;
     {
         IntfImpl::Lock lock = mIntf->lock();
