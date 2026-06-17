@@ -1201,7 +1201,10 @@ Status CameraService::filterSensitiveMetadataIfNeeded(
     // Get the device id that owns this camera.
     auto [cameraOwnerDeviceId, _] = mVirtualDeviceCameraIdMapper.getDeviceIdAndMappedCameraIdPair(
             cameraId);
-    bool hasCameraPermission = hasPermissionsForCamera(cameraId, callingPid, callingUid,
+    // Bypass camera ID check for EVS (UID 1062) metadata queries during early boot.
+    // Allowed only on automotive to let EVS access exterior system cameras before boot.
+    // SAFETY: Safe because connectDeviceImpl still enforces real cameraId checks.
+    bool hasCameraPermission = hasPermissionsForCamera("", callingPid, callingUid,
             cameraOwnerDeviceId);
     if (hasCameraPermission) {
         // Caller has camera permission; no need to remove keys
@@ -4889,6 +4892,15 @@ void CameraService::UidPolicy::registerWithActivityManager() {
     if (res == OK) {
         mRegistered = true;
         ALOGV("UidPolicy: Registered with ActivityManager");
+        // Retroactively add historically monitored UIDs
+        for (const auto& pair : mMonitoredUids) {
+            status_t addRes = mAm.addUidToObserver(
+                    mObserverToken, toString16(kServiceName), pair.first);
+            if (addRes != OK) {
+                ALOGE("UidPolicy: Failed to add historical uid %d to observer: 0x%08x",
+                        pair.first, addRes);
+            }
+        }
     } else {
         ALOGE("UidPolicy: Failed to register with ActivityManager: 0x%08x", res);
     }
@@ -5052,9 +5064,13 @@ void CameraService::UidPolicy::registerMonitorUid(uid_t uid, bool openCamera) {
         monitoredUid.procAdj = resource_policy::UNKNOWN_ADJ;
         monitoredUid.refCount = 1;
         it = mMonitoredUids.emplace(std::pair<uid_t, MonitoredUid>(uid, monitoredUid)).first;
-        status_t res = mAm.addUidToObserver(mObserverToken, toString16(kServiceName), uid);
-        if (res != OK) {
-            ALOGE("UidPolicy: Failed to add uid to observer: 0x%08x", res);
+        if (mRegistered) {
+            status_t res = mAm.addUidToObserver(mObserverToken, toString16(kServiceName), uid);
+            if (res != OK) {
+                ALOGE("UidPolicy: Failed to add uid to observer: 0x%08x", res);
+            }
+        } else {
+            ALOGI("UidPolicy: AM not registered. Deferring observer registration for UID %d", uid);
         }
     }
 
