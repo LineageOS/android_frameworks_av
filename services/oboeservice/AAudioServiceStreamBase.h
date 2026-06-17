@@ -306,11 +306,10 @@ protected:
 
     class GetDescriptionParam : public AAudioCommandParam {
     public:
-        explicit GetDescriptionParam(AudioEndpointParcelable* parcelable)
-                : AAudioCommandParam(), mParcelable(parcelable) { }
+        GetDescriptionParam() : AAudioCommandParam() { }
         ~GetDescriptionParam() override = default;
 
-        AudioEndpointParcelable* mParcelable;
+        AudioEndpointParcelable mParcelable;
     };
     aaudio_result_t getDescription_l(AudioEndpointParcelable* parcelable)
             REQUIRES(mLock) EXCLUDES(mUpMessageQueueLock);
@@ -326,11 +325,9 @@ protected:
 
     class GetPlaybackParametersParam : public AAudioCommandParam {
     public:
-        explicit GetPlaybackParametersParam(
-                android::media::audio::common::AudioPlaybackRate* rate)
-                : AAudioCommandParam(), mRate(rate) { }
+        GetPlaybackParametersParam() : AAudioCommandParam() { }
 
-        android::media::audio::common::AudioPlaybackRate* mRate;
+        android::media::audio::common::AudioPlaybackRate mRate{};
     };
 
     class CloseParam : public AAudioCommandParam {
@@ -401,11 +398,9 @@ protected:
 
     class ExitStandbyParam : public AAudioCommandParam {
     public:
-        explicit ExitStandbyParam(AudioEndpointParcelable* parcelable)
-                : AAudioCommandParam(), mParcelable(parcelable) { }
-        ~ExitStandbyParam() override = default;
+        ExitStandbyParam() : AAudioCommandParam() { }
 
-        AudioEndpointParcelable* mParcelable;
+        AudioEndpointParcelable mParcelable;
     };
     virtual aaudio_result_t exitStandby_l(
             AudioEndpointParcelable* parcelable __unused) REQUIRES(mLock) {
@@ -439,14 +434,15 @@ protected:
 
     class DrainParam : public AAudioCommandParam {
     public:
-        DrainParam(int64_t wakeUpNanos, DrainType drainType,
-                   android::audio_utils::TimerQueue::handle_t* handle)
+        DrainParam(int64_t wakeUpNanos, DrainType drainType)
                 : AAudioCommandParam(), mWakeUpNanos(wakeUpNanos),
-                  mDrainType(drainType), mHandle(handle) { }
+                  mDrainType(drainType) { }
+        ~DrainParam() override = default;
 
         int64_t mWakeUpNanos;
         DrainType mDrainType;
-        android::audio_utils::TimerQueue::handle_t* mHandle;
+        android::audio_utils::TimerQueue::handle_t mHandle =
+                android::audio_utils::TimerQueue::INVALID_HANDLE;
     };
 
     class ActivateParam : public AAudioCommandParam {
@@ -459,18 +455,16 @@ protected:
 
     class CreateClientParam : public AAudioCommandParam {
     public:
-        CreateClientParam(const android::AudioClient& client, const audio_attributes_t& attr,
-                          audio_port_handle_t* clientHandle, audio_io_handle_t* ioHandle,
-                          android::media::SharedFileRegion* sharedFileRegion)
-                : AAudioCommandParam(), mClient(client), mAttr(attr), mClientHandle(clientHandle),
-                  mIoHandle(ioHandle), mSharedFileRegion(sharedFileRegion) {
+        CreateClientParam(const android::AudioClient& client, const audio_attributes_t& attr)
+                : AAudioCommandParam(), mClient(client), mAttr(attr) {
         }
+        ~CreateClientParam() override = default;
 
         const android::AudioClient mClient;
-        const audio_attributes_t& mAttr;
-        audio_port_handle_t* mClientHandle;
-        audio_io_handle_t* mIoHandle;
-        android::media::SharedFileRegion* mSharedFileRegion;
+        const audio_attributes_t mAttr;
+        audio_port_handle_t mClientHandle{};
+        audio_io_handle_t mIoHandle{};
+        android::media::SharedFileRegion mSharedFileRegion{};
     };
     aaudio_result_t createClient_l(
             const android::AudioClient& client,
