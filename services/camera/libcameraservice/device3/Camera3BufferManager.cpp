@@ -93,7 +93,7 @@ status_t Camera3BufferManager::registerStream(wp<Camera3OutputStream>& stream,
                         __FUNCTION__);
                 return BAD_VALUE;
             }
-            if (flags::multi_resolution_concurrent_readers() && isMultiResolution &&
+            if (isMultiResolution &&
                     (mStreamSetMap[i].multiResUseReadoutTimestamp != streamInfo.useReadoutTimestamp
                     || mStreamSetMap[i].multiResTimestampBase != streamInfo.timestampBase)) {
                 ALOGE("%s: It is illegal to register the multi-resolution streams with different "

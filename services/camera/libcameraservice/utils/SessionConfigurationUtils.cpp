@@ -641,11 +641,9 @@ binder::Status createConfiguredSurface(
         return STATUS_ERROR(CameraService::ERROR_ILLEGAL_ARGUMENT, msg.c_str());
     }
 
-    if (flags::multi_resolution_concurrent_readers()) {
-        binder::Status res = checkMultiResMode(format, multiResMode, deviceInfo);
-        if (!res.isOk()) {
-            return res;
-        }
+    binder::Status res = checkMultiResMode(format, multiResMode, deviceInfo);
+    if (!res.isOk()) {
+        return res;
     }
 
     if (!isStreamInfoValid) {
