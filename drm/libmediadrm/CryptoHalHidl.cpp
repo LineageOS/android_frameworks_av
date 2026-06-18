@@ -122,7 +122,7 @@ Vector<sp<ICryptoFactory>> CryptoHalHidl::makeCryptoFactories() {
             ALOGI("makeCryptoFactories: using default passthrough crypto instance");
             factories.push_back(passthrough);
         } else {
-            ALOGE("Failed to find any crypto factories");
+            ALOGW("Failed to find any crypto factories");
         }
     }
     return factories;
