@@ -240,7 +240,8 @@ class Camera3Device :
         return INVALID_OPERATION;
     };
 
-    virtual status_t clearSharedStreamingRequest(int64_t* /*lastFrameNumber = NULL*/) override {
+    virtual status_t clearSharedStreamingRequest(
+            int /*clientPid*/, int64_t* /*lastFrameNumber = NULL*/) override {
         return INVALID_OPERATION;
     };
 

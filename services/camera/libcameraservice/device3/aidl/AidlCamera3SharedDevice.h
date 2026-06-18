@@ -52,7 +52,8 @@ class AidlCamera3SharedDevice :
     status_t setSharedStreamingRequest(const PhysicalCameraSettingsList &request,
             const SurfaceMap &surfaceMap, int32_t *sharedReqID, int64_t *lastFrameNumber = NULL)
             override;
-    status_t clearSharedStreamingRequest(int64_t *lastFrameNumber = NULL) override;
+    status_t clearSharedStreamingRequest(
+            int clientPid, int64_t *lastFrameNumber = NULL) override;
     status_t setSharedCaptureRequest(const PhysicalCameraSettingsList &request,
             const SurfaceMap &surfaceMap, int32_t *sharedReqID, int64_t *lastFrameNumber = NULL)
             override;

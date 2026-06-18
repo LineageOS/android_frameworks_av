@@ -392,6 +392,7 @@ binder::Status CameraDeviceClient::startStreaming(const std::vector<int>& stream
     } else {
         Mutex::Autolock idLock(mStreamingRequestIdLock);
         mStreamingRequestId = submitInfo->mRequestId;
+        std::lock_guard<std::mutex> lock(mSharedModeLock);
         mSharedStreamingRequest = {sharedReqID, submitInfo->mRequestId};
     }
 
@@ -743,6 +744,7 @@ binder::Status CameraDeviceClient::submitRequestList(
             Mutex::Autolock idLock(mStreamingRequestIdLock);
             mStreamingRequestId = submitInfo->mRequestId;
             if (mSharedMode) {
+                std::lock_guard<std::mutex> lock(mSharedModeLock);
                 mSharedStreamingRequest = {sharedReqID, submitInfo->mRequestId};
                 markClientActive();
             }
@@ -764,6 +766,7 @@ binder::Status CameraDeviceClient::submitRequestList(
                     msg.c_str());
         }
         if (mSharedMode) {
+            std::lock_guard<std::mutex> lock(mSharedModeLock);
             mSharedRequestMap[sharedReqID] = submitInfo->mRequestId;
             markClientActive();
         }
@@ -801,7 +804,7 @@ binder::Status CameraDeviceClient::cancelRequest(
     }
 
     if (mSharedMode) {
-        err = mDevice->clearSharedStreamingRequest(lastFrameNumber);
+        err = mDevice->clearSharedStreamingRequest(mInitialClientPid, lastFrameNumber);
     } else {
         err = mDevice->clearStreamingRequest(lastFrameNumber);
     }
@@ -2017,6 +2020,7 @@ binder::Status CameraDeviceClient::flush(
                 err);
     }
     if (mSharedMode) {
+        std::lock_guard<std::mutex> lock(mSharedModeLock);
         mSharedRequestMap.clear();
         mStreamingRequestLastFrameNumber = *lastFrameNumber;
     }
@@ -2642,9 +2646,10 @@ void CameraDeviceClient::notifyError(int32_t errorCode,
     sp<hardware::camera2::ICameraDeviceCallbacks> remoteCb = getRemoteCallback();
     bool skipClientNotification = false;
     if (mSharedMode && (resultExtras.requestId != -1)) {
+        std::lock_guard<std::mutex> lock(mSharedModeLock);
         int clientReqId;
-        bool matchStreamingRequest = matchSharedStreamingRequest(resultExtras.requestId);
-        bool matchCaptureRequest = matchSharedCaptureRequest(resultExtras.requestId);
+        bool matchStreamingRequest = matchSharedStreamingRequestLocked(resultExtras.requestId);
+        bool matchCaptureRequest = matchSharedCaptureRequestLocked(resultExtras.requestId);
         if (matchStreamingRequest) {
             clientReqId = mSharedStreamingRequest.second;
         } else if (matchCaptureRequest) {
@@ -2729,9 +2734,10 @@ void CameraDeviceClient::notifyShutter(const CaptureResultExtras& resultExtras,
     sp<hardware::camera2::ICameraDeviceCallbacks> remoteCb = getRemoteCallback();
     CaptureResultExtras mutableResultExtras = resultExtras;
     if (mSharedMode) {
+        std::lock_guard<std::mutex> lock(mSharedModeLock);
         int clientReqId;
-        bool matchStreamingRequest = matchSharedStreamingRequest(resultExtras.requestId);
-        bool matchCaptureRequest = matchSharedCaptureRequest(resultExtras.requestId);
+        bool matchStreamingRequest = matchSharedStreamingRequestLocked(resultExtras.requestId);
+        bool matchCaptureRequest = matchSharedCaptureRequestLocked(resultExtras.requestId);
         if (matchStreamingRequest) {
             clientReqId = mSharedStreamingRequest.second;
         } else if (matchCaptureRequest) {
@@ -2833,6 +2839,8 @@ void CameraDeviceClient::detachDevice() {
     }
 
     if (mSharedMode) {
+        int64_t lastFrameNumber;
+        mDevice->clearSharedStreamingRequest(mInitialClientPid, &lastFrameNumber);
         for (auto streamInfo : mStreamInfoMap) {
             int streamToDelete = streamInfo.first;
             std::vector<size_t> removedSurfaceIds;
@@ -2907,7 +2915,7 @@ std::vector<PhysicalCaptureResultInfo> CameraDeviceClient::convertToFMQ(
     return retVal;
 }
 
-bool CameraDeviceClient::matchSharedStreamingRequest(int reqId) {
+bool CameraDeviceClient::matchSharedStreamingRequestLocked(int reqId) {
     if (!mSharedMode) {
         return false;
     }
@@ -2932,7 +2940,7 @@ bool CameraDeviceClient::matchSharedStreamingRequest(int reqId) {
     return false;
 }
 
-bool CameraDeviceClient::matchSharedCaptureRequest(int reqId) {
+bool CameraDeviceClient::matchSharedCaptureRequestLocked(int reqId) {
     if (!mSharedMode) {
         return false;
     }
@@ -2954,9 +2962,10 @@ void CameraDeviceClient::onResultAvailable(const CaptureResult& result) {
     CaptureResult mutableResult = result;
     bool matchStreamingRequest, matchCaptureRequest, sharedStreamingLastFrame;
     if (mSharedMode) {
+        std::lock_guard<std::mutex> lock(mSharedModeLock);
         int clientReqId;
-        matchStreamingRequest = matchSharedStreamingRequest(result.mResultExtras.requestId);
-        matchCaptureRequest = matchSharedCaptureRequest(result.mResultExtras.requestId);
+        matchStreamingRequest = matchSharedStreamingRequestLocked(result.mResultExtras.requestId);
+        matchCaptureRequest = matchSharedCaptureRequestLocked(result.mResultExtras.requestId);
         if (matchStreamingRequest) {
             clientReqId = mSharedStreamingRequest.second;
             // When a client stops streaming using cancelRequest, we still need to deliver couple
@@ -3008,6 +3017,7 @@ void CameraDeviceClient::onResultAvailable(const CaptureResult& result) {
         remoteCb->onResultReceived(resultInfo, mutableResult.mResultExtras,
                 physicalMetadatas);
         if (mSharedMode) {
+            std::lock_guard<std::mutex> lock(mSharedModeLock);
             // If all the capture requests for this client has been processed,
             // send onDeviceidle callback.
             if ((mSharedStreamingRequest.first == REQUEST_ID_NONE) && mSharedRequestMap.empty() ) {

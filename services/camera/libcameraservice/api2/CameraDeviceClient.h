@@ -23,6 +23,7 @@
 #include <camera/camera2/SessionConfiguration.h>
 #include <camera/camera2/SubmitInfo.h>
 #include <gui/Flags.h>  // remove with WB_LIBCAMERASERVICE_WITH_DEPENDENCIES
+#include <mutex>
 #include <stop_token>
 #include <string>
 #include <unordered_map>
@@ -387,8 +388,9 @@ private:
     void findCompositeStream(int streamId, sp<CompositeStream> *compositeStream /*out*/,
             bool *deferredStream /*out*/);
 
-    bool matchSharedStreamingRequest(int reqId);
-    bool matchSharedCaptureRequest(int reqId);
+    // Callers must hold mSharedModeLock
+    bool matchSharedStreamingRequestLocked(int reqId);
+    bool matchSharedCaptureRequestLocked(int reqId);
     void markClientActive();
     void markClientIdle();
 
@@ -413,6 +415,7 @@ private:
     // Streaming request ID
     int32_t mStreamingRequestId;
     Mutex mStreamingRequestIdLock;
+    std::mutex mSharedModeLock;
     std::pair<int32_t, int32_t> mSharedStreamingRequest;
     std::map<int32_t, int32_t> mSharedRequestMap;
     int64_t mStreamingRequestLastFrameNumber;

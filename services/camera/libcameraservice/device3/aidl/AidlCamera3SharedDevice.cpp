@@ -365,7 +365,7 @@ status_t AidlCamera3SharedDevice::removeSharedSurfaces(int streamId,
         return BAD_VALUE;
     }
 
-    res = updateStream(streamId, surfaces, outputInfo, removedSurfaceIds, false /*replaceEnabled*/,
+    res = updateStream(streamId, surfaces, outputInfo, removedSurfaceIds, true /*replaceEnabled*/,
             &outputMap);
     if (res != OK) {
         CLOGE("Stream %d failed to update stream (error %d %s) ",
@@ -465,9 +465,9 @@ status_t AidlCamera3SharedDevice::setSharedStreamingRequest(
     return err;
 }
 
-status_t AidlCamera3SharedDevice::clearSharedStreamingRequest(int64_t *lastFrameNumber) {
+status_t AidlCamera3SharedDevice::clearSharedStreamingRequest(
+        int clientPid, int64_t *lastFrameNumber) {
     Mutex::Autolock l(mSharedDeviceLock);
-    int clientPid = mAttributionAndPermissionUtils->getCallingPid();
     const sp<CaptureRequest> curRequest = getOngoingRepeatingRequestLocked();
     if (curRequest == nullptr) {
         CLOGE("No streaming ongoing");
