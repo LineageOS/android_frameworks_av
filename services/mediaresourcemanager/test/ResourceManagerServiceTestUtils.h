@@ -133,7 +133,10 @@ struct TestClient : public BnResourceManagerClient {
                                     .id = getId(ref<TestClient>()),
                                     .name = "none",
                                     .importance = mClientImportance};
-        mService->removeClient(clientInfo);
+        std::shared_ptr<ResourceManagerService> service = mService.lock();
+        if (service) {
+            service->removeClient(clientInfo);
+        }
         mWasReclaimResourceCalled = true;
         *_aidl_return = true;
         return Status::ok();
@@ -161,7 +164,7 @@ private:
     int mPid;
     int mUid;
     int32_t mClientImportance = 0;
-    std::shared_ptr<ResourceManagerService> mService;
+    std::weak_ptr<ResourceManagerService> mService;
     DISALLOW_EVIL_CONSTRUCTORS(TestClient);
 };
 

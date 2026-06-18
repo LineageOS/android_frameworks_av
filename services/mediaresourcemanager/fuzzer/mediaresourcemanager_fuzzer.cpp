@@ -143,7 +143,10 @@ struct TestClient : public BnResourceManagerClient {
                                     .uid = static_cast<int32_t>(mUid),
                                     .id = getId(ref<TestClient>()),
                                     .name = ""};
-        mService->removeClient(clientInfo);
+        shared_ptr<ResourceManagerService> service = mService.lock();
+        if (service) {
+            service->removeClient(clientInfo);
+        }
         mReclaimed = true;
         *aidlReturn = true;
         return Status::ok();
@@ -160,7 +163,7 @@ struct TestClient : public BnResourceManagerClient {
     bool mReclaimed;
     int mPid;
     int mUid;
-    shared_ptr<ResourceManagerService> mService;
+    weak_ptr<ResourceManagerService> mService;
     DISALLOW_EVIL_CONSTRUCTORS(TestClient);
 };
 
