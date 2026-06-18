@@ -244,13 +244,6 @@ struct GraphicBufferSource::ConsumerProxy : public ConsumerBase::FrameAvailableL
         }
     }
 
-    void onFrameReplaced(const BufferItem&) override {
-        sp<GraphicBufferSource> gbs = mGbs.promote();
-        if (gbs != nullptr) {
-            gbs->onFrameAvailable();
-        }
-    }
-
   private:
     // Note that GraphicBufferSource is holding an sp to us, we can't hold
     // an sp back to GraphicBufferSource as the circular dependency will
@@ -318,6 +311,10 @@ GraphicBufferSource::~GraphicBufferSource() {
 
 sp<IGraphicBufferProducer> GraphicBufferSource::getIGraphicBufferProducer() const {
     return mSurface->getIGraphicBufferProducer();
+}
+
+sp<Surface> GraphicBufferSource::getSurface() const {
+    return mSurface;
 }
 
 sp<::android::hardware::graphics::bufferqueue::V1_0::IGraphicBufferProducer>

@@ -792,6 +792,9 @@ status_t Camera3OutputStream::configureConsumerQueueLocked(bool allowPreviewResp
                 !isConsumedByCPU() &&
                 !isVideoStream());
         if (forceChoreographer || defaultToChoreographer) {
+            if (mDisplayEventReceiver == nullptr) {
+                mDisplayEventReceiver = std::make_shared<DisplayEventReceiver>();
+            }
             mSyncToDisplay = true;
             // For choreographer synced stream, extra buffers aren't kept by
             // camera service. So no need to update mMaxCachedBufferCount.
@@ -1601,14 +1604,18 @@ void Camera3OutputStream::returnPrefetchedBuffersLocked() {
 
 nsecs_t Camera3OutputStream::syncTimestampToDisplayLocked(nsecs_t t, sp<Fence> releaseFence) {
     nsecs_t currentTime = systemTime();
-    if (!mFixedFps) {
+
+    if (!mFixedFps || mDisplayEventReceiver == nullptr) {
+        if (mDisplayEventReceiver == nullptr) {
+            ALOGW("%s: mDisplayEventReceiver is null, returning original timestamp", __FUNCTION__);
+        }
         mLastCaptureTime = t;
         mLastPresentTime = currentTime;
         return t;
     }
 
     ParcelableVsyncEventData parcelableVsyncEventData;
-    auto res = mDisplayEventReceiver.getLatestVsyncEventData(&parcelableVsyncEventData);
+    auto res = mDisplayEventReceiver->getLatestVsyncEventData(&parcelableVsyncEventData);
     if (res != OK) {
         ALOGE("%s: Stream %d: Error getting latest vsync event data: %s (%d)",
                 __FUNCTION__, mId, strerror(-res), res);

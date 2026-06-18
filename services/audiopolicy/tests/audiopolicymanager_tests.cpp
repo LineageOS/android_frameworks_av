@@ -4345,6 +4345,172 @@ TEST_F(AudioPolicyManagerPhoneTest, VibrationUsagesMapToTtsStrategy) {
     }
 }
 
+TEST_F_WITH_FLAGS(
+        AudioPolicyManagerPhoneTest,
+        AshaRingerVibrateRouting,
+        REQUIRES_FLAGS_ENABLED(
+                ACONFIG_FLAG(com::android::media::audio, asha_ringer_vibrate_fix))
+) {
+    ASSERT_EQ(NO_ERROR, mManager->setDeviceConnectionState(
+            AUDIO_DEVICE_OUT_HEARING_AID, AUDIO_POLICY_DEVICE_STATE_AVAILABLE,
+            "00:11:22:33:44:55", "Hearing Aid Device", AUDIO_FORMAT_DEFAULT));
+
+    product_strategy_t phoneStrategy = mManager->getStrategyForStream(AUDIO_STREAM_VOICE_CALL, 0);
+    AudioDeviceTypeAddrVector preferredDevices = {
+            AudioDeviceTypeAddr(AUDIO_DEVICE_OUT_HEARING_AID, "00:11:22:33:44:55")};
+    ASSERT_EQ(NO_ERROR, mManager->setDevicesRoleForStrategy(
+            phoneStrategy, DEVICE_ROLE_PREFERRED, preferredDevices));
+
+    mManager->setForceUse(AUDIO_POLICY_FORCE_FOR_VIBRATE_RINGING, AUDIO_POLICY_FORCE_BT_ASHA);
+
+    audio_attributes_t attr = AUDIO_ATTRIBUTES_INITIALIZER;
+    attr.usage = AUDIO_USAGE_NOTIFICATION_TELEPHONY_RINGTONE;
+    audio_io_handle_t output = AUDIO_IO_HANDLE_NONE;
+    audio_port_handle_t portId = AUDIO_PORT_HANDLE_NONE;
+    DeviceIdVector selectedDeviceIds;
+
+    ASSERT_NO_FATAL_FAILURE(getOutputForAttr(&selectedDeviceIds,
+                                             AUDIO_FORMAT_PCM_16_BIT,
+                                             AUDIO_CHANNEL_OUT_STEREO,
+                                             k48000SamplingRate,
+                                             AUDIO_OUTPUT_FLAG_NONE,
+                                             &output,
+                                             &portId,
+                                             attr,
+                                             AUDIO_SESSION_NONE));
+
+    ASSERT_EQ(selectedDeviceIds.size(), 1u);
+    auto selectedDevice =
+            mManager->getAvailableOutputDevices().getDeviceFromId(selectedDeviceIds[0]);
+    ASSERT_NE(nullptr, selectedDevice);
+    EXPECT_EQ(AUDIO_DEVICE_OUT_HEARING_AID, selectedDevice->type());
+}
+
+TEST_F(AudioPolicyManagerPhoneTest, BleRingerVibrateRouting) {
+    ASSERT_EQ(NO_ERROR, mManager->setDeviceConnectionState(
+            AUDIO_DEVICE_OUT_BLE_HEADSET, AUDIO_POLICY_DEVICE_STATE_AVAILABLE,
+            "00:11:22:33:44:55", "BLE Headset Device", AUDIO_FORMAT_LC3));
+
+    product_strategy_t phoneStrategy = mManager->getStrategyForStream(AUDIO_STREAM_VOICE_CALL, 0);
+    AudioDeviceTypeAddrVector preferredDevices = {
+            AudioDeviceTypeAddr(AUDIO_DEVICE_OUT_BLE_HEADSET, "00:11:22:33:44:55")};
+    ASSERT_EQ(NO_ERROR, mManager->setDevicesRoleForStrategy(
+            phoneStrategy, DEVICE_ROLE_PREFERRED, preferredDevices));
+
+    mManager->setForceUse(AUDIO_POLICY_FORCE_FOR_VIBRATE_RINGING, AUDIO_POLICY_FORCE_BT_BLE);
+
+    audio_attributes_t attr = AUDIO_ATTRIBUTES_INITIALIZER;
+    attr.usage = AUDIO_USAGE_NOTIFICATION_TELEPHONY_RINGTONE;
+    audio_io_handle_t output = AUDIO_IO_HANDLE_NONE;
+    audio_port_handle_t portId = AUDIO_PORT_HANDLE_NONE;
+    DeviceIdVector selectedDeviceIds;
+
+    ASSERT_NO_FATAL_FAILURE(getOutputForAttr(&selectedDeviceIds,
+                                             AUDIO_FORMAT_PCM_16_BIT,
+                                             AUDIO_CHANNEL_OUT_STEREO,
+                                             k48000SamplingRate,
+                                             AUDIO_OUTPUT_FLAG_NONE,
+                                             &output,
+                                             &portId,
+                                             attr,
+                                             AUDIO_SESSION_NONE));
+
+    ASSERT_EQ(selectedDeviceIds.size(), 1u);
+    auto selectedDevice =
+            mManager->getAvailableOutputDevices().getDeviceFromId(selectedDeviceIds[0]);
+    ASSERT_NE(nullptr, selectedDevice);
+    EXPECT_EQ(AUDIO_DEVICE_OUT_BLE_HEADSET, selectedDevice->type());
+}
+
+TEST_F(AudioPolicyManagerPhoneTest, ScoRingerVibrateRouting) {
+    ASSERT_EQ(NO_ERROR, mManager->setDeviceConnectionState(
+            AUDIO_DEVICE_OUT_BLUETOOTH_SCO, AUDIO_POLICY_DEVICE_STATE_AVAILABLE,
+            "00:11:22:33:44:55", "SCO Device", AUDIO_FORMAT_DEFAULT));
+
+    product_strategy_t phoneStrategy = mManager->getStrategyForStream(AUDIO_STREAM_VOICE_CALL, 0);
+    AudioDeviceTypeAddrVector preferredDevices = {
+            AudioDeviceTypeAddr(AUDIO_DEVICE_OUT_BLUETOOTH_SCO, "00:11:22:33:44:55")};
+    ASSERT_EQ(NO_ERROR, mManager->setDevicesRoleForStrategy(
+            phoneStrategy, DEVICE_ROLE_PREFERRED, preferredDevices));
+
+    mManager->setForceUse(AUDIO_POLICY_FORCE_FOR_VIBRATE_RINGING, AUDIO_POLICY_FORCE_BT_SCO);
+
+    audio_attributes_t attr = AUDIO_ATTRIBUTES_INITIALIZER;
+    attr.usage = AUDIO_USAGE_NOTIFICATION_TELEPHONY_RINGTONE;
+    audio_io_handle_t output = AUDIO_IO_HANDLE_NONE;
+    audio_port_handle_t portId = AUDIO_PORT_HANDLE_NONE;
+    DeviceIdVector selectedDeviceIds;
+
+    ASSERT_NO_FATAL_FAILURE(getOutputForAttr(&selectedDeviceIds,
+                                             AUDIO_FORMAT_PCM_16_BIT,
+                                             AUDIO_CHANNEL_OUT_STEREO,
+                                             k48000SamplingRate,
+                                             AUDIO_OUTPUT_FLAG_NONE,
+                                             &output,
+                                             &portId,
+                                             attr,
+                                             AUDIO_SESSION_NONE));
+
+    ASSERT_EQ(selectedDeviceIds.size(), 1u);
+    auto selectedDevice =
+            mManager->getAvailableOutputDevices().getDeviceFromId(selectedDeviceIds[0]);
+    ASSERT_NE(nullptr, selectedDevice);
+    EXPECT_EQ(AUDIO_DEVICE_OUT_BLUETOOTH_SCO, selectedDevice->type());
+}
+
+TEST_F_WITH_FLAGS(
+        AudioPolicyManagerPhoneTest,
+        AshaRingerNormalRouting,
+        REQUIRES_FLAGS_ENABLED(
+                ACONFIG_FLAG(com::android::media::audio, asha_ringer_vibrate_fix))
+) {
+    ASSERT_EQ(NO_ERROR, mManager->setDeviceConnectionState(
+            AUDIO_DEVICE_OUT_HEARING_AID, AUDIO_POLICY_DEVICE_STATE_AVAILABLE,
+            "00:11:22:33:44:55", "Hearing Aid Device", AUDIO_FORMAT_DEFAULT));
+
+    product_strategy_t phoneStrategy = mManager->getStrategyForStream(AUDIO_STREAM_VOICE_CALL, 0);
+    AudioDeviceTypeAddrVector preferredDevices = {
+            AudioDeviceTypeAddr(AUDIO_DEVICE_OUT_HEARING_AID, "00:11:22:33:44:55")};
+    ASSERT_EQ(NO_ERROR, mManager->setDevicesRoleForStrategy(
+            phoneStrategy, DEVICE_ROLE_PREFERRED, preferredDevices));
+
+    mManager->setForceUse(AUDIO_POLICY_FORCE_FOR_VIBRATE_RINGING, AUDIO_POLICY_FORCE_NONE);
+
+    audio_attributes_t attr = AUDIO_ATTRIBUTES_INITIALIZER;
+    attr.usage = AUDIO_USAGE_NOTIFICATION_TELEPHONY_RINGTONE;
+    audio_io_handle_t output = AUDIO_IO_HANDLE_NONE;
+    audio_port_handle_t portId = AUDIO_PORT_HANDLE_NONE;
+    DeviceIdVector selectedDeviceIds;
+
+    ASSERT_NO_FATAL_FAILURE(getOutputForAttr(&selectedDeviceIds,
+                                             AUDIO_FORMAT_PCM_16_BIT,
+                                             AUDIO_CHANNEL_OUT_STEREO,
+                                             k48000SamplingRate,
+                                             AUDIO_OUTPUT_FLAG_NONE,
+                                             &output,
+                                             &portId,
+                                             attr,
+                                             AUDIO_SESSION_NONE));
+
+    EXPECT_EQ(selectedDeviceIds.size(), 2u);
+    auto availableDevices = mManager->getAvailableOutputDevices();
+    bool hasSpeaker = false;
+    bool hasHearingAid = false;
+    for (auto deviceId : selectedDeviceIds) {
+        auto device = availableDevices.getDeviceFromId(deviceId);
+        if (device != nullptr) {
+            if (device->type() == AUDIO_DEVICE_OUT_SPEAKER
+                    || device->type() == AUDIO_DEVICE_OUT_SPEAKER_SAFE) {
+                hasSpeaker = true;
+            } else if (device->type() == AUDIO_DEVICE_OUT_HEARING_AID) {
+                hasHearingAid = true;
+            }
+        }
+    }
+    EXPECT_TRUE(hasSpeaker);
+    EXPECT_TRUE(hasHearingAid);
+}
+
 class AudioPolicyManagerPhoneLegacyUsbTest : public AudioPolicyManagerTestWithConfigurationFile {
 protected:
     std::string getConfigFile() override { return sPhoneLegacyUsbConfig; }

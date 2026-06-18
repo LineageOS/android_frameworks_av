@@ -16,6 +16,9 @@ cc_test {
     shared_libs: [
         "libstagefright_bufferqueue_helper",
         "libutils",
+        "libgui",
+        "libui",
+        "libbinder",
     ],
     compile_multilib: "first",
 

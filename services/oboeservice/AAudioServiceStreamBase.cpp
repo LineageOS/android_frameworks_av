@@ -458,10 +458,12 @@ aaudio_result_t AAudioServiceStreamBase::updateTimestamp() {
 
 aaudio_result_t AAudioServiceStreamBase::drain(int64_t wakeUpNanos, DrainType drainType,
                                                TimerQueue::handle_t* handle) {
-    return sendCommand(DRAIN,
-                       std::make_shared<DrainParam>(wakeUpNanos, drainType, handle),
-                       true /*waitForReply*/,
-                       TIMEOUT_NANOS);
+    const auto param = std::make_shared<DrainParam>(wakeUpNanos, drainType);
+    const aaudio_result_t result = sendCommand(DRAIN, param, true /*waitForReply*/, TIMEOUT_NANOS);
+    if (result == AAUDIO_OK && handle != nullptr) {
+        *handle = param->mHandle;
+    }
+    return result;
 }
 
 aaudio_result_t AAudioServiceStreamBase::activate(TimerQueue::handle_t handle) {
@@ -517,10 +519,15 @@ aaudio_result_t AAudioServiceStreamBase::getPlaybackParameters(
     if (getPerformanceMode() != AAUDIO_PERFORMANCE_MODE_POWER_SAVING_OFFLOADED) {
         return AAUDIO_ERROR_UNIMPLEMENTED;
     }
-    return sendCommand(GET_PLAYBACK_PARAMETERS,
-                       std::make_shared<GetPlaybackParametersParam>(rate),
+    auto param = std::make_shared<GetPlaybackParametersParam>();
+    aaudio_result_t result = sendCommand(GET_PLAYBACK_PARAMETERS,
+                       param,
                        true /*waitForReply*/,
                        TIMEOUT_NANOS);
+    if (result == AAUDIO_OK && rate != nullptr) {
+        *rate = param->mRate;
+    }
+    return result;
 }
 
 aaudio_result_t AAudioServiceStreamBase::onGetPlaybackParameters_l(
@@ -774,21 +781,21 @@ void AAudioServiceStreamBase::run() {
                 case GET_DESCRIPTION: {
                     auto param = (GetDescriptionParam *) command->parameter.get();
                     command->result = param == nullptr ? AAUDIO_ERROR_ILLEGAL_ARGUMENT
-                                                        : getDescription_l(param->mParcelable);
+                                                        : getDescription_l(&param->mParcelable);
                 } break;
                 case EXIT_STANDBY: {
                     auto param = (ExitStandbyParam *) command->parameter.get();
                     command->result = param == nullptr ? AAUDIO_ERROR_ILLEGAL_ARGUMENT
-                                                       : exitStandby_l(param->mParcelable);
+                                                       : exitStandby_l(&param->mParcelable);
                 } break;
                 case CREATE_CLIENT: {
                     auto param = (CreateClientParam *) command->parameter.get();
                     command->result = param == nullptr ? AAUDIO_ERROR_ILLEGAL_ARGUMENT
                                                        : createClient_l(param->mClient,
                                                                         param->mAttr,
-                                                                        param->mClientHandle,
-                                                                        param->mIoHandle,
-                                                                        param->mSharedFileRegion);
+                                                                        &param->mClientHandle,
+                                                                        &param->mIoHandle,
+                                                                        &param->mSharedFileRegion);
                 } break;
                 case START_CLIENT: {
                     auto param = (ClientOperationParam *) command->parameter.get();
@@ -840,9 +847,9 @@ void AAudioServiceStreamBase::run() {
                                 param->mWakeUpNanos,
                                 // Do not allow soft wake up when it is needed to drain all data.
                                 param->mDrainType != DrainType::DRAIN_ALL_DATA /*allowSoftWakeUp*/,
-                                param->mHandle);
+                                &param->mHandle);
                         if (command->result == AAUDIO_OK) {
-                            mTQWakeUpHandle = *param->mHandle;
+                            mTQWakeUpHandle = param->mHandle;
                         }
                     } else {
                         // When this happens, it indicates the stream was disconnected.
@@ -880,7 +887,8 @@ void AAudioServiceStreamBase::run() {
                 } break;
                 case GET_PLAYBACK_PARAMETERS: {
                     auto param = (GetPlaybackParametersParam *) command->parameter.get();
-                    command->result = onGetPlaybackParameters_l(param->mRate);
+                    command->result = param == nullptr ? AAUDIO_ERROR_ILLEGAL_ARGUMENT
+                                                       : onGetPlaybackParameters_l(&param->mRate);
                 } break;
                 case SOUND_DOSE_CHANGED: {
                     const auto param = (SoundDoseChangedParam *) command->parameter.get();
@@ -1111,11 +1119,16 @@ aaudio_result_t AAudioServiceStreamBase::sendCurrentTimestamp_l() {
  * used to communicate with the underlying HAL or Service.
  */
 aaudio_result_t AAudioServiceStreamBase::getDescription(AudioEndpointParcelable &parcelable) {
-    return sendCommand(
+    auto param = std::make_shared<GetDescriptionParam>();
+    aaudio_result_t result = sendCommand(
             GET_DESCRIPTION,
-            std::make_shared<GetDescriptionParam>(&parcelable),
+            param,
             true /*waitForReply*/,
             TIMEOUT_NANOS);
+    if (result == AAUDIO_OK) {
+        parcelable = std::move(param->mParcelable);
+    }
+    return result;
 }
 
 aaudio_result_t AAudioServiceStreamBase::getDescription_l(AudioEndpointParcelable* parcelable) {
@@ -1133,12 +1146,17 @@ aaudio_result_t AAudioServiceStreamBase::getDescription_l(AudioEndpointParcelabl
 }
 
 aaudio_result_t AAudioServiceStreamBase::exitStandby(AudioEndpointParcelable *parcelable) {
+    auto param = std::make_shared<ExitStandbyParam>();
     auto command = std::make_shared<AAudioCommand>(
             EXIT_STANDBY,
-            std::make_shared<ExitStandbyParam>(parcelable),
+            param,
             true /*waitForReply*/,
             TIMEOUT_NANOS);
-    return mCommandQueue.sendCommand(command);
+    aaudio_result_t result = mCommandQueue.sendCommand(command);
+    if (result == AAUDIO_OK && parcelable != nullptr) {
+        *parcelable = std::move(param->mParcelable);
+    }
+    return result;
 }
 
 aaudio_result_t AAudioServiceStreamBase::sendCreateClientCommand(const android::AudioClient& client,
@@ -1147,13 +1165,25 @@ aaudio_result_t AAudioServiceStreamBase::sendCreateClientCommand(const android::
                                                                 audio_io_handle_t* ioHandle,
                                                                 android::media::SharedFileRegion*
                                                                         sharedFileRegion) {
+    auto param = std::make_shared<CreateClientParam>(client, attr);
     auto command = std::make_shared<AAudioCommand>(
             CREATE_CLIENT,
-            std::make_shared<CreateClientParam>(client, attr, clientHandle, ioHandle,
-                    sharedFileRegion),
+            param,
             true /*waitForReply*/,
             TIMEOUT_NANOS);
-    return mCommandQueue.sendCommand(command);
+    aaudio_result_t result = mCommandQueue.sendCommand(command);
+    if (result == AAUDIO_OK) {
+        if (clientHandle != nullptr) {
+            *clientHandle = param->mClientHandle;
+        }
+        if (ioHandle != nullptr) {
+            *ioHandle = param->mIoHandle;
+        }
+        if (sharedFileRegion != nullptr) {
+            *sharedFileRegion = std::move(param->mSharedFileRegion);
+        }
+    }
+    return result;
 }
 
 aaudio_result_t AAudioServiceStreamBase::sendClientOperationCommand(

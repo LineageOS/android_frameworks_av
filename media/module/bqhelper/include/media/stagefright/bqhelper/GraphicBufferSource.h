@@ -99,6 +99,11 @@ public:
     // queued on this will be received by GraphicBufferSource.
     sp<IGraphicBufferProducer> getIGraphicBufferProducer() const;
 
+#if COM_ANDROID_GRAPHICS_LIBGUI_FLAGS(WB_MEDIA_MIGRATION)
+    // Returns the handle to the Surface side of the BufferQueue.
+    sp<Surface> getSurface() const;
+#endif
+
     // Returns the handle to the bufferqueue HAL (V1_0) producer side of the BufferQueue.
     // Buffers queued on this will be received by GraphicBufferSource.
     sp<::android::hardware::graphics::bufferqueue::V1_0::IGraphicBufferProducer>
