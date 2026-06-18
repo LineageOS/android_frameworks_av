@@ -470,6 +470,9 @@ aaudio_result_t AudioStreamTrack::requestStop_l() {
 
 aaudio_result_t AudioStreamTrack::flushFromFrame_l(
         AAudio_FlushFromAccuracy accuracy, int64_t* position) {
+    if (!mFlushFromFrameSupported) {
+        return AAUDIO_ERROR_UNIMPLEMENTED;
+    }
     // Internally AudioTrack supports flushFromFrame on mixed and direct tracks
     // for the client-server buffer, but we only allow offload at the moment.
     if (getPerformanceMode() != AAUDIO_PERFORMANCE_MODE_POWER_SAVING_OFFLOADED) {

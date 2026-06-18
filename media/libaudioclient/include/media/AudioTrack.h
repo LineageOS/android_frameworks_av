@@ -1396,6 +1396,7 @@ public:
                                                     // deferred set after first reference.
 
     bool                    mInitialized = false;   // Set after track is initialized
+    bool mFlushFromFrameSupported = false;
     // next 2 fields are const after constructor or set()
     uint32_t                mNotificationFramesReq; // requested number of frames between each
                                                     // notification callback,
