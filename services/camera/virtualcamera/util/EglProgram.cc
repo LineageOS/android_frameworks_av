@@ -321,12 +321,18 @@ bool EglTestPatternProgram::draw(const std::chrono::nanoseconds timestamp) {
 
 EglTextureProgram::EglTextureProgram(const TextureFormat textureFormat) {
   const char* fragmentShaderSrc;
+  const char* shaderName;
   if (isYuvTargetExtensionSupported()) {
-    fragmentShaderSrc = (textureFormat == TextureFormat::YUV)
-                            ? kExternalYuvTextureFragmentShader
-                            : kExternalRgbaTextureFragmentShader;
+    if (textureFormat == TextureFormat::YUV) {
+      fragmentShaderSrc = kExternalYuvTextureFragmentShader;
+      shaderName = "kExternalYuvTextureFragmentShader";
+    } else {
+      fragmentShaderSrc = kExternalRgbaTextureFragmentShader;
+      shaderName = "kExternalRgbaTextureFragmentShader";
+    }
   } else if (flags::virtual_camera_yuv_target_extension_fallback()) {
     fragmentShaderSrc = kExternalRgbaOnlyTextureFragmentShader;
+    shaderName = "kExternalRgbaOnlyTextureFragmentShader";
   } else {
     ALOGE(
         "Cannot initialize external texture program due to missing "
@@ -335,9 +341,15 @@ EglTextureProgram::EglTextureProgram(const TextureFormat textureFormat) {
   }
 
   if (initialize(kExternalTextureVertexShader, fragmentShaderSrc)) {
-    ALOGV("Successfully initialized EGL shaders for external texture program.");
+    ALOGV(
+        "Successfully initialized EGL shaders for external texture program. "
+        "Selected shader: %s, TextureFormat: %s",
+        shaderName, textureFormat == TextureFormat::YUV ? "YUV" : "RGBA");
   } else {
-    ALOGE("External texture EGL shader program initialization failed.");
+    ALOGE(
+        "External texture EGL shader program initialization failed. "
+        "Selected shader: %s, TextureFormat: %s",
+        shaderName, textureFormat == TextureFormat::YUV ? "YUV" : "RGBA");
   }
 
   // Lookup and cache handles to uniforms & attributes.
