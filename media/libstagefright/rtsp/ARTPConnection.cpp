@@ -1164,7 +1164,13 @@ status_t ARTPConnection::parseTSFB(
                 size -= FCISize;
                 ptr += FCISize;
 
-                uint32_t bitRate = (1 << MxTBRExp) * MxTBRMantissa;
+                uint32_t bitRate;
+                if (MxTBRExp >= 32 && MxTBRMantissa > 0) {
+                    bitRate = UINT32_MAX;
+                } else {
+                    uint64_t bitRate64 = (uint64_t)MxTBRMantissa << MxTBRExp;
+                    bitRate = (bitRate64 > UINT32_MAX) ? UINT32_MAX : (uint32_t)bitRate64;
+                }
 
                 if (msgType == 3)
                     ALOGI("Op -> UE Req Tx bitrate : %d X 2^%d = %d",
