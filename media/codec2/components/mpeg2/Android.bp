@@ -18,6 +18,5 @@ cc_library {
 
     static_libs: [
         "libmpeg2dec",
-        "android.media.swcodec.flags-aconfig-cc",
     ],
 }
