@@ -2355,16 +2355,20 @@ void Track::updateTrackFrameInfo(
 }
 
 bool Track::AudioVibrationController::setMute(bool muted) {
-    const sp<IAfThreadBase> thread = mTrack->mThread.promote();
+    const sp<Track> track = mTrack.promote();
+    if (track == nullptr) {
+        return false;
+    }
+    const sp<IAfThreadBase> thread = track->mThread.promote();
     if (thread != 0) {
         // Lock for updating mHapticPlaybackEnabled.
         audio_utils::lock_guard _l(thread->mutex());
         auto* const playbackThread = thread->asIAfPlaybackThread().get();
-        if ((mTrack->channelMask() & AUDIO_CHANNEL_HAPTIC_ALL) != AUDIO_CHANNEL_NONE
+        if ((track->channelMask() & AUDIO_CHANNEL_HAPTIC_ALL) != AUDIO_CHANNEL_NONE
                 && playbackThread->hapticChannelCount() > 0) {
             ALOGD("%s, haptic playback was %s for track %d",
-                    __func__, muted ? "muted" : "unmuted", mTrack->id());
-            mTrack->setHapticPlaybackEnabled(!muted);
+                    __func__, muted ? "muted" : "unmuted", track->id());
+            track->setHapticPlaybackEnabled(!muted);
             return true;
         }
     }
