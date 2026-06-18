@@ -868,16 +868,14 @@ void processCaptureResult(CaptureOutputStates& states, const camera_capture_resu
         if (result->result != NULL && !isPartialResult) {
             bool logicalMultiCameraAdditionalResults = false;
             camera_metadata_ro_entry entry;
-            if (flags::logical_multi_camera_additional_results()) {
-                if (find_camera_metadata_ro_entry(result->result,
-                    ANDROID_LOGICAL_MULTI_CAMERA_ADDITIONAL_RESULTS, &entry) == OK &&
-                    entry.count > 0) {
-                    if (entry.data.u8[0] == ANDROID_LOGICAL_MULTI_CAMERA_ADDITIONAL_RESULTS_ON) {
-                            logicalMultiCameraAdditionalResults = true;
-                    }
-                    ALOGV("logical camera additional results value %d",
-                        logicalMultiCameraAdditionalResults);
+            if (find_camera_metadata_ro_entry(result->result,
+                ANDROID_LOGICAL_MULTI_CAMERA_ADDITIONAL_RESULTS, &entry) == OK &&
+                entry.count > 0) {
+                if (entry.data.u8[0] == ANDROID_LOGICAL_MULTI_CAMERA_ADDITIONAL_RESULTS_ON) {
+                        logicalMultiCameraAdditionalResults = true;
                 }
+                ALOGV("logical camera additional results value %d",
+                    logicalMultiCameraAdditionalResults);
             }
             if (result->num_physcam_metadata < request.physicalCameraIds.size()) {
                 SET_ERR(CAMERA_HAL_CALLBACK_ERROR,
