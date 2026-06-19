@@ -3928,13 +3928,12 @@ status_t MPEG4Extractor::parseEAC3SpecificBox(off64_t offset) {
 
     unsigned num_ind_sub = br.getBits(3) + 1;
     ALOGV("EAC3 independant substreams = %d", num_ind_sub);
-    if (br.numBitsLeft() < (num_ind_sub * 23)) {
-        delete[] chunk;
-        return ERROR_MALFORMED;
-    }
-
     unsigned channelCount = 0;
     for (unsigned i = 0; i < num_ind_sub; i++) {
+        if (br.numBitsLeft() < 23) {
+            delete[] chunk;
+            return ERROR_MALFORMED;
+        }
         unsigned fscod = br.getBits(2);
         if (fscod == 3) {
             ALOGE("Incorrect fscod (3) in EAC3 header");
