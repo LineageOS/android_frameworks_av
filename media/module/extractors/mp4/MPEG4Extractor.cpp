@@ -4105,6 +4105,10 @@ status_t MPEG4Extractor::parseAC3SpecificBox(off64_t offset) {
 }
 
 status_t MPEG4Extractor::parseALACSampleEntry(off64_t *offset) {
+    if (mLastTrack == NULL) {
+        return ERROR_MALFORMED;
+    }
+
     // See 'external/alac/ALACMagicCookieDescription.txt for the detail'.
     // Store ALAC magic cookie (decoder needs it).
     uint8_t alacInfo[12];
