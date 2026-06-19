@@ -16,6 +16,7 @@
 
 #define LOG_TAG "MtpPacket"
 
+#include <android_hardware_usb_flags.h>
 #include "MtpDebug.h"
 #include "MtpPacket.h"
 #include "mtp.h"
@@ -28,11 +29,19 @@
 
 namespace android {
 
+namespace {
+void logBoundsError(int offset, size_t size, size_t limit, bool isWrite) {
+    ALOGE("offset %d for %zu-byte %s is out of bounds (%s size: %zu)",
+          offset, size, isWrite ? "write" : "read", isWrite ? "buffer" : "packet", limit);
+}
+} // namespace
+
 MtpPacket::MtpPacket(int bufferSize)
     :   mBuffer(NULL),
         mBufferSize(bufferSize),
         mAllocationIncrement(bufferSize),
-        mPacketSize(0)
+        mPacketSize(0),
+        mEnableHardenProtocolParsing(android::hardware::usb::flags::mtp_harden_protocol_parsing())
 {
     mBuffer = (uint8_t *)malloc(bufferSize);
     if (!mBuffer) {
@@ -92,45 +101,87 @@ void MtpPacket::copyFrom(const MtpPacket& src) {
 }
 
 uint16_t MtpPacket::getUInt16(int offset) const {
-    if ((unsigned long)(offset+2) <= mBufferSize) {
-        return ((uint16_t)mBuffer[offset + 1] << 8) | (uint16_t)mBuffer[offset];
-    }
-    else {
-        ALOGE("offset for buffer read is greater than buffer size!");
+    if (mEnableHardenProtocolParsing) {
+        MtpCursor cursor = getCursor(offset);
+        uint16_t value;
+        if (cursor.readUInt16(value)) {
+            return value;
+        }
+        logBoundsError(offset, 2, mPacketSize, false);
         return 0;
+    } else {
+        if ((unsigned long)(offset+2) <= mBufferSize) {
+            return ((uint16_t)mBuffer[offset + 1] << 8) | (uint16_t)mBuffer[offset];
+        }
+        else {
+            logBoundsError(offset, 2, mBufferSize, false);
+            return 0;
+        }
     }
 }
 
 uint32_t MtpPacket::getUInt32(int offset) const {
-    if ((unsigned long)(offset+4) <= mBufferSize) {
-        return ((uint32_t)mBuffer[offset + 3] << 24) | ((uint32_t)mBuffer[offset + 2] << 16) |
-               ((uint32_t)mBuffer[offset + 1] << 8)  | (uint32_t)mBuffer[offset];
-    }
-    else {
-        ALOGE("offset for buffer read is greater than buffer size!");
+    if (mEnableHardenProtocolParsing) {
+        MtpCursor cursor = getCursor(offset);
+        uint32_t value;
+        if (cursor.readUInt32(value)) {
+            return value;
+        }
+        logBoundsError(offset, 4, mPacketSize, false);
         return 0;
+    } else {
+        if ((unsigned long)(offset+4) <= mBufferSize) {
+            return ((uint32_t)mBuffer[offset + 3] << 24) | ((uint32_t)mBuffer[offset + 2] << 16) |
+                   ((uint32_t)mBuffer[offset + 1] << 8)  | (uint32_t)mBuffer[offset];
+        }
+        else {
+            logBoundsError(offset, 4, mBufferSize, false);
+            return 0;
+        }
     }
 }
 
 void MtpPacket::putUInt16(int offset, uint16_t value) {
-    if ((unsigned long)(offset+2) <= mBufferSize) {
-        mBuffer[offset++] = (uint8_t)(value & 0xFF);
-        mBuffer[offset++] = (uint8_t)((value >> 8) & 0xFF);
-    }
-    else {
-        ALOGE("offset for buffer write is greater than buffer size!");
+    if (mEnableHardenProtocolParsing) {
+        MtpCursor cursor = getWritableCursor(offset);
+        if (cursor.writeUInt16(value)) {
+            if (mPacketSize < cursor.getOffset()) {
+                mPacketSize = cursor.getOffset();
+            }
+        } else {
+            logBoundsError(offset, 2, mBufferSize, true);
+        }
+    } else {
+        if ((unsigned long)(offset+2) <= mBufferSize) {
+            mBuffer[offset++] = (uint8_t)(value & 0xFF);
+            mBuffer[offset++] = (uint8_t)((value >> 8) & 0xFF);
+        }
+        else {
+            logBoundsError(offset, 2, mBufferSize, true);
+        }
     }
 }
 
 void MtpPacket::putUInt32(int offset, uint32_t value) {
-    if ((unsigned long)(offset+4) <= mBufferSize) {
-        mBuffer[offset++] = (uint8_t)(value & 0xFF);
-        mBuffer[offset++] = (uint8_t)((value >> 8) & 0xFF);
-        mBuffer[offset++] = (uint8_t)((value >> 16) & 0xFF);
-        mBuffer[offset++] = (uint8_t)((value >> 24) & 0xFF);
-    }
-    else {
-        ALOGE("offset for buffer write is greater than buffer size!");
+    if (mEnableHardenProtocolParsing) {
+        MtpCursor cursor = getWritableCursor(offset);
+        if (cursor.writeUInt32(value)) {
+            if (mPacketSize < cursor.getOffset()) {
+                mPacketSize = cursor.getOffset();
+            }
+        } else {
+            logBoundsError(offset, 4, mBufferSize, true);
+        }
+    } else {
+        if ((unsigned long)(offset+4) <= mBufferSize) {
+            mBuffer[offset++] = (uint8_t)(value & 0xFF);
+            mBuffer[offset++] = (uint8_t)((value >> 8) & 0xFF);
+            mBuffer[offset++] = (uint8_t)((value >> 16) & 0xFF);
+            mBuffer[offset++] = (uint8_t)((value >> 24) & 0xFF);
+        }
+        else {
+            logBoundsError(offset, 4, mBufferSize, true);
+        }
     }
 }
 
@@ -168,8 +219,12 @@ void MtpPacket::setParameter(int index, uint32_t value) {
         return;
     }
     int offset = MTP_CONTAINER_PARAMETER_OFFSET + (index - 1) * sizeof(uint32_t);
-    if (mPacketSize < offset + sizeof(uint32_t)) {
-        mPacketSize = offset + sizeof(uint32_t);
+    if (mEnableHardenProtocolParsing) {
+        allocate(offset + sizeof(uint32_t));
+    } else {
+        if (mPacketSize < offset + sizeof(uint32_t)) {
+            mPacketSize = offset + sizeof(uint32_t);
+        }
         allocate(mPacketSize);
     }
     putUInt32(offset, value);
@@ -186,6 +241,11 @@ int MtpPacket::transfer(struct usb_request* request) {
                             request->buffer_length,
                             5000);
     request->actual_length = result;
+    if (mEnableHardenProtocolParsing) {
+        if (result >= 0) {
+            mPacketSize = result;
+        }
+    }
     return result;
 }
 #endif
