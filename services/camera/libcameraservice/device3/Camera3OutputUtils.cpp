@@ -654,32 +654,69 @@ void removeInFlightRequestIfReadyLocked(CaptureOutputStates& states, int idx,
     states.inflightIntf.checkInflightMapLengthLocked();
 }
 
-// Erase the physical camera Id from the expected set which included:
-// - Explicitly requested physical camera Ids,
-// - Concurrent MultiResolutionImageReader physical camera Ids, and
-// - Non-concurrent multi-resolution readers physical camera Ids
-bool erasePhysicalCameraIdFromExpectedSet(
+// Check successful or unsuccessful physical camera result against what's expected.
+// If isProcessCaptureResult is false:
+//   - This is called from BUFFER_ERROR or REQUEST_ERROR, only check against
+//     physicalCameraIds for failed physical camera IDs.
+// Otherwise:
+//   - This is called from processCaptureResult. Check against both physicalCameraIds
+//     and requestedMultiResPhysicalIds.
+bool checkExpectedPhysicalResults(
         std::set<std::string>& physicalCameraIds,
         std::map<int, MultiResInflightRequest>& requestedMultiResPhysicalIds,
-        const std::string& id) {
-    // Remove from requested physical Ids. This includes both the explicitly
-    // requested physical Id, and the concurrent multi-resolution output
-    // physical camera Ids notified by HAL.
-    bool found = physicalCameraIds.erase(id);
+        const std::set<std::string>& physicalIdsProcessed,
+        const std::set<std::string>& failedPhysicalCameraIds,
+        bool isProcessCaptureResult,
+        std::string& unexpectedPhysicalCameraId) {
 
-    // Remove physical Ids from the requested non-concurrent multi-resolution
+    bool allValid = true;
+
+    // Validate and erase from physicalCameraIds
+    for (const auto& id : physicalIdsProcessed) {
+        bool found = physicalCameraIds.erase(id);
+        if (!found) {
+            // Check if it is in multi-res groups
+            for (const auto& [groupId, group] : requestedMultiResPhysicalIds) {
+                if (group.physicalCameraIds.count(id) > 0) {
+                    found = true;
+                    break;
+                }
+            }
+        }
+        if (!found) {
+            unexpectedPhysicalCameraId = id;
+            allValid = false;
+        }
+    }
+
+    if (!isProcessCaptureResult) {
+        return allValid;
+    }
+
+    // For processCaptureResult: handle non-concurrent multi-res groups
+    std::set<std::string> allActivePhysicalIds = physicalIdsProcessed;
+    allActivePhysicalIds.insert(failedPhysicalCameraIds.begin(), failedPhysicalCameraIds.end());
+
     auto it = requestedMultiResPhysicalIds.begin();
     while (it != requestedMultiResPhysicalIds.end()) {
-        bool readerContainsId = it->second.physicalCameraIds.erase(id);
-        if (readerContainsId) {
+        auto& multiResCandidates = it->second.physicalCameraIds;
+        bool shouldEraseGroup = false;
+
+        for (const auto& id : allActivePhysicalIds) {
+            if (multiResCandidates.count(id) > 0) {
+                shouldEraseGroup = true;
+                break;
+            }
+        }
+
+        if (shouldEraseGroup) {
             it = requestedMultiResPhysicalIds.erase(it);
         } else {
             ++it;
         }
-        found |= readerContainsId;
     }
 
-    return found;
+    return allValid;
 }
 
 const std::set<std::string>& getCameraIdsWithZoomLocked(
@@ -890,17 +927,23 @@ void processCaptureResult(CaptureOutputStates& states, const camera_capture_resu
                 return;
             }
             if (!logicalMultiCameraAdditionalResults) {
+                std::set<std::string> allPhysicalIdsInResult;
                 for (uint32_t i = 0; i < result->num_physcam_metadata; i++) {
-                    const std::string physicalId = result->physcam_ids[i];
-                    bool validPhysicalCameraMetadata =
-                            erasePhysicalCameraIdFromExpectedSet(request.physicalCameraIds,
-                                    request.requestedMultiResPhysicalIds, physicalId);
-                    if (!validPhysicalCameraMetadata) {
-                        SET_ERR(CAMERA_HAL_CALLBACK_ERROR,
-                            "Unexpected total result for frame %d camera %s",
-                                frameNumber, physicalId.c_str());
-                        return;
-                    }
+                    allPhysicalIdsInResult.insert(result->physcam_ids[i]);
+                }
+                std::string unexpectedId;
+                bool validPhysicalCameraMetadata =
+                        checkExpectedPhysicalResults(request.physicalCameraIds,
+                                request.requestedMultiResPhysicalIds,
+                                allPhysicalIdsInResult,
+                                request.failedPhysicalCameraIds,
+                                /*isProcessCaptureResult*/true,
+                                unexpectedId);
+                if (!validPhysicalCameraMetadata) {
+                    SET_ERR(CAMERA_HAL_CALLBACK_ERROR,
+                        "Unexpected total result for frame %d camera %s",
+                            frameNumber, unexpectedId.c_str());
+                    return;
                 }
                 if (request.requestedMultiResPhysicalIds.size() > 0) {
                     SET_ERR(CAMERA_HAL_CALLBACK_ERROR,
@@ -1442,17 +1485,22 @@ void notifyError(CaptureOutputStates& states, const camera_error_msg_t &msg) {
                     if (hardware::camera2::ICameraDeviceCallbacks::ERROR_CAMERA_RESULT ==
                             errorCode) {
                         if (physicalCameraId.size() > 0) {
+                            std::string unexpectedId;
                             bool validPhysicalCameraId =
-                                    erasePhysicalCameraIdFromExpectedSet(
+                                    checkExpectedPhysicalResults(
                                             r.physicalCameraIds,
                                             r.requestedMultiResPhysicalIds,
-                                            physicalCameraId);
+                                            {physicalCameraId},
+                                            r.failedPhysicalCameraIds,
+                                            /*isProcessCaptureResult*/false,
+                                            unexpectedId);
                             if (!validPhysicalCameraId) {
                                 ALOGE("%s: Reported result failure for physical camera device: %s "
                                         " which is not part of the respective request!",
-                                        __FUNCTION__, physicalCameraId.c_str());
+                                        __FUNCTION__, unexpectedId.c_str());
                                 break;
                             }
+                            r.failedPhysicalCameraIds.insert(physicalCameraId);
                             resultExtras.errorPhysicalCameraId = physicalCameraId;
                             physicalDeviceResultError = true;
                         }
