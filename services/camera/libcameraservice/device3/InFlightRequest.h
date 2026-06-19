@@ -179,6 +179,8 @@ struct InFlightRequest {
     // The mapping from MultiResolution stream group id to the candidate
     // physical Ids for the stream group.
     std::map<int, MultiResInflightRequest> requestedMultiResPhysicalIds;
+    // The physical camera ids that received a result error.
+    std::set<std::string> failedPhysicalCameraIds;
 
     // Map of physicalCameraId <-> Metadata
     std::vector<PhysicalCaptureResultInfo> physicalMetadatas;

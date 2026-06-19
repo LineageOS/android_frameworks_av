@@ -161,7 +161,7 @@ struct C2SoftMpeg2Dec : public SimpleC2Component {
     uint32_t mStride = 0;
     bool mSignalledOutputEos = false;
     bool mSignalledError = false;
-    bool mKeepThreadsActive = false;
+    bool mKeepThreadsActive = true;
     std::atomic_uint64_t mOutIndex = 0;
 
     // Color aspects. These are ISO values and are meant to detect changes in aspects to avoid
