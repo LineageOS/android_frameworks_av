@@ -1484,68 +1484,6 @@ bool MatroskaExtractor::isLiveStreaming() const {
     return mIsLiveStreaming;
 }
 
-static int bytesForSize(size_t size) {
-    // use at most 28 bits (4 times 7)
-    CHECK(size <= 0xfffffff);
-
-    if (size > 0x1fffff) {
-        return 4;
-    } else if (size > 0x3fff) {
-        return 3;
-    } else if (size > 0x7f) {
-        return 2;
-    }
-    return 1;
-}
-
-static void storeSize(uint8_t *data, size_t &idx, size_t size) {
-    int numBytes = bytesForSize(size);
-    idx += numBytes;
-
-    data += idx;
-    size_t next = 0;
-    while (numBytes--) {
-        *--data = (size & 0x7f) | next;
-        size >>= 7;
-        next = 0x80;
-    }
-}
-
-static void addESDSFromCodecPrivate(
-        AMediaFormat *meta,
-        bool isAudio, const void *priv, size_t privSize) {
-
-    int privSizeBytesRequired = bytesForSize(privSize);
-    int esdsSize2 = 14 + privSizeBytesRequired + privSize;
-    int esdsSize2BytesRequired = bytesForSize(esdsSize2);
-    int esdsSize1 = 4 + esdsSize2BytesRequired + esdsSize2;
-    int esdsSize1BytesRequired = bytesForSize(esdsSize1);
-    size_t esdsSize = 1 + esdsSize1BytesRequired + esdsSize1;
-    uint8_t *esds = new uint8_t[esdsSize];
-
-    size_t idx = 0;
-    esds[idx++] = 0x03;
-    storeSize(esds, idx, esdsSize1);
-    esds[idx++] = 0x00; // ES_ID
-    esds[idx++] = 0x00; // ES_ID
-    esds[idx++] = 0x00; // streamDependenceFlag, URL_Flag, OCRstreamFlag
-    esds[idx++] = 0x04;
-    storeSize(esds, idx, esdsSize2);
-    esds[idx++] = isAudio ? 0x40   // Audio ISO/IEC 14496-3
-                          : 0x20;  // Visual ISO/IEC 14496-2
-    for (int i = 0; i < 12; i++) {
-        esds[idx++] = 0x00;
-    }
-    esds[idx++] = 0x05;
-    storeSize(esds, idx, privSize);
-    memcpy(esds + idx, priv, privSize);
-
-    AMediaFormat_setBuffer(meta, AMEDIAFORMAT_KEY_CSD_0, priv, privSize);
-
-    delete[] esds;
-    esds = NULL;
-}
-
 status_t addVorbisCodecInfo(
         AMediaFormat *meta,
         const void *_codecPrivate, size_t codecPrivateSize) {
@@ -1724,8 +1662,8 @@ status_t MatroskaExtractor::synthesizeMPEG2(TrackInfo *trackInfo, size_t index) 
         ALOGE("can't parse complete csd for MPEG2!");
         return ERROR_MALFORMED;
     }
-    addESDSFromCodecPrivate(trackInfo->mMeta, false,
-                            (uint8_t*)(tmpData.get()) + header_start, header_length);
+    AMediaFormat_setBuffer(trackInfo->mMeta, AMEDIAFORMAT_KEY_CSD_0,
+            (uint8_t*)(tmpData.get()) + header_start, header_length);
 
     return OK;
 
@@ -1762,7 +1700,7 @@ status_t MatroskaExtractor::synthesizeMPEG4(TrackInfo *trackInfo, size_t index) 
          ALOGE("can't parse complete csd for MPEG4!");
          return ERROR_MALFORMED;
      }
-     addESDSFromCodecPrivate(trackInfo->mMeta, false, tmpData.get(), vosend);
+     AMediaFormat_setBuffer(trackInfo->mMeta, AMEDIAFORMAT_KEY_CSD_0, tmpData.get(), vosend);
 
     return OK;
 
@@ -2009,8 +1947,8 @@ void MatroskaExtractor::addTracks() {
                     AMediaFormat_setString(meta,
                             AMEDIAFORMAT_KEY_MIME, MEDIA_MIMETYPE_VIDEO_MPEG4);
                     if (codecPrivateSize > 0) {
-                        addESDSFromCodecPrivate(
-                                meta, false, codecPrivate, codecPrivateSize);
+                        AMediaFormat_setBuffer(
+                                meta, AMEDIAFORMAT_KEY_CSD_0, codecPrivate, codecPrivateSize);
                     } else {
                         ALOGW("%s is detected, but does not have configuration.",
                                 codecID);
@@ -2040,7 +1978,8 @@ void MatroskaExtractor::addTracks() {
                         AMediaFormat_setString(meta, AMEDIAFORMAT_KEY_MIME,
                                 MEDIA_MIMETYPE_VIDEO_MPEG2);
                         if (codecPrivate != NULL) {
-                            addESDSFromCodecPrivate(meta, false, codecPrivate, codecPrivateSize);
+                            AMediaFormat_setBuffer(
+                                    meta, AMEDIAFORMAT_KEY_CSD_0, codecPrivate, codecPrivateSize);
                         } else {
                             ALOGW("No specific codec private data, find it from the first frame");
                             isSetCsdFrom1stFrame = true;
@@ -2150,8 +2089,8 @@ void MatroskaExtractor::addTracks() {
                         ALOGW("Incomplete AAC Codec Info %zu byte", codecPrivateSize);
                         continue;
                     }
-                    addESDSFromCodecPrivate(
-                            meta, true, codecPrivate, codecPrivateSize);
+                    AMediaFormat_setBuffer(
+                            meta, AMEDIAFORMAT_KEY_CSD_0, codecPrivate, codecPrivateSize);
                 } else if (!strcmp("A_VORBIS", codecID)) {
                     AMediaFormat_setString(meta, AMEDIAFORMAT_KEY_MIME, MEDIA_MIMETYPE_AUDIO_VORBIS);
 
@@ -2201,11 +2140,13 @@ void MatroskaExtractor::addTracks() {
                             continue;
                         }
                         if (!strcmp(mime, MEDIA_MIMETYPE_AUDIO_WMA)) {
-                            addESDSFromCodecPrivate(meta, true, codecPrivate, codecPrivateSize);
+                            AMediaFormat_setBuffer(
+                                    meta, AMEDIAFORMAT_KEY_CSD_0, codecPrivate, codecPrivateSize);
                         } else if (!strcmp(mime, MEDIA_MIMETYPE_AUDIO_MS_ADPCM) ||
                                     !strcmp(mime, MEDIA_MIMETYPE_AUDIO_DVI_IMA_ADPCM)) {
                             uint32_t blockAlign = *(uint16_t*)(codecPrivate + 12);
-                            addESDSFromCodecPrivate(meta, true, &blockAlign, sizeof(blockAlign));
+                            AMediaFormat_setBuffer(
+                                    meta, AMEDIAFORMAT_KEY_CSD_0, &blockAlign, sizeof(blockAlign));
                         }
                     }
                 } else {
