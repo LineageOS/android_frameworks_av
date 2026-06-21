@@ -861,7 +861,7 @@ std::optional<int32_t> getJpegQuality(const AidlCameraMetadata& cameraMetadata) 
     return std::nullopt;
   }
 
-  return *entry.data.i32;
+  return entry.data.u8[0];
 }
 
 int32_t getJpegOrientation(const AidlCameraMetadata& cameraMetadata) {
@@ -902,7 +902,7 @@ std::optional<int32_t> getJpegThumbnailQuality(
     return std::nullopt;
   }
 
-  return *entry.data.i32;
+  return entry.data.u8[0];
 }
 
 std::vector<Resolution> getJpegAvailableThumbnailSizes(
