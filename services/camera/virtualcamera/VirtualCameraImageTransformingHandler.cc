@@ -84,7 +84,8 @@ bool isYuvFormat(const PixelFormat pixelFormat) {
 }
 
 std::vector<uint8_t> createExif(
-    Resolution imageSize, const CameraMetadata resultMetadata,
+    Resolution imageSize, const CameraMetadata& resultMetadata,
+    const RequestSettings& requestSettings,
     const std::vector<uint8_t>& compressedThumbnail = {}) {
   std::unique_ptr<ExifUtils> exifUtils(ExifUtils::create());
   exifUtils->initialize();
@@ -102,6 +103,33 @@ std::vector<uint8_t> createExif(
   exifUtils->setMake(VirtualCameraDevice::kDefaultMakeAndModel);
   exifUtils->setModel(VirtualCameraDevice::kDefaultMakeAndModel);
   exifUtils->setFlash(0);
+
+  // ExifUtils::setOrientation expects degrees (0, 90, 180, 270) as its parameter,
+  // not standard EXIF orientation values. It handles the mapping internally.
+  exifUtils->setOrientation(requestSettings.jpegOrientation);
+
+  if (requestSettings.gpsCoordinates.has_value()) {
+    const GpsCoordinates& gps = requestSettings.gpsCoordinates.value();
+    exifUtils->setGpsLatitude(gps.latitude);
+    exifUtils->setGpsLongitude(gps.longitude);
+    exifUtils->setGpsAltitude(gps.altitude);
+    exifUtils->setGpsProcessingMethod(gps.provider);
+    if (gps.timestamp.has_value()) {
+      // The ANDROID_JPEG_GPS_TIMESTAMP metadata key is already in seconds since
+      // epoch. We use it directly as std::time_t instead of dividing by 1000.
+      std::time_t gpsTime = static_cast<std::time_t>(gps.timestamp.value());
+      struct tm gpsTm;
+      if (gmtime_r(&gpsTime, &gpsTm) != nullptr) {
+        exifUtils->setGpsTimestamp(gpsTm);
+      }
+    }
+  }
+
+  std::time_t now_c = std::time(nullptr);
+  struct tm localTm;
+  if (localtime_r(&now_c, &localTm) != nullptr) {
+    exifUtils->setDateTime(localTm);
+  }
 
   std::vector<uint8_t> app1Data;
 
@@ -159,8 +187,8 @@ static ndk::ScopedAStatus convertRgbaToYuv(
     std::vector<uint8_t> tmp_u(half_width * half_height);
     std::vector<uint8_t> tmp_v(half_width * half_height);
     libyuv::ABGRToJ420(src_rgba, src_stride_rgba, dst_y, dst_stride_y,
-                       tmp_u.data(), half_width, tmp_v.data(), half_width, width,
-                       height);
+                       tmp_u.data(), half_width, tmp_v.data(), half_width,
+                       width, height);
 
     if (dst_cb < dst_cr) {
       ALOGV("CPU Fallback: Using libyuv::ABGRToJ420 + MergeUVPlane (NV12)");
@@ -448,10 +476,11 @@ VirtualCameraImageTransformingHandler::renderIntoBlobStreamBuffer(
     return cameraStatus(Status::INTERNAL_ERROR);
   }
 
-  std::vector<uint8_t> app1ExifData = createExif(
-      Resolution(stream->width, stream->height), captureResult.result,
-      createThumbnail(requestSettings.thumbnailResolution,
-                      requestSettings.thumbnailJpegQuality));
+  std::vector<uint8_t> app1ExifData =
+      createExif(Resolution(stream->width, stream->height),
+                 captureResult.result, requestSettings,
+                 createThumbnail(requestSettings.thumbnailResolution,
+                                 requestSettings.thumbnailJpegQuality));
 
   unsigned long outBufferSize = stream->bufferSize - sizeof(CameraBlob);
   void* outBuffer = (*planesLock).planes[0].data;
@@ -501,12 +530,18 @@ VirtualCameraImageTransformingHandler::renderIntoImageStreamBuffer(
   const int streamId = requestBuffer.getStreamId();
   const int bufferId = requestBuffer.getBufferId();
 
-  std::optional<Stream> stream = mSessionContext.getStreamConfig(streamId);
+  const std::optional<Stream> stream = mSessionContext.getStreamConfig(streamId);
   if (!stream.has_value()) {
-    ALOGE("%s, failed to fetch information about stream %d", __func__, streamId);
+    ALOGE("%s: Failed to get stream config for stream %d", __func__, streamId);
     return cameraStatus(Status::INTERNAL_ERROR);
   }
 
+  // The CPU fallback pathway is only valid and safe for actual YUV-format
+  // streams. Restricting this fallback strictly to YUV formats prevents severe
+  // memory corruption or crashes if a new non-YUV format (such as depth or raw)
+  // is ever added or requested, as the fallback expects a YUV destination
+  // buffer. This already safely bypasses RGBA_8888 and IMPLEMENTATION_DEFINED
+  // (which bypass CPU conversions).
   if (mUseCpuFallback && isYuvFormat(stream->format)) {
     ALOGV("%s: CPU Fallback Path", __func__);
     std::shared_ptr<EglFrameBuffer> framebuffer = getRgbaFramebuffer(streamId);

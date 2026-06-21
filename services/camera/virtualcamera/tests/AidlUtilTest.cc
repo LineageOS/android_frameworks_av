@@ -58,6 +58,34 @@ TEST_F(AidlUtilTest, DeviceToVirtualAndBackSuccessful) {
   EXPECT_THAT(deviceMetadata, Eq(recreatedDeviceMetadata));
 }
 
+TEST_F(AidlUtilTest, SetAndGetJpegGpsCoordinates) {
+  GpsCoordinates gps{.latitude = 37.7749,
+                     .longitude = -122.4194,
+                     .altitude = 15.0,
+                     .timestamp = 1600000000,
+                     .provider = "GPS"};
+
+  CameraMetadata deviceMetadata = *(MetadataBuilder()
+                                        .setJpegGpsCoordinates(gps)
+                                        .build());
+
+  std::optional<GpsCoordinates> parsedGps = getGpsCoordinates(deviceMetadata);
+  ASSERT_TRUE(parsedGps.has_value());
+  EXPECT_DOUBLE_EQ(parsedGps->latitude, gps.latitude);
+  EXPECT_DOUBLE_EQ(parsedGps->longitude, gps.longitude);
+  EXPECT_DOUBLE_EQ(parsedGps->altitude, gps.altitude);
+  EXPECT_EQ(parsedGps->timestamp, gps.timestamp);
+  EXPECT_EQ(parsedGps->provider, gps.provider);
+}
+
+TEST_F(AidlUtilTest, SetAndGetJpegOrientation) {
+  CameraMetadata deviceMetadata = *(MetadataBuilder()
+                                        .setJpegOrientation(90)
+                                        .build());
+
+  EXPECT_EQ(getJpegOrientation(deviceMetadata), 90);
+}
+
 }  // namespace
 }  // namespace virtualcamera
 }  // namespace companion

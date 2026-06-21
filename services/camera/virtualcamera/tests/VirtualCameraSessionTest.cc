@@ -1370,6 +1370,37 @@ TEST_F(
   EXPECT_THAT(aidlReturn, Eq(requests.size()));
 }
 
+TEST_F(VirtualCameraSessionTest, ProcessJpegRequestWithGpsCoordinatesAndOrientation) {
+  StreamConfiguration streamConfiguration;
+  streamConfiguration.streams = {
+      createJpegStream(kOutputStreamId, kVgaWidth, kVgaHeight)};
+  std::vector<HalStream> halStreams;
+  ASSERT_TRUE(
+      mVirtualCameraSession->configureStreams(streamConfiguration, &halStreams)
+          .isOk());
+
+  GpsCoordinates gps{.latitude = 37.7749,
+                     .longitude = -122.4194,
+                     .altitude = 15.0,
+                     .timestamp = 1600000000,
+                     .provider = "GPS"};
+
+  std::vector<CaptureRequest> requests(1);
+  requests[0].frameNumber = 1;
+  requests[0].settings = *(MetadataBuilder()
+                               .setJpegOrientation(90)
+                               .setJpegGpsCoordinates(gps)
+                               .setJpegQuality(80)
+                               .build());
+
+  int32_t aidlReturn = 0;
+  ASSERT_TRUE(mVirtualCameraSession
+                  ->processCaptureRequest(requests, /*in_cachesToRemove=*/{},
+                                          &aidlReturn)
+                  .isOk());
+  EXPECT_THAT(aidlReturn, Eq(requests.size()));
+}
+
 }  // namespace
 }  // namespace virtualcamera
 }  // namespace companion
