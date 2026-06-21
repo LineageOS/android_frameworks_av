@@ -25,8 +25,12 @@
 #include "VirtualCameraDevice.h"
 #include "VirtualCameraProvider.h"
 #include "aidl/android/hardware/camera/common/Status.h"
+#include "aidl/android/hardware/camera/common/VendorTag.h"
+#include "aidl/android/hardware/camera/common/VendorTagSection.h"
+#include "android_companion_virtualdevice_flags.h"
 #include "log/log.h"
 #include "util/Util.h"
+#include "util/VirtualCameraVendorTags.h"
 
 namespace android {
 namespace companion {
@@ -34,12 +38,16 @@ namespace virtualcamera {
 
 using ::aidl::android::companion::virtualcamera::VirtualCameraConfiguration;
 using ::aidl::android::hardware::camera::common::CameraDeviceStatus;
+using ::aidl::android::hardware::camera::common::CameraMetadataType;
 using ::aidl::android::hardware::camera::common::Status;
+using ::aidl::android::hardware::camera::common::VendorTag;
 using ::aidl::android::hardware::camera::common::VendorTagSection;
 using ::aidl::android::hardware::camera::device::ICameraDevice;
 using ::aidl::android::hardware::camera::provider::CameraIdAndStreamCombination;
 using ::aidl::android::hardware::camera::provider::ConcurrentCameraIdCombination;
 using ::aidl::android::hardware::camera::provider::ICameraProviderCallback;
+
+namespace flags = ::android::companion::virtualdevice::flags;
 ndk::ScopedAStatus VirtualCameraProvider::setCallback(
     const std::shared_ptr<ICameraProviderCallback>& in_callback) {
   ALOGV("%s", __func__);
@@ -80,8 +88,30 @@ ndk::ScopedAStatus VirtualCameraProvider::getVendorTags(
     return cameraStatus(Status::ILLEGAL_ARGUMENT);
   }
 
-  // No vendor tags supported.
   _aidl_return->clear();
+
+  if (!flags::virtual_camera_custom_session_params()) {
+    ALOGI(
+        "%s: custom session params flag is disabled; not advertising vendor "
+        "tags.",
+        __func__);
+    return ndk::ScopedAStatus::ok();
+  }
+
+  VendorTagSection section;
+  section.sectionName = kVirtualCameraSectionName;
+
+  VendorTag tag;
+  tag.tagId = static_cast<int32_t>(kCustomBlobVendorTag);
+  tag.tagName = kCustomBlobTagName;
+  tag.tagType = CameraMetadataType::BYTE;
+
+  section.tags.push_back(std::move(tag));
+  _aidl_return->push_back(std::move(section));
+
+  ALOGI("%s: Advertising custom vendor tag %s (0x%x)", __func__,
+        kCustomBlobTagName, kCustomBlobVendorTag);
+
   return ndk::ScopedAStatus::ok();
 }
 
