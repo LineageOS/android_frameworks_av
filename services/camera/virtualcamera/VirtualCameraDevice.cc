@@ -763,8 +763,7 @@ VirtualCameraDevice::VirtualCameraDevice(
       mPerFrameCameraMetadataEnabled(
           configuration.perFrameCameraMetadataEnabled),
       mConfigCameraCharacteristics(configuration.cameraCharacteristics),
-      mIsMultiInputStreamEnabled(flags::camera_multiple_input_streams() &&
-                                 configuration.isMultiInputStreamEnabled) {
+      mIsMultiInputStreamEnabled(configuration.isMultiInputStreamEnabled) {
   std::optional<AidlCameraMetadata> metadata = initCameraCharacteristics(
       mSupportedInputConfigurations, configuration.sensorOrientation,
       configuration.lensFacing, mConfigCameraCharacteristics, deviceId);
