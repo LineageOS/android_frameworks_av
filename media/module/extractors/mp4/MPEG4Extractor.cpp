@@ -395,8 +395,7 @@ static const char *FourCC2MIME(uint32_t fourcc) {
 
         case FOURCC("apv1"):
             // Enable APV codec support from Android Baklava
-            if (!(isAtLeastRelease(36, "Baklava") &&
-                  com::android::media::extractor::flags::extractor_mp4_enable_apv())) {
+            if (!isAtLeastRelease(36, "Baklava")) {
                 ALOGV("APV support not enabled");
                 return "application/octet-stream";
             }
@@ -2755,8 +2754,7 @@ status_t MPEG4Extractor::parseChunk(off64_t *offset, int depth) {
 
         case FOURCC("apvC"): {
             // Enable APV codec support from Android Baklava
-            if (!(isAtLeastRelease(36, "Baklava") &&
-                  com::android::media::extractor::flags::extractor_mp4_enable_apv())) {
+            if (!isAtLeastRelease(36, "Baklava")) {
                 ALOGV("APV support not enabled");
                 *offset += chunk_size;
                 break;
@@ -5709,8 +5707,7 @@ MPEG4Source::MPEG4Source(
     // Enable APV codec support from Android Baklava
     mIsAPV = false;
     if (isAtLeastRelease(36, "Baklava")) {
-        mIsAPV = com::android::media::extractor::flags::extractor_mp4_enable_apv() &&
-                 !strcasecmp(mime, MEDIA_MIMETYPE_VIDEO_APV);
+        mIsAPV = !strcasecmp(mime, MEDIA_MIMETYPE_VIDEO_APV);
     }
     mIsAC4 = !strcasecmp(mime, MEDIA_MIMETYPE_AUDIO_AC4);
     mIsDolbyVision = !strcasecmp(mime, MEDIA_MIMETYPE_VIDEO_DOLBY_VISION);
