@@ -497,7 +497,9 @@ void BlockIterator::seek(
     const mkvparser::CuePoint* pCP;
     mkvparser::Tracks const *pTracks = pSegment->GetTracks();
     while (!pCues->DoneParsing()) {
-        pCues->LoadCuePoint();
+        if (!pCues->LoadCuePoint()) {
+            break;
+        }
         pCP = pCues->GetLast();
         ALOGV("pCP = %s", pCP == NULL ? "NULL" : "not NULL");
         if (pCP == NULL)

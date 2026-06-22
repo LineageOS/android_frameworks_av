@@ -395,8 +395,7 @@ static const char *FourCC2MIME(uint32_t fourcc) {
 
         case FOURCC("apv1"):
             // Enable APV codec support from Android Baklava
-            if (!(isAtLeastRelease(36, "Baklava") &&
-                  com::android::media::extractor::flags::extractor_mp4_enable_apv())) {
+            if (!isAtLeastRelease(36, "Baklava")) {
                 ALOGV("APV support not enabled");
                 return "application/octet-stream";
             }
@@ -678,7 +677,7 @@ media_status_t MPEG4Extractor::getTrackMetaData(
 
         const char *mime;
         CHECK(AMediaFormat_getString(track->meta, AMEDIAFORMAT_KEY_MIME, &mime));
-        if (!strncasecmp("video/", mime, 6)) {
+        if (!strncasecmp("video/", mime, 6) && track->sampleTable != nullptr) {
             // MPEG2 tracks do not provide CSD, so read the stream header
             if (!strcmp(mime, MEDIA_MIMETYPE_VIDEO_MPEG2)) {
                 off64_t offset;
@@ -1129,21 +1128,25 @@ status_t MPEG4Extractor::parseChunk(off64_t *offset, int depth) {
             }
 
             if (*offset != stop_offset) {
-                return ERROR_MALFORMED;
+                if (!(isTrack && mLastTrack->skipTrack)) {
+                    return ERROR_MALFORMED;
+                }
             }
 
             if (isTrack) {
-                int32_t trackId;
-                // There must be exactly one track header per track.
+                if (!mLastTrack->skipTrack) {
+                    int32_t trackId;
+                    // There must be exactly one track header per track.
 
-                if (!AMediaFormat_getInt32(mLastTrack->meta,
-                        AMEDIAFORMAT_KEY_TRACK_ID, &trackId)) {
-                    mLastTrack->skipTrack = true;
-                }
+                    if (!AMediaFormat_getInt32(mLastTrack->meta,
+                            AMEDIAFORMAT_KEY_TRACK_ID, &trackId)) {
+                        mLastTrack->skipTrack = true;
+                    }
 
-                status_t err = verifyTrack(mLastTrack);
-                if (err != OK) {
-                    mLastTrack->skipTrack = true;
+                    status_t err = verifyTrack(mLastTrack);
+                    if (err != OK) {
+                        mLastTrack->skipTrack = true;
+                    }
                 }
 
 
@@ -2755,8 +2758,7 @@ status_t MPEG4Extractor::parseChunk(off64_t *offset, int depth) {
 
         case FOURCC("apvC"): {
             // Enable APV codec support from Android Baklava
-            if (!(isAtLeastRelease(36, "Baklava") &&
-                  com::android::media::extractor::flags::extractor_mp4_enable_apv())) {
+            if (!isAtLeastRelease(36, "Baklava")) {
                 ALOGV("APV support not enabled");
                 *offset += chunk_size;
                 break;
@@ -5709,8 +5711,7 @@ MPEG4Source::MPEG4Source(
     // Enable APV codec support from Android Baklava
     mIsAPV = false;
     if (isAtLeastRelease(36, "Baklava")) {
-        mIsAPV = com::android::media::extractor::flags::extractor_mp4_enable_apv() &&
-                 !strcasecmp(mime, MEDIA_MIMETYPE_VIDEO_APV);
+        mIsAPV = !strcasecmp(mime, MEDIA_MIMETYPE_VIDEO_APV);
     }
     mIsAC4 = !strcasecmp(mime, MEDIA_MIMETYPE_AUDIO_AC4);
     mIsDolbyVision = !strcasecmp(mime, MEDIA_MIMETYPE_VIDEO_DOLBY_VISION);
@@ -5817,8 +5818,9 @@ MPEG4Source::MPEG4Source(
         int32_t bytesPerSample = bitsPerSample >> 3;
         int32_t pcmSampleSize = bytesPerSample * numChannels;
 
-        size_t maxSampleSize;
-        status_t err = mSampleTable->getMaxSampleSize(&maxSampleSize);
+        size_t maxSampleSize = 0;
+        status_t err = (mSampleTable != nullptr)
+                ? mSampleTable->getMaxSampleSize(&maxSampleSize) : NO_INIT;
         if (err != OK || maxSampleSize != static_cast<size_t>(pcmSampleSize)
                || bitsPerSample != 16) {
             // Not supported
@@ -5935,7 +5937,10 @@ status_t MPEG4Source::parseChunk(off64_t *offset) {
     MakeFourCCString(chunk_type, chunk);
     ALOGV("MPEG4Source chunk %s @ %#llx", chunk, (long long)*offset);
 
-    off64_t chunk_data_size = *offset + chunk_size - data_offset;
+    off64_t chunk_data_size = chunk_size - (data_offset - *offset);
+    if (chunk_data_size < 0) {
+        return ERROR_MALFORMED;
+    }
 
     switch(chunk_type) {
 
@@ -5992,6 +5997,9 @@ status_t MPEG4Source::parseChunk(off64_t *offset) {
                         continue;
                     } else if (chunk_size == 0) {
                         break;
+                    }
+                    if (chunk_size > INT64_MAX - *offset) {
+                        return ERROR_MALFORMED;
                     }
                     *offset += chunk_size;
                 }
