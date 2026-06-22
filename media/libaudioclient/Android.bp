@@ -157,7 +157,7 @@ cc_library {
         // AIDL files for audioclient interfaces
         // The headers for these interfaces will be available to any modules that
         // include libaudiobase, at the path "aidl/package/path/BnFoo.h"
-        ":libaudioclient_aidl",
+        ":libaudiobase_aidl",
 
         "AudioSystem.cpp",
         "AudioTrackShared.cpp",
@@ -294,6 +294,14 @@ filegroup {
     name: "libaudioclient_aidl",
     srcs: [
         "aidl/android/media/AudioHalVersion.aidl",
+        "aidl/android/media/IPlayer.aidl",
+    ],
+    path: "aidl",
+}
+
+filegroup {
+    name: "libaudiobase_aidl",
+    srcs: [
         "aidl/android/media/IPlayer.aidl",
     ],
     path: "aidl",
