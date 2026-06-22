@@ -5937,7 +5937,10 @@ status_t MPEG4Source::parseChunk(off64_t *offset) {
     MakeFourCCString(chunk_type, chunk);
     ALOGV("MPEG4Source chunk %s @ %#llx", chunk, (long long)*offset);
 
-    off64_t chunk_data_size = *offset + chunk_size - data_offset;
+    off64_t chunk_data_size = chunk_size - (data_offset - *offset);
+    if (chunk_data_size < 0) {
+        return ERROR_MALFORMED;
+    }
 
     switch(chunk_type) {
 
@@ -5994,6 +5997,9 @@ status_t MPEG4Source::parseChunk(off64_t *offset) {
                         continue;
                     } else if (chunk_size == 0) {
                         break;
+                    }
+                    if (chunk_size > INT64_MAX - *offset) {
+                        return ERROR_MALFORMED;
                     }
                     *offset += chunk_size;
                 }
