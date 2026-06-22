@@ -100,6 +100,11 @@ AAudioService::openStream(const StreamRequest &_request, StreamParameters* _para
                           int32_t *_aidl_return) {
     static_assert(std::is_same_v<aaudio_result_t, std::decay_t<typeof(*_aidl_return)>>);
 
+    if (_request.inService && !isCallerInService()) {
+        ALOGE("openStream(): unauthorized inService request");
+        AIDL_RETURN(AAUDIO_ERROR_ILLEGAL_ARGUMENT);
+    }
+
     const pid_t callingPid = IPCThreadState::self()->getCallingPid();
 
     auto checkFrozen = [&](const char* where) {
@@ -172,12 +177,9 @@ AAudioService::openStream(const StreamRequest &_request, StreamParameters* _para
 
     if (sharingMode == AAUDIO_SHARING_MODE_EXCLUSIVE
         && AAudioClientTracker::getInstance().isExclusiveEnabled(pid)) {
-        // only trust audioserver for in service indication
-        bool inService = false;
-        if (isCallerInService()) {
-            inService = request.isInService();
-        }
-        serviceStream = new AAudioServiceStreamMMAP(*this, inService);
+        // If the request is not in service and request.isInService() is true,
+        // it is rejected at the beginning of this method.
+        serviceStream = new AAudioServiceStreamMMAP(*this, request.isInService());
         result = serviceStream->open(request);
         if (result != AAUDIO_OK) {
             // Clear it so we can possibly fall back to using a shared stream.
