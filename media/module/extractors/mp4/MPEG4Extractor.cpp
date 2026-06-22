@@ -677,7 +677,7 @@ media_status_t MPEG4Extractor::getTrackMetaData(
 
         const char *mime;
         CHECK(AMediaFormat_getString(track->meta, AMEDIAFORMAT_KEY_MIME, &mime));
-        if (!strncasecmp("video/", mime, 6)) {
+        if (!strncasecmp("video/", mime, 6) && track->sampleTable != nullptr) {
             // MPEG2 tracks do not provide CSD, so read the stream header
             if (!strcmp(mime, MEDIA_MIMETYPE_VIDEO_MPEG2)) {
                 off64_t offset;
@@ -1128,21 +1128,25 @@ status_t MPEG4Extractor::parseChunk(off64_t *offset, int depth) {
             }
 
             if (*offset != stop_offset) {
-                return ERROR_MALFORMED;
+                if (!(isTrack && mLastTrack->skipTrack)) {
+                    return ERROR_MALFORMED;
+                }
             }
 
             if (isTrack) {
-                int32_t trackId;
-                // There must be exactly one track header per track.
+                if (!mLastTrack->skipTrack) {
+                    int32_t trackId;
+                    // There must be exactly one track header per track.
 
-                if (!AMediaFormat_getInt32(mLastTrack->meta,
-                        AMEDIAFORMAT_KEY_TRACK_ID, &trackId)) {
-                    mLastTrack->skipTrack = true;
-                }
+                    if (!AMediaFormat_getInt32(mLastTrack->meta,
+                            AMEDIAFORMAT_KEY_TRACK_ID, &trackId)) {
+                        mLastTrack->skipTrack = true;
+                    }
 
-                status_t err = verifyTrack(mLastTrack);
-                if (err != OK) {
-                    mLastTrack->skipTrack = true;
+                    status_t err = verifyTrack(mLastTrack);
+                    if (err != OK) {
+                        mLastTrack->skipTrack = true;
+                    }
                 }
 
 
