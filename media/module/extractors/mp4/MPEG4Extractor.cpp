@@ -5818,8 +5818,9 @@ MPEG4Source::MPEG4Source(
         int32_t bytesPerSample = bitsPerSample >> 3;
         int32_t pcmSampleSize = bytesPerSample * numChannels;
 
-        size_t maxSampleSize;
-        status_t err = mSampleTable->getMaxSampleSize(&maxSampleSize);
+        size_t maxSampleSize = 0;
+        status_t err = (mSampleTable != nullptr)
+                ? mSampleTable->getMaxSampleSize(&maxSampleSize) : NO_INIT;
         if (err != OK || maxSampleSize != static_cast<size_t>(pcmSampleSize)
                || bitsPerSample != 16) {
             // Not supported
