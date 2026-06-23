@@ -588,14 +588,6 @@ status_t MediaCodec::ResourceManagerServiceProxy::init() {
     return OK;
 }
 
-inline bool IsCodecAvailabilityMetricsFeatureOn() {
-    if (android::media::codec::codec_availability_metrics()) {
-        return true;
-    }
-
-    return false;
-}
-
 inline MediaResourceType getResourceType(const std::string& resourceName) {
     // Extract id from the resource name ==> resource name = "componentStoreName-id"
     std::size_t pos = resourceName.rfind("-");
@@ -642,10 +634,8 @@ std::shared_ptr<IResourceManagerService> MediaCodec::ResourceManagerServiceProxy
     // Register for the callbacks by linking to death notification.
     AIBinder_linkToDeath(mService->asBinder().get(), mDeathRecipient.get(), mCookie);
 
-    if (IsCodecAvailabilityMetricsFeatureOn()) {
-        // Register the globally available system resources with the service.
-        registerGlobalResources_l();
-    }
+    // Register the globally available system resources with the service.
+    registerGlobalResources_l();
 
     // If the RM was restarted, re-register all the resources.
     if (mBinderDied) {
@@ -3733,7 +3723,7 @@ status_t MediaCodec::start() {
     // NOTE:
     // - added system resources are used only for logging metrics.
     // - adding these system resources doesn't change the behavior of the reclamation.
-    if (IsCodecAvailabilityMetricsFeatureOn()) {
+    {
         Mutexed<std::vector<InstanceResourceInfo>>::Locked resourcesLocked(mRequiredResourceInfo);
         for (const InstanceResourceInfo& resource : *resourcesLocked) {
             resources.push_back(getMediaResourceParcel(resource));

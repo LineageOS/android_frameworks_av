@@ -48,13 +48,6 @@ flag {
 }
 
 flag {
-  name: "codec_availability_metrics"
-  namespace: "codec_fwk"
-  description: "Feature flag for codec availability metrics collection"
-  bug: "402463766"
-}
-
-flag {
   name: "codec_buffer_state_cleanup"
   namespace: "codec_fwk"
   description: "Bugfix flag for more buffer state cleanup in MediaCodec"
