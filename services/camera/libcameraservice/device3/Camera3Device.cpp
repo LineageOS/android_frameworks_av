@@ -4071,6 +4071,15 @@ status_t Camera3Device::removeFwkOnlyKeys(CameraMetadata *request) {
             }
         }
     }
+    // Remove dynamic keys from capture requests for consistency.
+    for (const auto &key : kFwkOnlyDynamicKeys) {
+        if (request->exists(key)) {
+            res = request->erase(key);
+            if (res != OK) {
+                return res;
+            }
+        }
+    }
     return OK;
 }
 
