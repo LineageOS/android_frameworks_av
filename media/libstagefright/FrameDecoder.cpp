@@ -54,9 +54,12 @@ static const int64_t kBufferTimeOutUs = 10000LL; // 10 msec
 static const int64_t kAsyncBufferTimeOutUs = 2000000LL; // 2000 msec
 static const size_t kRetryCount = 100; // must be >0
 static const int64_t kDefaultSampleDurationUs = 33333LL; // 33ms
-// For codec, 0 is the highest importance; higher the number lesser important.
-// To make codec for thumbnail less important, give it a value more than 0.
-static const int kThumbnailImportance = 1;
+
+// Codec priority: 0 is realtime, 1 is non-realtime (best effort).
+// Thumbnail decoding does not have real-time constraints, so we configure it
+// as non-realtime. This allows the implementation to better manage and
+// prioritize the resources for active playback sessions.
+static constexpr int kThumbnailPriority = 1;
 
 sp<IMemory> allocVideoFrame(const sp<MetaData>& trackMeta,
         int32_t width, int32_t height, int32_t tileWidth, int32_t tileHeight,
@@ -958,7 +961,9 @@ sp<AMessage> VideoFrameDecoder::onGetFormatAndSeekOptions(
     }
 
     // Set the importance for thumbnail.
-    videoFormat->setInt32(KEY_IMPORTANCE, kThumbnailImportance);
+    videoFormat->setInt32(KEY_IMPORTANCE, IMPORTANCE_THUMBNAIL);
+    // Set the priority for thumbnail (non-realtime).
+    videoFormat->setInt32(KEY_PRIORITY, kThumbnailPriority);
 
     int32_t frameRate;
     if (trackMeta()->findInt32(kKeyFrameRate, &frameRate) && frameRate > 0) {
@@ -1278,7 +1283,9 @@ sp<AMessage> MediaImageDecoder::onGetFormatAndSeekOptions(
     }
 
     /// Set the importance for thumbnail.
-    videoFormat->setInt32(KEY_IMPORTANCE, kThumbnailImportance);
+    videoFormat->setInt32(KEY_IMPORTANCE, IMPORTANCE_THUMBNAIL);
+    /// Set the priority for thumbnail (non-realtime).
+    videoFormat->setInt32(KEY_PRIORITY, kThumbnailPriority);
 
     return videoFormat;
 }
