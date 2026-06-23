@@ -26,5 +26,8 @@ cc_library {
 
     srcs: ["C2SoftMp3Dec.cpp"],
 
-    static_libs: ["libstagefright_mp3dec"],
+    static_libs: [
+        "libstagefright_mp3dec_sandboxed",
+        "libstagefright_mp3dec",
+    ],
 }

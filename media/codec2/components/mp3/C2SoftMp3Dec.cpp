@@ -16,18 +16,15 @@
 
 //#define LOG_NDEBUG 0
 #define LOG_TAG "C2SoftMp3Dec"
-#include <inttypes.h>
-#include <log/log.h>
-
-#include <numeric>
-
-#include <media/stagefright/foundation/MediaDefs.h>
+#include "C2SoftMp3Dec.h"
 
 #include <C2PlatformSupport.h>
 #include <SimpleC2Interface.h>
+#include <inttypes.h>
+#include <log/log.h>
+#include <media/stagefright/foundation/MediaDefs.h>
 
-#include "C2SoftMp3Dec.h"
-#include "pvmp3decoder_api.h"
+#include <numeric>
 
 namespace android {
 
@@ -94,13 +91,10 @@ private:
     std::shared_ptr<C2StreamMaxBufferSizeInfo::input> mInputMaxBufSize;
 };
 
-C2SoftMP3::C2SoftMP3(const char *name, c2_node_id_t id,
-                     const std::shared_ptr<IntfImpl> &intfImpl)
+C2SoftMP3::C2SoftMP3(const char *name, c2_node_id_t id, const std::shared_ptr<IntfImpl> &intfImpl)
     : SimpleC2Component(std::make_shared<SimpleInterface<IntfImpl>>(name, id, intfImpl)),
       mIntf(intfImpl),
-      mConfig(nullptr),
-      mDecoderBuf(nullptr) {
-}
+      mMp3Decoder(nullptr) {}
 
 C2SoftMP3::C2SoftMP3(const char *name, c2_node_id_t id,
                      const std::shared_ptr<C2ReflectorHelper> &helper)
@@ -119,8 +113,8 @@ c2_status_t C2SoftMP3::onInit() {
 c2_status_t C2SoftMP3::onStop() {
     // Make sure that the next buffer output does not still
     // depend on fragments from the last one decoded.
-    if (mDecoderBuf) {
-        pvmp3_InitDecoder(mConfig, mDecoderBuf);
+    if (mMp3Decoder) {
+        mMp3Decoder->reset();
     }
     mSignalledError = false;
     mIsFirst = true;
@@ -137,28 +131,12 @@ void C2SoftMP3::onReset() {
 
 void C2SoftMP3::onRelease() {
     mGaplessBytes = false;
-    if (mDecoderBuf) {
-        free(mDecoderBuf);
-        mDecoderBuf = nullptr;
-    }
-
-    if (mConfig) {
-        delete mConfig;
-        mConfig = nullptr;
-    }
+    mMp3Decoder.reset();
 }
 
 status_t C2SoftMP3::initDecoder() {
-    mConfig = new tPVMP3DecoderExternal{};
-    if (!mConfig) return NO_MEMORY;
-    mConfig->equalizerType = flat;
-    mConfig->crcEnabled = false;
-
-    size_t memRequirements = pvmp3_decoderMemRequirements();
-    mDecoderBuf = malloc(memRequirements);
-    if (!mDecoderBuf) return NO_MEMORY;
-
-    pvmp3_InitDecoder(mConfig, mDecoderBuf);
+    mMp3Decoder = Mp3Decoder::Create();
+    if (!mMp3Decoder) return NO_MEMORY;
 
     mIsFirst = true;
     mGaplessBytes = false;
@@ -286,7 +264,7 @@ static uint32_t U32_AT(const uint8_t *ptr) {
     return ptr[0] << 24 | ptr[1] << 16 | ptr[2] << 8 | ptr[3];
 }
 
-static status_t calculateOutSize(uint8 *header, size_t inSize,
+static status_t calculateOutSize(uint8_t *header, size_t inSize,
                                  std::vector<size_t> *decodedSizes) {
     uint32_t channels;
     uint32_t numSamples;
@@ -377,11 +355,15 @@ void C2SoftMP3::process(
     ALOGV("in buffer attr. size %zu timestamp %d frameindex %d", inSize,
           (int)work->input.ordinal.timestamp.peeku(), (int)work->input.ordinal.frameIndex.peeku());
 
-    int32_t numChannels = mConfig->num_channels;
+    uint32_t numChannels = 2;
+    uint32_t samplingRate = 44100;
+    if (mMp3Decoder) {
+        mMp3Decoder->getParams(&samplingRate, &numChannels);
+    }
     size_t calOutSize;
     std::vector<size_t> decodedSizes;
-    if (inSize && OK != calculateOutSize(const_cast<uint8 *>(rView.data()),
-                                         inSize, &decodedSizes)) {
+    if (inSize &&
+        OK != calculateOutSize(const_cast<uint8_t *>(rView.data()), inSize, &decodedSizes)) {
         work->result = C2_CORRUPTED;
         return;
     }
@@ -392,9 +374,9 @@ void C2SoftMP3::process(
 
     std::shared_ptr<C2LinearBlock> block;
     C2MemoryUsage usage = { C2MemoryUsage::CPU_READ, C2MemoryUsage::CPU_WRITE };
-    c2_status_t err = pool->fetchLinearBlock(calOutSize, usage, &block);
-    if (err != C2_OK) {
-        ALOGE("fetchLinearBlock for Output failed with status %d", err);
+    c2_status_t blockErr = pool->fetchLinearBlock(calOutSize, usage, &block);
+    if (blockErr != C2_OK) {
+        ALOGE("fetchLinearBlock for Output failed with status %d", blockErr);
         work->result = C2_NO_MEMORY;
         return;
     }
@@ -409,45 +391,39 @@ void C2SoftMP3::process(
     int outOffset = 0;
     auto it = decodedSizes.begin();
     size_t inPos = 0;
-    int32_t samplingRate = mConfig->samplingRate;
     while (inPos < inSize) {
         if (it == decodedSizes.end()) {
             ALOGE("unexpected trailing bytes, ignoring them");
             break;
         }
 
-        mConfig->pInputBuffer = const_cast<uint8 *>(rView.data() + inPos);
-        mConfig->inputBufferCurrentLength = (inSize - inPos);
-        mConfig->inputBufferMaxLength = 0;
-        mConfig->inputBufferUsedLength = 0;
-        mConfig->outputFrameSize = (calOutSize - outSize) / sizeof(int16_t);
-        mConfig->pOutputBuffer = reinterpret_cast<int16_t *> (wView.data() + outSize);
+        size_t frameSize = 0;
+        uint32_t hdrSamplingRate = 0, hdrChannels = 0, hdrBitrate = 0, hdrNumSamples = 0;
+        if (inPos + 4 <= inSize) {
+            parseMp3Header(U32_AT(rView.data() + inPos), &frameSize, &hdrSamplingRate, &hdrChannels,
+                           &hdrBitrate, &hdrNumSamples);
+        }
+        if (frameSize == 0 || inPos + frameSize > inSize) {
+            frameSize = inSize - inPos;
+        }
 
-        ERROR_CODE decoderErr;
-        if ((decoderErr = pvmp3_framedecoder(mConfig, mDecoderBuf))
-                != NO_DECODING_ERROR) {
-            ALOGE("mp3 decoder returned error %d", decoderErr);
-            if (decoderErr != NO_ENOUGH_MAIN_DATA_ERROR
-                    && decoderErr != SIDE_INFO_ERROR) {
-                mSignalledError = true;
-                work->result = C2_CORRUPTED;
-                return;
-            }
+        size_t outLenBytes = *it;
+        int32_t decodeStatus = mMp3Decoder->decode(rView.data() + inPos, frameSize,
+                                                   wView.data() + outSize, &outLenBytes);
+        if (decodeStatus != 0) {
+            ALOGE("mMp3Decoder->decode returned error %d", decodeStatus);
+            mSignalledError = true;
+            work->result = C2_CORRUPTED;
+            return;
+        }
 
-            // This is recoverable, just ignore the current frame and
-            // play silence instead.
-            ALOGV("ignoring error and sending silence");
-            if (mConfig->outputFrameSize == 0) {
-                mConfig->outputFrameSize = *it / sizeof(int16_t);
-            }
-            memset(mConfig->pOutputBuffer, 0, mConfig->outputFrameSize * sizeof(int16_t));
-        } else if (mConfig->samplingRate != samplingRate
-                || mConfig->num_channels != numChannels) {
-            ALOGI("Reconfiguring decoder: %d->%d Hz, %d->%d channels",
-                   samplingRate, mConfig->samplingRate,
-                   numChannels, mConfig->num_channels);
-            samplingRate = mConfig->samplingRate;
-            numChannels = mConfig->num_channels;
+        uint32_t newSamplingRate = 0, newChannels = 0;
+        mMp3Decoder->getParams(&newSamplingRate, &newChannels);
+        if (newSamplingRate != samplingRate || newChannels != numChannels) {
+            ALOGI("Reconfiguring decoder: %d->%d Hz, %d->%d channels", samplingRate,
+                  newSamplingRate, numChannels, newChannels);
+            samplingRate = newSamplingRate;
+            numChannels = newChannels;
 
             C2StreamSampleRateInfo::output sampleRateInfo(0u, samplingRate);
             C2StreamChannelCountInfo::output channelCountInfo(0u, numChannels);
@@ -466,14 +442,14 @@ void C2SoftMP3::process(
                 return;
             }
         }
-        if (*it != mConfig->outputFrameSize * sizeof(int16_t)) {
+        if (*it != outLenBytes) {
             ALOGE("panic, parsed size does not match decoded size");
             mSignalledError = true;
             work->result = C2_CORRUPTED;
             return;
         }
-        outSize += mConfig->outputFrameSize * sizeof(int16_t);
-        inPos += mConfig->inputBufferUsedLength;
+        outSize += outLenBytes;
+        inPos += frameSize;
         it++;
     }
     if (mIsFirst) {
