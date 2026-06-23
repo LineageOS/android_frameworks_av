@@ -53,6 +53,7 @@
 
 #include "device3/Camera3OutputUtils.h"
 #include "utils/SessionConfigurationUtils.h"
+#include "FwkOnlyMetadataTags.h"
 
 #include "system/camera_metadata.h"
 
@@ -242,6 +243,22 @@ void correctMeteringRegions(camera_metadata_t *meta) {
 
 void insertResultLocked(CaptureOutputStates& states, CaptureResult *result, uint32_t frameNumber) {
     if (result == nullptr) return;
+
+    // Filter out framework-only dynamic keys
+    for (const auto &key : kFwkOnlyDynamicKeys) {
+        if (result->mMetadata.exists(key)) {
+            result->mMetadata.erase(key);
+        }
+        for (auto& physicalMetadata : result->mPhysicalMetadatas) {
+            if (physicalMetadata.mCameraMetadataInfo.getTag() == CameraMetadataInfo::metadata) {
+                auto &metadata = physicalMetadata.mCameraMetadataInfo
+                        .get<CameraMetadataInfo::metadata>();
+                if (metadata.exists(key)) {
+                    metadata.erase(key);
+                }
+            }
+        }
+    }
 
     camera_metadata_t *meta = const_cast<camera_metadata_t *>(
             result->mMetadata.getAndLock());
