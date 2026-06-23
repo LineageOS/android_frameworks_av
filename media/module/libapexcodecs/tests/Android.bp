@@ -22,16 +22,24 @@ package {
 cc_test {
     name: "libcom.android.media.swcodec.apexcodecs-tests",
     shared_libs: [
+        "libbase",
         "libbinder_ndk",
         "libcodec2",
         "libnativewindow",
+        "libcom.android.media.swcodec.apexcodecs",
+        "libaconfig_storage_read_api_cc",
+        "liblog",
     ],
 
     static_libs: [
-        "libcom.android.media.swcodec.apexcodecs",
+        "android.media.swcodec.flags-aconfig-cc",
     ],
 
-    srcs: ["ApexCodecsTest.cpp"],
+    srcs: [
+        "ApexCodecsTest.cpp",
+        "ApexCodecsFlacTest.cpp",
+        "ApexCodecsMp3Test.cpp",
+    ],
 
     test_suites: ["general-tests"],
 }
