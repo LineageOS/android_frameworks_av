@@ -6245,6 +6245,10 @@ status_t MPEG4Source::parseSampleAuxiliaryInformationOffsets(
             if (!mDataSource->getUInt64(offset, &tmp)) {
                 return ERROR_IO;
             }
+            if (tmp > INT64_MAX) {
+                ALOGW("saio offset too large: %" PRIu64, tmp);
+                return ERROR_MALFORMED;
+            }
             mCurrentSampleInfoOffsets[i] = tmp;
             offset += 8;
             size -= 8;
@@ -6255,7 +6259,10 @@ status_t MPEG4Source::parseSampleAuxiliaryInformationOffsets(
 
     off64_t drmoffset = mCurrentSampleInfoOffsets[0]; // from moof
 
-    drmoffset += mCurrentMoofOffset;
+    if (__builtin_add_overflow(drmoffset, mCurrentMoofOffset, &drmoffset)) {
+        ALOGW("drmoffset += mCurrentMoofOffset overflows");
+        return ERROR_MALFORMED;
+    }
     mDrmOffsets[drmoffset] = flags;
     ALOGV("saio drmoffset %" PRId64 " flags %u", drmoffset, flags);
 
