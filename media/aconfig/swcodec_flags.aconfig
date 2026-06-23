@@ -51,6 +51,14 @@ flag {
 }
 
 flag {
+  name: "hevc_422"
+  is_exported: false
+  namespace: "codec_fwk"
+  description: "Enable 422 support in hevc decoder"
+  bug: "525584861"
+}
+
+flag {
   name: "hevc_444"
   is_exported: false
   namespace: "codec_fwk"
