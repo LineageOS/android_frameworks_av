@@ -61,6 +61,14 @@ flag {
 }
 
 flag {
+  name: "hevc_444"
+  is_exported: false
+  namespace: "codec_fwk"
+  description: "Enable 444 support in hevc decoder"
+  bug: "525582550"
+}
+
+flag {
   name: "iamf_software_decoder"
   is_exported: false
   is_fixed_read_only: true
