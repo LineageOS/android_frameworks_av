@@ -1403,10 +1403,10 @@ binder::Status CameraDeviceClient::createStreamLocked(
         for (auto& surfaceKey : surfaceKeys) {
 #if WB_LIBCAMERASERVICE_WITH_DEPENDENCIES
             ALOGV("%s: mStreamMap add surfaceKey %" PRIu64 " streamId %d, surfaceId %d",
-                  __FUNCTION__, surfaceKey, streamId, i);
+                  __FUNCTION__, surfaceKey, streamId, surfaceIds[i]);
 #else
             ALOGV("%s: mStreamMap add surfaceKey %p streamId %d, surfaceId %d",
-                    __FUNCTION__, surfaceKey.get(), streamId, i);
+                    __FUNCTION__, surfaceKey.get(), streamId, surfaceIds[i]);
 #endif
             mStreamMap.add(surfaceKey, StreamSurfaceId(streamId, surfaceIds[i]));
             i++;
@@ -2914,6 +2914,19 @@ bool CameraDeviceClient::matchSharedStreamingRequest(int reqId) {
     // In shared mode, check if the result req id matches the streaming request
     // sent by client.
     if (reqId == mSharedStreamingRequest.first) {
+        return true;
+    }
+    // If this client is currently active in repeating streaming mode, match
+    // any request ID from the shared session.
+    if (mSharedStreamingRequest.first != REQUEST_ID_NONE) {
+        // Exception: If this is the primary client, do not match if it is one
+        // of its own single capture requests (let matchSharedCaptureRequest handle it).
+        if (mIsPrimaryClient) {
+            auto iter = mSharedRequestMap.find(reqId);
+            if (iter != mSharedRequestMap.end()) {
+                return false;
+            }
+        }
         return true;
     }
     return false;

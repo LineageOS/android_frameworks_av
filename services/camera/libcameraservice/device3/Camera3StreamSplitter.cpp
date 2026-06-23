@@ -454,7 +454,8 @@ status_t Camera3StreamSplitter::attachBufferToOutputs(ANativeWindowBuffer* anb,
     uint64_t bufferId = gb->getId();
 
     // Initialize buffer tracker for this input buffer
-    auto tracker = std::make_unique<BufferTracker>(gb, surface_ids);
+    std::vector<size_t> successful_surface_ids;
+    status_t last_res = OK;
 
     for (auto& surface_id : surface_ids) {
         sp<Surface>& surface = mOutputSurfaces[surface_id];
@@ -467,11 +468,14 @@ status_t Camera3StreamSplitter::attachBufferToOutputs(ANativeWindowBuffer* anb,
         if (res != OK) {
             ALOGE("%s: Unable to query if surface %zu (%s) is owned", __FUNCTION__, surface_id,
                   surface->getConsumerName().c_str());
-            return res;
+            last_res = res;
+            continue;
         }
         if (isOwned) {
             SP_LOGI("%s: Trying to add already-owned buffer %" PRIu64 " to surface %zu (%s)",
                     __FUNCTION__, gb->getId(), surface_id, surface->getConsumerName().c_str());
+            mHeldBuffers[surface]->insert(gb);
+            successful_surface_ids.push_back(surface_id);
             continue;
         }
 
@@ -491,16 +495,22 @@ status_t Camera3StreamSplitter::attachBufferToOutputs(ANativeWindowBuffer* anb,
         if (res != OK) {
             SP_LOGE("%s: Cannot attachBuffer from GraphicBufferProducer %p: %s (%d)", __FUNCTION__,
                     surface.get(), strerror(-res), res);
-            // TODO: might need to detach/cleanup the already attached buffers before return?
-            return res;
+            last_res = res;
+            continue;
         }
         mHeldBuffers[surface]->insert(gb);
         SP_LOGV("%s: Attached buffer %p on output %p.", __FUNCTION__, gb.get(), surface.get());
+        successful_surface_ids.push_back(surface_id);
     }
 
+    if (successful_surface_ids.empty()) {
+        return (last_res != OK) ? last_res : UNKNOWN_ERROR;
+    }
+
+    auto tracker = std::make_unique<BufferTracker>(gb, successful_surface_ids);
     mBuffers[bufferId] = std::move(tracker);
 
-    return res;
+    return OK;
 }
 
 void Camera3StreamSplitter::onFrameAvailable(const BufferItem& /*item*/) {
@@ -694,7 +704,13 @@ void Camera3StreamSplitter::onBufferReplacedLocked(const sp<Surface>& from, size
 
 void Camera3StreamSplitter::returnOutputBufferLocked(const sp<Fence>& fence,
         const sp<Surface>& from, size_t surfaceId, const sp<GraphicBuffer>& buffer) {
-    BufferTracker& tracker = *(mBuffers[buffer->getId()]);
+    auto it = mBuffers.find(buffer->getId());
+    if (it == mBuffers.end()) {
+        SP_LOGE("%s: Buffer %" PRIu64 " is not being tracked", __FUNCTION__, buffer->getId());
+        return;
+    }
+
+    BufferTracker& tracker = *(it->second);
     // Merge the release fence of the incoming buffer so that the fence we send
     // back to the input includes all of the outputs' fences
     if (fence != nullptr && fence->isValid()) {
@@ -716,6 +732,10 @@ void Camera3StreamSplitter::returnOutputBufferLocked(const sp<Fence>& fence,
             }
         } else {
             SP_LOGE("%s: detach buffer from output failed (%d)", __FUNCTION__, res);
+        }
+    } else {
+        if (mHeldBuffers.contains(from)) {
+            mHeldBuffers[from]->erase(buffer);
         }
     }
 
