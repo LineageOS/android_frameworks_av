@@ -48,15 +48,6 @@ void ResourceManagerServiceNew::init() {
     setUpReclaimPolicies();
 }
 
-// Check whether the codec availability metrics is on or off.
-inline bool IsCodecAvailabilityMetricsFeatureOn() {
-    if (android::media::codec::codec_availability_metrics()) {
-        return true;
-    }
-
-    return false;
-}
-
 void ResourceManagerServiceNew::setUpResourceModels() {
     std::scoped_lock lock{mLock};
     // Create/Configure the default resource model.
@@ -259,10 +250,8 @@ Status ResourceManagerServiceNew::getMediaResourceUsageReport(
 
 Status ResourceManagerServiceNew::registerSystemResource(
         const std::vector<MediaResourceParcel>& resources) {
-    if (IsCodecAvailabilityMetricsFeatureOn()) {
-        std::scoped_lock lock{mLock};
-        mResourceModel->registerSystemResource(resources);
-    }
+    std::scoped_lock lock{mLock};
+    mResourceModel->registerSystemResource(resources);
     return Status::ok();
 }
 
@@ -275,7 +264,7 @@ inline bool ResourceManagerServiceNew::checkResourceAvailability_l(
 Status ResourceManagerServiceNew::checkResourceAvailability(
         const std::vector<MediaResourceParcel>& resourcesNeeded,
         bool* _aidl_return) {
-    if (IsCodecAvailabilityMetricsFeatureOn() && _aidl_return) {
+    if (_aidl_return) {
         std::scoped_lock lock{mLock};
         *_aidl_return = checkResourceAvailability_l(resourcesNeeded, nullptr);
     }
@@ -302,46 +291,44 @@ void ResourceManagerServiceNew::logResourceAvailability(
         const ClientInfoParcel& clientInfo,
         bool isCodecStarted,
         const std::vector<MediaResourceParcel>& resources) {
-    if (IsCodecAvailabilityMetricsFeatureOn()) {
-        std::vector<MediaResourceParcel> systemResources;
-        systemResources.reserve(resources.size());
-        for (const MediaResourceParcel& res : resources) {
-            // Ignore the other resource types.
-            if (res.type >= MediaResourceType::kHwResourceTypeMin) {
-                systemResources.push_back(res);
-            }
+    std::vector<MediaResourceParcel> systemResources;
+    systemResources.reserve(resources.size());
+    for (const MediaResourceParcel& res : resources) {
+        // Ignore the other resource types.
+        if (res.type >= MediaResourceType::kHwResourceTypeMin) {
+            systemResources.push_back(res);
         }
-        if (systemResources.empty()) {
-            // No system resources. So nothing to do.
-            return;
-        }
-        std::vector<MediaResourceParcel> resourcesAvailable;
-        bool available = checkResourceAvailability_l(systemResources, &resourcesAvailable);
-        // If the codec has started, we expect resource to be available.
-        // If the codec failed to start, we expect resource to be unavailable.
-        bool doesResourceTrackingMatch = (isCodecStarted == available);
-        if (!doesResourceTrackingMatch) {
-            // Log this info only when we see mismatch in resource tracking.
-            std::string resourcesAvailableInfo = toString(resourcesAvailable);
-            std::string resourcesInRequestInfo = toString(systemResources);
-            String8 log = String8::format(
-                    "ResourceTracking mismatched for [%lld: %s] codec "
-                    "while %s "
-                    "Available System Resources: %s "
-                    "Resources In Request: %s",
-                    (long long) clientInfo.id, clientInfo.name.c_str(),
-                    isCodecStarted ? "starting" : "reclaiming",
-                    resourcesAvailableInfo.c_str(),
-                    resourcesInRequestInfo.c_str());
-            mServiceLog->add(log);
-            ALOGE("%s: %s", __func__, log.c_str());
-        }
-
-        mResourceManagerMetrics->pushResourceStatusAtom(clientInfo, isCodecStarted, available,
-                                                        doesResourceTrackingMatch,
-                                                        resourcesAvailable,
-                                                        systemResources);
     }
+    if (systemResources.empty()) {
+        // No system resources. So nothing to do.
+        return;
+    }
+    std::vector<MediaResourceParcel> resourcesAvailable;
+    bool available = checkResourceAvailability_l(systemResources, &resourcesAvailable);
+    // If the codec has started, we expect resource to be available.
+    // If the codec failed to start, we expect resource to be unavailable.
+    bool doesResourceTrackingMatch = (isCodecStarted == available);
+    if (!doesResourceTrackingMatch) {
+        // Log this info only when we see mismatch in resource tracking.
+        std::string resourcesAvailableInfo = toString(resourcesAvailable);
+        std::string resourcesInRequestInfo = toString(systemResources);
+        String8 log = String8::format(
+                "ResourceTracking mismatched for [%lld: %s] codec "
+                "while %s "
+                "Available System Resources: %s "
+                "Resources In Request: %s",
+                (long long) clientInfo.id, clientInfo.name.c_str(),
+                isCodecStarted ? "starting" : "reclaiming",
+                resourcesAvailableInfo.c_str(),
+                resourcesInRequestInfo.c_str());
+        mServiceLog->add(log);
+        ALOGE("%s: %s", __func__, log.c_str());
+    }
+
+    mResourceManagerMetrics->pushResourceStatusAtom(clientInfo, isCodecStarted, available,
+                                                    doesResourceTrackingMatch,
+                                                    resourcesAvailable,
+                                                    systemResources);
 }
 
 std::vector<MediaResourceParcel> ResourceManagerServiceNew::getAvailableResource() const {

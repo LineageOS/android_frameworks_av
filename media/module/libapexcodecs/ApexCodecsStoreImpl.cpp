@@ -117,10 +117,8 @@ private:
             }
         }
 #endif
-        if (android::media::swcodec::flags::rust_aac_software_decoder()) {
-            if (GetApiLevel() >= 37) {
-                AddCodec<C2ApexAacDec>(&codecs);
-            }
+        if (GetApiLevel() >= 37) {
+            AddCodec<C2ApexAacDec>(&codecs);
         }
         std::erase_if(codecs, [](const auto &pair) {
             return pair.second.traits == nullptr;

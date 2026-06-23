@@ -20,8 +20,6 @@
 #include <random>
 #include <sstream>
 
-#include <android_media_codec.h>
-
 #include <utils/Log.h>
 
 #include "ResourceManagerServiceTestUtils.h"
@@ -2609,9 +2607,6 @@ TEST_F(ResourceManagerServiceNewTest, resourceUsage) {
 }
 
 TEST_F(ResourceManagerServiceNewTest, resourceAvailability) {
-    if (!android::media::codec::codec_availability_metrics()) {
-        GTEST_SKIP() << "Skipping the test as codec_availability_metrics isn't defined";
-    }
     testTrackAvailableResources();
 }
 
