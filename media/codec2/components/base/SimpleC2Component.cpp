@@ -1,3 +1,7 @@
+// Template function to convert YUV420 Planar 16-bit to various packed 32-bit formats.
+// Traits: Defines how to get chroma and pixel values.
+// Context: Carries conversion-specific parameters, such as coefficient matrices
+//          for color space transformations.
 /*
  * Copyright (C) 2017 The Android Open Source Project
  *
@@ -81,68 +85,73 @@ void convertYUV420Planar8ToYV12(uint8_t *dstY, uint8_t *dstU, uint8_t *dstV, con
     }
 }
 
-void convertYUV420Planar16ToY410(uint32_t *dst, const uint16_t *srcY, const uint16_t *srcU,
-                                 const uint16_t *srcV, size_t srcYStride, size_t srcUStride,
-                                 size_t srcVStride, size_t dstStride, size_t width, size_t height) {
-    // Converting two lines at a time, slightly faster
-    for (size_t y = 0; y < height; y += 2) {
-        uint32_t *dstTop = (uint32_t *)dst;
-        uint32_t *dstBot = (uint32_t *)(dst + dstStride);
-        uint16_t *ySrcTop = (uint16_t *)srcY;
-        uint16_t *ySrcBot = (uint16_t *)(srcY + srcYStride);
-        uint16_t *uSrc = (uint16_t *)srcU;
-        uint16_t *vSrc = (uint16_t *)srcV;
+template <class Traits, typename Context>
+static void convertYUV420Planar16Impl(uint32_t *dst, const uint16_t *srcY, const uint16_t *srcU,
+                                      const uint16_t *srcV, size_t srcYStride, size_t srcUStride,
+                                      size_t srcVStride, size_t dstStride, size_t width,
+                                      size_t height, const Context &ctx) {
+    size_t evenHeight = height - (height % 2);
+    size_t evenWidth = width - (width % 2);
 
-        uint32_t u01, v01, y01, y23, y45, y67, uv0, uv1;
-        size_t x = 0;
-        for (; x < width - 3; x += 4) {
-            u01 = *((uint32_t *)uSrc);
-            uSrc += 2;
-            v01 = *((uint32_t *)vSrc);
-            vSrc += 2;
+    for (size_t y = 0; y < evenHeight; y += 2) {
+        uint32_t *dstTop = dst;
+        uint32_t *dstBot = dst + dstStride;
+        const uint16_t *ySrcTop = srcY;
+        const uint16_t *ySrcBot = srcY + srcYStride;
+        const uint16_t *uSrc = srcU;
+        const uint16_t *vSrc = srcV;
 
-            y01 = *((uint32_t *)ySrcTop);
-            ySrcTop += 2;
-            y23 = *((uint32_t *)ySrcTop);
-            ySrcTop += 2;
-            y45 = *((uint32_t *)ySrcBot);
-            ySrcBot += 2;
-            y67 = *((uint32_t *)ySrcBot);
-            ySrcBot += 2;
-
-            uv0 = (u01 & 0x3FF) | ((v01 & 0x3FF) << 20);
-            uv1 = (u01 >> 16) | ((v01 >> 16) << 20);
-
-            *dstTop++ = 3 << 30 | ((y01 & 0x3FF) << 10) | uv0;
-            *dstTop++ = 3 << 30 | ((y01 >> 16) << 10) | uv0;
-            *dstTop++ = 3 << 30 | ((y23 & 0x3FF) << 10) | uv1;
-            *dstTop++ = 3 << 30 | ((y23 >> 16) << 10) | uv1;
-
-            *dstBot++ = 3 << 30 | ((y45 & 0x3FF) << 10) | uv0;
-            *dstBot++ = 3 << 30 | ((y45 >> 16) << 10) | uv0;
-            *dstBot++ = 3 << 30 | ((y67 & 0x3FF) << 10) | uv1;
-            *dstBot++ = 3 << 30 | ((y67 >> 16) << 10) | uv1;
+        for (size_t x = 0; x < evenWidth; x += 2) {
+            typename Traits::Chroma chroma = Traits::getChroma(*uSrc++, *vSrc++, ctx);
+            *dstTop++ = Traits::getPixel(*ySrcTop++, chroma, ctx);
+            *dstTop++ = Traits::getPixel(*ySrcTop++, chroma, ctx);
+            *dstBot++ = Traits::getPixel(*ySrcBot++, chroma, ctx);
+            *dstBot++ = Traits::getPixel(*ySrcBot++, chroma, ctx);
         }
-
-        // There should be at most 2 more pixels to process. Note that we don't
-        // need to consider odd case as the buffer is always aligned to even.
-        if (x < width) {
-            u01 = *uSrc;
-            v01 = *vSrc;
-            y01 = *((uint32_t *)ySrcTop);
-            y45 = *((uint32_t *)ySrcBot);
-            uv0 = (u01 & 0x3FF) | ((v01 & 0x3FF) << 20);
-            *dstTop++ = ((y01 & 0x3FF) << 10) | uv0;
-            *dstTop++ = ((y01 >> 16) << 10) | uv0;
-            *dstBot++ = ((y45 & 0x3FF) << 10) | uv0;
-            *dstBot++ = ((y45 >> 16) << 10) | uv0;
+        if (evenWidth < width) {
+            typename Traits::Chroma chroma = Traits::getChroma(*uSrc, *vSrc, ctx);
+            *dstTop = Traits::getPixel(*ySrcTop, chroma, ctx);
+            *dstBot = Traits::getPixel(*ySrcBot, chroma, ctx);
         }
-
         srcY += srcYStride * 2;
         srcU += srcUStride;
         srcV += srcVStride;
         dst += dstStride * 2;
     }
+
+    if (evenHeight < height) {
+        uint32_t *dstTop = dst;
+        const uint16_t *ySrcTop = srcY;
+        const uint16_t *uSrc = srcU;
+        const uint16_t *vSrc = srcV;
+
+        for (size_t x = 0; x < evenWidth; x += 2) {
+            typename Traits::Chroma chroma = Traits::getChroma(*uSrc++, *vSrc++, ctx);
+            *dstTop++ = Traits::getPixel(*ySrcTop++, chroma, ctx);
+            *dstTop++ = Traits::getPixel(*ySrcTop++, chroma, ctx);
+        }
+        if (evenWidth < width) {
+            typename Traits::Chroma chroma = Traits::getChroma(*uSrc, *vSrc, ctx);
+            *dstTop = Traits::getPixel(*ySrcTop, chroma, ctx);
+        }
+    }
+}
+
+struct Y410ConversionTraits {
+    using Chroma = uint32_t;
+    static inline __attribute__((always_inline)) Chroma getChroma(uint16_t u, uint16_t v, int) {
+        return ((uint32_t)u & 0x3FF) | (((uint32_t)v & 0x3FF) << 20);
+    }
+    static inline __attribute__((always_inline)) uint32_t getPixel(uint16_t y, Chroma uv, int) {
+        return (3u << 30) | (((uint32_t)y & 0x3FF) << 10) | uv;
+    }
+};
+
+void convertYUV420Planar16ToY410(uint32_t *dst, const uint16_t *srcY, const uint16_t *srcU,
+                                 const uint16_t *srcV, size_t srcYStride, size_t srcUStride,
+                                 size_t srcVStride, size_t dstStride, size_t width, size_t height) {
+    convertYUV420Planar16Impl<Y410ConversionTraits>(dst, srcY, srcU, srcV, srcYStride, srcUStride,
+                                                    srcVStride, dstStride, width, height, 0);
 }
 
 namespace {
@@ -246,6 +255,31 @@ static const struct Coeffs GetCoeffsForAspects(const C2ColorAspectsStruct &aspec
 }
 
 #define CLIP3(min, v, max) (((v) < (min)) ? (min) : (((max) > (v)) ? (v) : (max)))
+
+struct RGBAConversionContext {
+    int32_t _y, _b_u, _neg_g_u, _neg_g_v, _r_v, _c16;
+};
+
+struct RGBAConversionTraits {
+    struct Chroma {
+        int32_t u_b, uv_g, v_r;
+    };
+    static inline __attribute__((always_inline)) Chroma
+    getChroma(uint16_t u_src, uint16_t v_src, const RGBAConversionContext &ctx) {
+        int32_t u = (int32_t)u_src - 512;
+        int32_t v = (int32_t)v_src - 512;
+        return Chroma{u * ctx._b_u, u * ctx._neg_g_u + v * ctx._neg_g_v, v * ctx._r_v};
+    }
+    static inline __attribute__((always_inline)) uint32_t
+    getPixel(uint16_t y_src, const Chroma &c, const RGBAConversionContext &ctx) {
+        int32_t yMult = ((int32_t)y_src - ctx._c16) * ctx._y + 512;
+        int32_t b = CLIP3(0, (yMult + c.u_b) / 1024, 1023);
+        int32_t g = CLIP3(0, (yMult + c.uv_g) / 1024, 1023);
+        int32_t r = CLIP3(0, (yMult + c.v_r) / 1024, 1023);
+        return (3u << 30) | (b << 20) | (g << 10) | r;
+    }
+};
+
 void convertYUV420Planar16ToRGBA1010102(
         uint32_t *dst, const uint16_t *srcY, const uint16_t *srcU,
         const uint16_t *srcV, size_t srcYStride, size_t srcUStride,
@@ -257,86 +291,11 @@ void convertYUV420Planar16ToRGBA1010102(
 
     struct Coeffs coeffs = GetCoeffsForAspects(_aspects);
 
-    int32_t _y = coeffs._y;
-    int32_t _b_u = coeffs._b_u;
-    int32_t _neg_g_u = -coeffs._g_u;
-    int32_t _neg_g_v = -coeffs._g_v;
-    int32_t _r_v = coeffs._r_v;
-    int32_t _c16 = coeffs._c16;
+    RGBAConversionContext ctx = {coeffs._y,    coeffs._b_u, -coeffs._g_u,
+                                 -coeffs._g_v, coeffs._r_v, coeffs._c16};
 
-    // Converting two lines at a time, slightly faster
-    for (size_t y = 0; y < height; y += 2) {
-        uint32_t *dstTop = (uint32_t *)dst;
-        uint32_t *dstBot = (uint32_t *)(dst + dstStride);
-        uint16_t *ySrcTop = (uint16_t *)srcY;
-        uint16_t *ySrcBot = (uint16_t *)(srcY + srcYStride);
-        uint16_t *uSrc = (uint16_t *)srcU;
-        uint16_t *vSrc = (uint16_t *)srcV;
-
-        for (size_t x = 0; x < width; x += 2) {
-            int32_t u, v, y00, y01, y10, y11;
-            u = *uSrc - 512;
-            uSrc += 1;
-            v = *vSrc - 512;
-            vSrc += 1;
-
-            y00 = *ySrcTop - _c16;
-            ySrcTop += 1;
-            y01 = *ySrcTop - _c16;
-            ySrcTop += 1;
-            y10 = *ySrcBot - _c16;
-            ySrcBot += 1;
-            y11 = *ySrcBot - _c16;
-            ySrcBot += 1;
-
-            int32_t u_b = u * _b_u;
-            int32_t u_g = u * _neg_g_u;
-            int32_t v_g = v * _neg_g_v;
-            int32_t v_r = v * _r_v;
-
-            int32_t yMult, b, g, r;
-            yMult = y00 * _y + 512;
-            b = (yMult + u_b) / 1024;
-            g = (yMult + v_g + u_g) / 1024;
-            r = (yMult + v_r) / 1024;
-            b = CLIP3(0, b, 1023);
-            g = CLIP3(0, g, 1023);
-            r = CLIP3(0, r, 1023);
-            *dstTop++ = 3 << 30 | (b << 20) | (g << 10) | r;
-
-            yMult = y01 * _y + 512;
-            b = (yMult + u_b) / 1024;
-            g = (yMult + v_g + u_g) / 1024;
-            r = (yMult + v_r) / 1024;
-            b = CLIP3(0, b, 1023);
-            g = CLIP3(0, g, 1023);
-            r = CLIP3(0, r, 1023);
-            *dstTop++ = 3 << 30 | (b << 20) | (g << 10) | r;
-
-            yMult = y10 * _y + 512;
-            b = (yMult + u_b) / 1024;
-            g = (yMult + v_g + u_g) / 1024;
-            r = (yMult + v_r) / 1024;
-            b = CLIP3(0, b, 1023);
-            g = CLIP3(0, g, 1023);
-            r = CLIP3(0, r, 1023);
-            *dstBot++ = 3 << 30 | (b << 20) | (g << 10) | r;
-
-            yMult = y11 * _y + 512;
-            b = (yMult + u_b) / 1024;
-            g = (yMult + v_g + u_g) / 1024;
-            r = (yMult + v_r) / 1024;
-            b = CLIP3(0, b, 1023);
-            g = CLIP3(0, g, 1023);
-            r = CLIP3(0, r, 1023);
-            *dstBot++ = 3 << 30 | (b << 20) | (g << 10) | r;
-        }
-
-        srcY += srcYStride * 2;
-        srcU += srcUStride;
-        srcV += srcVStride;
-        dst += dstStride * 2;
-    }
+    convertYUV420Planar16Impl<RGBAConversionTraits>(dst, srcY, srcU, srcV, srcYStride, srcUStride,
+                                                    srcVStride, dstStride, width, height, ctx);
 }
 
 void convertYUV420Planar16ToY410OrRGBA1010102(
