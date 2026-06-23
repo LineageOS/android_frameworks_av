@@ -80,6 +80,7 @@
 #include <camera/StringUtils.h>
 
 #include <system/camera.h>
+#include <perfetto/tracing.h>
 
 #include "CameraService.h"
 #include "api1/Camera2Client.h"
@@ -2766,6 +2767,13 @@ Status CameraService::connectHelper(const sp<CALLBACK>& cameraCb, const std::str
 
         // Enable/disable camera service watchdog
         client->setCameraServiceWatchdog(mCameraServiceWatchdogEnabled);
+
+        // Initialize Perfetto
+        if (!perfetto::Tracing::IsInitialized()) {
+            perfetto::TracingInitArgs args;
+            args.backends = perfetto::kSystemBackend;
+            perfetto::Tracing::Initialize(args);
+        }
 
         CameraMetadata chars;
         bool rotateAndCropSupported = true;
