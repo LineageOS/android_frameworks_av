@@ -200,6 +200,8 @@ status_t Camera3SharedOutputStream::getBufferLocked(camera_stream_buffer *buffer
     if (!mUseHalBufManager) {
         res = attachBufferToSplitterLocked(anb, surfaceIds);
         if (res != OK) {
+            sp<ANativeWindow> anw = mConsumer;
+            anw->cancelBuffer(anw.get(), anb, fenceFd);
             return res;
         }
     }

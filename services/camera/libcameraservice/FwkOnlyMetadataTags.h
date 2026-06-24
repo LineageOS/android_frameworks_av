@@ -38,4 +38,14 @@ constexpr std::array kFwkOnlyMetadataKeys = {
         ANDROID_SCALER_CROP_REGION_SET,
 };
 
+/**
+ * Framework only CaptureResult keys. To be used for filtering out keys in CaptureResult
+ * before sending to clients.
+ */
+constexpr std::array kFwkOnlyDynamicKeys = {
+        ANDROID_CONTROL_ZOOM_METHOD,
+        ANDROID_EXTENSION_CURRENT_TYPE,
+        ANDROID_EXTENSION_SELFIE_SEGMENTATION_PATH_DATA,
+};
+
 } //namespace android

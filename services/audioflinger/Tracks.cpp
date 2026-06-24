@@ -71,8 +71,6 @@
 namespace android {
 
 using ::android::aidl_utils::binderStatusFromStatusT;
-using ::com::android::media::audio::hardening_partial;
-using ::com::android::media::audio::hardening_strict;
 using binder::Status;
 using com::android::media::permission::PermissionEnum::CAPTURE_AUDIO_HOTWORD;
 using content::AttributionSourceState;
@@ -3811,28 +3809,19 @@ getHardeningDecision(audio_usage_t usage, IAfThreadCallback& cb, uid_t uid) {
         return {EnforcementLevel::NONE, PRIVILEGED_APP};
     }
 
-    if (hardening_strict()) {
-        if (pp.getHighestTargetSdkForUid(uid).value_or(1000) < 37) {
-            return {EnforcementLevel::NONE, TARGET_SDK};
-        }
-        if (usage == AUDIO_USAGE_ALARM) {
-            if (pp.checkPermission(PermissionEnum::SCHEDULE_EXACT_ALARM, uid).value_or(false) ||
-                pp.checkPermission(PermissionEnum::USE_EXACT_ALARM, uid).value_or(false)) {
-                return {EnforcementLevel::PARTIAL, ALARM};
-            }
-        }
-        if (pp.checkPermission(PermissionEnum::BLUETOOTH_CONNECT, uid).value_or(false)) {
-            return {EnforcementLevel::PARTIAL, PRIVILEGED_APP};
-        }
-        return {EnforcementLevel::FULL, NONE};
-    } else if (hardening_partial()) {
-        if (pp.getHighestTargetSdkForUid(uid).value_or(1000) < 37) {
-            return {EnforcementLevel::NONE, TARGET_SDK};
-        }
-        return {EnforcementLevel::PARTIAL, FLAG_DISABLED};
-    } else {
-        return {EnforcementLevel::NONE, FLAG_DISABLED};
+    if (pp.getHighestTargetSdkForUid(uid).value_or(1000) < 37) {
+        return {EnforcementLevel::NONE, TARGET_SDK};
     }
+    if (usage == AUDIO_USAGE_ALARM) {
+        if (pp.checkPermission(PermissionEnum::SCHEDULE_EXACT_ALARM, uid).value_or(false) ||
+            pp.checkPermission(PermissionEnum::USE_EXACT_ALARM, uid).value_or(false)) {
+            return {EnforcementLevel::PARTIAL, ALARM};
+        }
+    }
+    if (pp.checkPermission(PermissionEnum::BLUETOOTH_CONNECT, uid).value_or(false)) {
+        return {EnforcementLevel::PARTIAL, PRIVILEGED_APP};
+    }
+    return {EnforcementLevel::FULL, NONE};
 }
 
 AfPlaybackCommon::AfPlaybackCommon(IAfTrackBase& self, IAfThreadBase& thread,
