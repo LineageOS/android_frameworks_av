@@ -2216,7 +2216,7 @@ void MediaCodec::updateCodecImportance(const sp<AMessage>& msg) {
 }
 
 void MediaCodec::updatePictureProfile(const sp<AMessage>& msg, bool applyDefaultProfile) {
-    if (mDomain != DOMAIN_VIDEO && mDomain != DOMAIN_IMAGE) {
+    if (mDomain != DOMAIN_VIDEO && mDomain != DOMAIN_IMAGE && mDomain != DOMAIN_UNKNOWN) {
         return;
     }
 
