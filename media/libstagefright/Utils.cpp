@@ -1530,8 +1530,7 @@ status_t convertMetaDataToMessage(
         buffer->meta()->setInt64("timeUs", 0);
         msg->setBuffer("csd-0", buffer);
         parseAPVProfileLevelFromCsd(buffer, msg);
-    } else if (com::android::media::extractor::flags::extractor_mp4_enable_vvc() &&
-               meta->findData(kKeyVVCC, &type, &data, &size)) {
+    } else if (meta->findData(kKeyVVCC, &type, &data, &size)) {
         const uint8_t *ptr = (const uint8_t *)data;
         ABitReader br(ptr, size);
 
@@ -2437,8 +2436,7 @@ status_t convertMessageToMetaData(const sp<AMessage> &msg, sp<MetaData> &meta) {
         } else if (com::android::media::extractor::flags::extractor_mp4_enable_apv() &&
                    mime == MEDIA_MIMETYPE_VIDEO_APV) {
             meta->setData(kKeyAPVC, 0, csd0->data(), csd0->size());
-        } else if (com::android::media::extractor::flags::extractor_mp4_enable_vvc() &&
-                   mime == MEDIA_MIMETYPE_VIDEO_VVC) {
+        } else if (mime == MEDIA_MIMETYPE_VIDEO_VVC) {
             std::vector<uint8_t> vvcc(csd0size + 1024);
             size_t outsize = reassembleVVCC(csd0, vvcc.data(), vvcc.size(), 4);
             meta->setData(kKeyVVCC, 0, vvcc.data(), outsize);
