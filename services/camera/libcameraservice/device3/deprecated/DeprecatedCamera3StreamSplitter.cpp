@@ -346,30 +346,34 @@ status_t DeprecatedCamera3StreamSplitter::removeOutputLocked(size_t surfaceId) {
             }
         }
     }
-    mOutputs[surfaceId] = nullptr;
-    mOutputSurfaces[surfaceId] = nullptr;
-    mOutputSlots[gbp] = nullptr;
+    mOutputs.erase(surfaceId);
+    mOutputSurfaces.erase(surfaceId);
+    mOutputSlots.erase(gbp);
     for (const auto& id : pendingBufferIds) {
         decrementBufRefCountLocked(id, surfaceId);
     }
 
-    auto res = IInterface::asBinder(gbp)->unlinkToDeath(mNotifiers[gbp]);
-    if (res != OK) {
-        SP_LOGE("%s: Failed to unlink producer death listener: %d ", __FUNCTION__, res);
-        return res;
+    status_t unlinkRes = IInterface::asBinder(gbp)->unlinkToDeath(mNotifiers[gbp]);
+    if (unlinkRes != OK) {
+        SP_LOGE("%s: Failed to unlink producer death listener: %d ", __FUNCTION__, unlinkRes);
     }
 
-    res = gbp->disconnect(NATIVE_WINDOW_API_CAMERA);
-    if (res != OK) {
-        SP_LOGE("%s: Unable disconnect from producer interface: %d ", __FUNCTION__, res);
-        return res;
+    status_t disconnectRes = gbp->disconnect(NATIVE_WINDOW_API_CAMERA);
+    if (disconnectRes != OK) {
+        SP_LOGE("%s: Unable disconnect from producer interface: %d ", __FUNCTION__, disconnectRes);
     }
 
-    mNotifiers[gbp] = nullptr;
+    mNotifiers.erase(gbp);
     mMaxConsumerBuffers -= mConsumerBufferCount[surfaceId];
     mConsumerBufferCount[surfaceId] = 0;
 
-    return res;
+    if (unlinkRes != OK && unlinkRes != DEAD_OBJECT) {
+        return unlinkRes;
+    }
+    if (disconnectRes != OK && disconnectRes != DEAD_OBJECT) {
+        return disconnectRes;
+    }
+    return OK;
 }
 
 status_t DeprecatedCamera3StreamSplitter::outputBufferLocked(

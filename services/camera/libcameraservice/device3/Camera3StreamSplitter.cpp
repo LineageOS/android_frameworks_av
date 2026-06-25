@@ -337,8 +337,8 @@ status_t Camera3StreamSplitter::removeOutputLocked(size_t surfaceId) {
             mDetachedBuffers.emplace(buffer->getId());
         }
     }
-    mOutputSurfaces[surfaceId] = nullptr;
-    mHeldBuffers[surface] = nullptr;
+    mOutputSurfaces.erase(surfaceId);
+    mHeldBuffers.erase(surface);
     for (const auto &id : pendingBufferIds) {
         decrementBufRefCountLocked(id, surfaceId);
     }
@@ -346,13 +346,15 @@ status_t Camera3StreamSplitter::removeOutputLocked(size_t surfaceId) {
     status_t res = surface->disconnect(NATIVE_WINDOW_API_CAMERA);
     if (res != OK) {
         SP_LOGE("%s: Unable disconnect from producer interface: %d ", __FUNCTION__, res);
-        return res;
     }
 
-    mNotifiers[surface] = nullptr;
+    mNotifiers.erase(surface);
     mMaxConsumerBuffers -= mConsumerBufferCount[surfaceId];
     mConsumerBufferCount[surfaceId] = 0;
 
+    if (res == DEAD_OBJECT) {
+        return OK;
+    }
     return res;
 }
 
