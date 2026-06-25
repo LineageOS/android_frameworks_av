@@ -77,7 +77,6 @@ bool isYuvFormat(const PixelFormat pixelFormat) {
     case HAL_PIXEL_FORMAT_Y16:
     case HAL_PIXEL_FORMAT_YV12:
     case HAL_PIXEL_FORMAT_YCBCR_420_888:
-    case HAL_PIXEL_FORMAT_YCrCb_420_SP:
       return true;
     default:
       return false;
@@ -588,23 +587,16 @@ ndk::ScopedAStatus VirtualCameraImageTransformingHandler::renderIntoEglFramebuff
     glClearColor(0.0f, 0.5f, 0.5f, 0.0f);
     glClear(GL_COLOR_BUFFER_BIT);
   } else {
-    const bool isYuv =
-        isYuvFormat(static_cast<PixelFormat>(textureBuffer->getPixelFormat()));
     const bool renderSuccess =
-        isYuv ? mEglTextureYuvProgram->draw(
-                    mEglSurfaceTexture->getTextureId(),
-                    mEglSurfaceTexture->getTransformMatrix())
-              : mEglTextureRgbProgram->draw(
-                    mEglSurfaceTexture->getTextureId(),
-                    mEglSurfaceTexture->getTransformMatrix());
+        isYuvFormat(static_cast<PixelFormat>(textureBuffer->getPixelFormat()))
+            ? mEglTextureYuvProgram->draw(
+                  mEglSurfaceTexture->getTextureId(),
+                  mEglSurfaceTexture->getTransformMatrix())
+            : mEglTextureRgbProgram->draw(
+                  mEglSurfaceTexture->getTextureId(),
+                  mEglSurfaceTexture->getTransformMatrix());
     if (!renderSuccess) {
-      AHardwareBuffer_Desc desc;
-      AHardwareBuffer_describe(framebuffer.getHardwareBuffer().get(), &desc);
-      ALOGE(
-          "%s: Failed to render texture. Input format: 0x%x, Output format: "
-          "0x%x, isYuv (input format): %d, EGL program: %s",
-          __func__, textureBuffer->getPixelFormat(), desc.format, isYuv,
-          isYuv ? "YUV" : "RGB");
+      ALOGE("%s: Failed to render texture", __func__);
       return cameraStatus(Status::INTERNAL_ERROR);
     }
   }

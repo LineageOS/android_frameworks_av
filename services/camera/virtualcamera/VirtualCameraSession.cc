@@ -174,12 +174,10 @@ HalStream getHalStream(const Stream& stream) {
     // it with actual format.
     // On Cuttlefish/SwiftShader, YUV AHBs are often not supportable by the
     // client's GPU driver. Fallback to RGBA if YUV target extension is missing.
-    // We use YCRCB_420_SP to ensure a deterministic NV layout, whereas
-    // YCBCR_420_888 can result in various layouts depending on gralloc.
     halStream.overrideFormat =
         !flags::virtual_camera_yuv_target_extension_fallback() ||
                 isYuvTargetExtensionSupported()
-            ? PixelFormat::YCRCB_420_SP
+            ? PixelFormat::YCBCR_420_888
             : PixelFormat::RGBA_8888;
   } else {
     halStream.overrideFormat = stream.format;
@@ -197,7 +195,6 @@ HalStream getHalStream(const Stream& stream) {
     // for YUV/BLOB streams, as minigbm might reject it when combined with
     // CAMERA_OUTPUT.
     if (halStream.overrideFormat == PixelFormat::BLOB ||
-        halStream.overrideFormat == PixelFormat::YCRCB_420_SP ||
         halStream.overrideFormat == PixelFormat::YCBCR_420_888 ||
         stream.format == PixelFormat::YV12 ||
         stream.format == PixelFormat::Y16) {
