@@ -1688,6 +1688,14 @@ status_t convertMetaDataToMessage(
             ALOGV("Num_NALUs %d", num_nalus);
             for (int j = 0; j < num_nalus; j++) {
                 uint16_t nal_unit_length = br.getBitsWithFallback(16, 0);
+
+                if (nal_unit_length > br.numBitsLeft() / 8) {
+                    ALOGI("NAL unit length (%hu) exceeds buffer size(%zu), skip this NALU",
+                          nal_unit_length, br.numBitsLeft() / 8);
+                    // Skip this invalid NALU and continue with next one
+                    continue;
+                }
+
                 status_t err = copyNALUToABuffer(&buffer,
                         ptr + (totalBits - br.numBitsLeft())/8, nal_unit_length);
                 if (err != OK) {
