@@ -20,6 +20,7 @@
 #include <SimpleC2Component.h>
 #include <util/C2InterfaceHelper.h>
 
+#include <memory>
 
 struct tPVMP3DecoderExternal;
 
@@ -28,6 +29,8 @@ bool parseMp3Header(uint32_t header, size_t *frame_size,
                     uint32_t *out_channels = nullptr,
                     uint32_t *out_bitrate = nullptr,
                     uint32_t *out_num_samples = nullptr);
+
+#include "Mp3Decoder.h"
 
 namespace android {
 
@@ -59,8 +62,7 @@ private:
     };
 
     std::shared_ptr<IntfImpl> mIntf;
-    tPVMP3DecoderExternal *mConfig;
-    void *mDecoderBuf;
+    std::unique_ptr<Mp3Decoder> mMp3Decoder;
 
     bool mIsFirst;
     bool mSignalledError;

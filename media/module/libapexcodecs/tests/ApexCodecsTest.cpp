@@ -1,7 +1,25 @@
+/*
+ * Copyright (C) 2024 The Android Open Source Project
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *      http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
 #include <C2.h>
 #include <C2Component.h>
-
+#include <android-base/properties.h>
+#include <android/api-level.h>
 #include <android/hardware_buffer_aidl.h>
+#include <android_media_swcodec_flags.h>
 #include <apex/ApexCodecs.h>
 #include <apex/ApexCodecsParam.h>
 #include <gtest/gtest.h>
@@ -103,6 +121,12 @@ static_assert((uint32_t)APEXCODEC_PARAM_IS_INTERNAL   == (uint32_t)C2ParamDescri
 static_assert((uint32_t)APEXCODEC_PARAM_IS_CONSTANT   == (uint32_t)C2ParamDescriptor::IS_CONST);
 
 using ::aidl::android::hardware::HardwareBuffer;
+
+static int GetApiLevel() {
+    int apiLevel = android_get_device_api_level();
+    bool isPreview = (android::base::GetIntProperty("ro.build.version.preview_sdk", 0) != 0);
+    return isPreview ? apiLevel + 1 : apiLevel;
+}
 
 class SpApexCodecBuffer {
 public:

@@ -143,10 +143,14 @@ fn decode_internal(
     match handle.decoder.decode(&packet) {
         Ok(decoded) => {
             let num_channels = decoded.spec().channels.count();
-            let total_samples = decoded.frames() * num_channels;
+            let Some(total_samples) = decoded.frames().checked_mul(num_channels) else {
+                return ERROR_MALFORMED;
+            };
 
             if output_float {
-                let required_bytes = total_samples * 4;
+                let Some(required_bytes) = total_samples.checked_mul(4) else {
+                    return ERROR_MALFORMED;
+                };
                 if out_buf.len() < required_bytes {
                     return ERROR_BUFFER_TOO_SMALL;
                 }
@@ -158,10 +162,14 @@ fn decode_internal(
                     return ERROR_MALFORMED;
                 }
 
-                interleave_and_scale_f32(decoded, floats);
+                if !interleave_and_scale_f32(decoded, floats) {
+                    return ERROR_MALFORMED;
+                }
                 *out_len_bytes = required_bytes;
             } else {
-                let required_bytes = total_samples * 2;
+                let Some(required_bytes) = total_samples.checked_mul(2) else {
+                    return ERROR_MALFORMED;
+                };
                 if out_buf.len() < required_bytes {
                     return ERROR_BUFFER_TOO_SMALL;
                 }
@@ -173,7 +181,9 @@ fn decode_internal(
                     return ERROR_MALFORMED;
                 }
 
-                interleave_and_scale_i16(decoded, shorts);
+                if !interleave_and_scale_i16(decoded, shorts) {
+                    return ERROR_MALFORMED;
+                }
                 *out_len_bytes = required_bytes;
             }
             OK
@@ -257,7 +267,7 @@ pub unsafe extern "C" fn symphonia_flac_decoder_free(handle: *mut SymphoniaFlacH
     }
 }
 
-fn interleave_and_scale_i16(decoded: AudioBufferRef<'_>, out: &mut [i16]) {
+fn interleave_and_scale_i16(decoded: AudioBufferRef<'_>, out: &mut [i16]) -> bool {
     if let AudioBufferRef::S32(buf) = decoded {
         let n_channels = buf.spec().channels.count();
         let n_frames = buf.frames();
@@ -292,10 +302,13 @@ fn interleave_and_scale_i16(decoded: AudioBufferRef<'_>, out: &mut [i16]) {
                 }
             }
         }
+        true
+    } else {
+        false
     }
 }
 
-fn interleave_and_scale_f32(decoded: AudioBufferRef<'_>, out: &mut [f32]) {
+fn interleave_and_scale_f32(decoded: AudioBufferRef<'_>, out: &mut [f32]) -> bool {
     if let AudioBufferRef::S32(buf) = decoded {
         let n_channels = buf.spec().channels.count();
         let n_frames = buf.frames();
@@ -333,5 +346,8 @@ fn interleave_and_scale_f32(decoded: AudioBufferRef<'_>, out: &mut [f32]) {
                 }
             }
         }
+        true
+    } else {
+        false
     }
 }

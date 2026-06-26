@@ -1,4 +1,5 @@
 package {
+    default_team: "trendy_team_android_media_audio_framework",
     default_applicable_licenses: [
         "frameworks_av_media_libstagefright_flac_dec_license",
     ],
@@ -17,23 +18,13 @@ license {
     ],
 }
 
-cc_library {
-    name: "libstagefright_flacdec",
+cc_defaults {
+    name: "libstagefright_flacdec-defaults",
     vendor_available: true,
-    min_sdk_version: "29",
-    apex_available: [
-        "//apex_available:platform",
-        "com.android.media",
-        "com.android.media.swcodec",
-    ],
 
     host_supported: true,
 
-    srcs: [
-        "FLACDecoder.cpp",
-    ],
-
-    export_include_dirs: [ "." ],
+    export_include_dirs: ["."],
 
     cflags: ["-Werror"],
 
@@ -49,6 +40,33 @@ cc_library {
         "liblog",
     ],
 
+    header_libs: [
+        "libstagefright_foundation_headers",
+        "libstagefright_headers",
+        "libutils_headers",
+    ],
+
+    target: {
+        darwin: {
+            enabled: false,
+        },
+    },
+}
+
+cc_library {
+    name: "libstagefright_flacdec",
+    defaults: ["libstagefright_flacdec-defaults"],
+    min_sdk_version: "apex_inherit",
+    apex_available: [
+        "//apex_available:platform",
+        "com.android.media",
+        "com.android.media.swcodec",
+    ],
+
+    srcs: [
+        "FLACDecoder.cpp",
+    ],
+
     static_libs: [
         "libFLAC",
         "libaudioutils", // needed for 'float_from_i32'
@@ -57,15 +75,4 @@ cc_library {
     export_static_lib_headers: [
         "libFLAC",
     ],
-
-    header_libs: [
-        "libstagefright_foundation_headers",
-        "libstagefright_headers",
-    ],
-
-    target: {
-        darwin: {
-            enabled: false,
-        },
-    },
 }
