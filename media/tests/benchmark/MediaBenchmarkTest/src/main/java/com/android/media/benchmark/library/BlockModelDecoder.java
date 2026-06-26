@@ -163,10 +163,11 @@ public class BlockModelDecoder extends Decoder {
             codecFlags |= MediaCodec.BUFFER_FLAG_PARTIAL_FRAME;
         }
         codecFlags |= mSawInputEOS ? MediaCodec.BUFFER_FLAG_END_OF_STREAM : 0;
+        long pts = getLoopedPts(bufInfo);
         if (DEBUG) {
             Log.v(TAG, "Input: id: " + inputBufferId
                     + " size: " + bufInfo.size
-                    + " pts: " + bufInfo.presentationTimeUs
+                    + " pts: " + pts
                     + " flags: " + codecFlags);
         }
         mLinearInputBlock.getBuffer().put(mInputBuffer.get(mIndex).array());
@@ -179,7 +180,7 @@ public class BlockModelDecoder extends Decoder {
         MediaCodec.QueueRequest request = mCodec.getQueueRequest(inputBufferId);
         request.setLinearBlock(mLinearInputBlock.getBlock(), mLinearInputBlock.getOffset(),
                 bufInfo.size);
-        request.setPresentationTimeUs(bufInfo.presentationTimeUs);
+        request.setPresentationTimeUs(pts);
         request.setFlags(codecFlags);
         request.queue();
         if (bufInfo.size > 0 && (codecFlags & (MediaCodec.BUFFER_FLAG_CODEC_CONFIG
