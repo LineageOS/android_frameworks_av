@@ -43,8 +43,7 @@ GLenum getTextureTarget(const uint32_t format) {
   }
 
   const bool useExternalTexture =
-      (format == AHARDWAREBUFFER_FORMAT_Y8Cb8Cr8_420 ||
-       format == HAL_PIXEL_FORMAT_YCrCb_420_SP) &&
+      (format == AHARDWAREBUFFER_FORMAT_Y8Cb8Cr8_420) &&
       isYuvTargetExtensionSupported();
   return useExternalTexture ? GL_TEXTURE_EXTERNAL_OES : GL_TEXTURE_2D;
 }
@@ -78,7 +77,6 @@ EglFrameBuffer::EglFrameBuffer(EGLDisplay display,
   glBindTexture(mTextureTarget, mTextureId);
   glEGLImageTargetTexture2DOES(mTextureTarget, (GLeglImageOES)mEglImageKhr);
   if (checkEglError("configure texture")) {
-    ALOGE("Failed to configure texture for format: 0x%x", hwBufferDesc.format);
     return;
   }
 
