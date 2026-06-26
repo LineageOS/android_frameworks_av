@@ -18,6 +18,10 @@
 #ifndef ANDROID_MEDIA_RESOURCEMANAGERSERVICENEW_H
 #define ANDROID_MEDIA_RESOURCEMANAGERSERVICENEW_H
 
+#include <map>
+#include <mutex>
+#include <condition_variable>
+#include <memory>
 #include "ResourceManagerService.h"
 
 namespace android {
@@ -161,6 +165,8 @@ private:
 
     Status removeResource(const ClientInfoParcel& clientInfo, bool checkValid) override;
 
+    Status reclaimResourcesFromClientsPendingRemovalOld(int32_t pid);
+
     // The following utility functions are used only for testing by ResourceManagerServiceTest
     // START: TEST only functions
     // Gets the list of all the clients who own the specified resource type.
@@ -191,9 +197,25 @@ private:
     // END: TEST only functions
 
 private:
-    std::shared_ptr<ResourceTracker> mResourceTracker;
-    std::unique_ptr<IResourceModel> mResourceModel;
-    std::vector<std::unique_ptr<IReclaimPolicy>> mReclaimPolicies;
+    std::shared_ptr<ResourceTracker> mResourceTracker GUARDED_BY(mLock);
+    std::unique_ptr<IResourceModel> mResourceModel GUARDED_BY(mLock);
+    std::vector<std::unique_ptr<IReclaimPolicy>> mReclaimPolicies GUARDED_BY(mLock);
+    // Represents the synchronization context for a specific PID's cleanup sweep.
+    // Concurrent callers with the same PID will coordinate using this context.
+    struct PidCleanupContext {
+        std::mutex mutex;
+        std::condition_variable cv;
+        int32_t waiters = 0;             // Number of threads using/waiting on this context
+        bool active = false;             // Is a cleanup sweep currently executing?
+        bool released = false;           // Abort flag set on service shutdown
+    };
+
+    std::shared_ptr<PidCleanupContext> getOrCreateCleanupContext_l(int32_t pid);
+    void releaseCleanupContext(int32_t pid, const std::shared_ptr<PidCleanupContext>& context);
+
+    std::map<int32_t, std::shared_ptr<PidCleanupContext>> mPendingCleanups GUARDED_BY(mLock);
+    std::condition_variable mMapEmptyCv; // Notified when mPendingCleanups becomes empty
+    bool mIsShuttingDown GUARDED_BY(mLock) = false;
 };
 
 // ----------------------------------------------------------------------------

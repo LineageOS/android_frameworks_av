@@ -19,6 +19,9 @@
 
 #include <random>
 #include <sstream>
+#include <thread>
+#include <chrono>
+#include <android_media_codec.h>
 
 #include <utils/Log.h>
 
@@ -2410,6 +2413,204 @@ public:
             clientIndex = (clientIndex + 1) % clientInfos.size();
         }
     }
+
+    void testReclaimResourcesFromClientsPendingRemoval_ConcurrentWaits() {
+        if (!mNewRM) {
+            return;
+        }
+
+        std::shared_ptr<IResourceManagerClient> client =
+                createTestClient(kTestPid1, kTestUid1);
+
+        std::vector<MediaResourceParcel> resources;
+        resources.push_back(createSecureVideoCodecResource(1));
+        ClientInfoParcel clientInfo{.pid = static_cast<int32_t>(kTestPid1),
+                                     .uid = static_cast<int32_t>(kTestUid1),
+                                     .id = getId(client),
+                                     .name = "none"};
+
+        mService->addResource(clientInfo, client, resources);
+        mService->markClientForPendingRemoval(clientInfo);
+
+        toTestClient(client)->setShouldBlockInReclaim(true);
+
+        // Thread 1 starts the cleanup and blocks in the mock client
+        std::thread thread1([this]() {
+            mService->reclaimResourcesFromClientsPendingRemoval(kTestPid1);
+        });
+
+        toTestClient(client)->waitForReclaimToBlock();
+
+        // Thread 2 calls concurrently. It should block waiting for Thread 1 to finish.
+        bool thread2Finished = false;
+        std::mutex testMutex;
+        std::condition_variable testCv;
+
+        auto start = std::chrono::steady_clock::now();
+        std::thread thread2([this, &thread2Finished, &testMutex, &testCv]() {
+            Status status = mService->reclaimResourcesFromClientsPendingRemoval(kTestPid1);
+            EXPECT_TRUE(status.isOk());
+            {
+                std::scoped_lock lock(testMutex);
+                thread2Finished = true;
+                testCv.notify_all();
+            }
+        });
+
+        // Wait a short time (e.g. 50ms) and verify Thread 2 has NOT finished yet (it is blocked)
+        {
+            std::unique_lock<std::mutex> lock(testMutex);
+            bool woken = testCv.wait_for(lock, std::chrono::milliseconds(50),
+                                         [&thread2Finished] { return thread2Finished; });
+            EXPECT_FALSE(woken); // Should NOT have finished yet
+        }
+
+        // Now unblock the mock client, allowing Thread 1 (and then Thread 2) to finish
+        toTestClient(client)->setShouldBlockInReclaim(false);
+
+        thread1.join();
+        thread2.join();
+
+        auto end = std::chrono::steady_clock::now();
+        auto duration = std::chrono::duration_cast<std::chrono::milliseconds>(end - start).count();
+
+        // The total time should be small after unblocking (well below the 200ms timeout)
+        EXPECT_LT(duration, 150);
+        EXPECT_TRUE(toTestClient(client)->checkIfReclaimedAndReset());
+    }
+
+    void testReclaimResourcesFromClientsPendingRemoval_Timeout() {
+        if (!mNewRM) {
+            return;
+        }
+
+        std::shared_ptr<IResourceManagerClient> client =
+                createTestClient(kTestPid1, kTestUid1);
+
+        std::vector<MediaResourceParcel> resources;
+        resources.push_back(createSecureVideoCodecResource(1));
+        ClientInfoParcel clientInfo{.pid = static_cast<int32_t>(kTestPid1),
+                                     .uid = static_cast<int32_t>(kTestUid1),
+                                     .id = getId(client),
+                                     .name = "none"};
+
+        mService->addResource(clientInfo, client, resources);
+        mService->markClientForPendingRemoval(clientInfo);
+
+        toTestClient(client)->setShouldBlockInReclaim(true);
+
+        // Thread 1 starts the cleanup and blocks in the mock client
+        std::thread thread1([this]() {
+            mService->reclaimResourcesFromClientsPendingRemoval(kTestPid1);
+        });
+
+        toTestClient(client)->waitForReclaimToBlock();
+
+        // Main thread calls concurrently. Since Thread 1 remains blocked,
+        // this call must time out after 200ms and return WOULD_BLOCK.
+        auto start = std::chrono::steady_clock::now();
+        Status status = mService->reclaimResourcesFromClientsPendingRemoval(kTestPid1);
+        auto end = std::chrono::steady_clock::now();
+        auto duration = std::chrono::duration_cast<std::chrono::milliseconds>(end - start).count();
+
+        // Verify it timed out and returned WOULD_BLOCK
+        EXPECT_FALSE(status.isOk());
+        EXPECT_EQ(status.getStatus(), WOULD_BLOCK);
+        // It should have blocked for at least the 200ms timeout
+        EXPECT_GE(duration, 200);
+        EXPECT_LT(duration, 300); // Allow some scheduling overhead
+
+        // Teardown: unblock mock client and join Thread 1
+        toTestClient(client)->setShouldBlockInReclaim(false);
+        thread1.join();
+
+        EXPECT_TRUE(toTestClient(client)->checkIfReclaimedAndReset());
+    }
+
+    void testReclaimResourcesFromClientsPendingRemoval_MixedTimeoutAndSuccess() {
+        if (!mNewRM) {
+            return;
+        }
+
+        std::shared_ptr<IResourceManagerClient> client =
+                createTestClient(kTestPid1, kTestUid1);
+
+        std::vector<MediaResourceParcel> resources;
+        resources.push_back(createSecureVideoCodecResource(1));
+        ClientInfoParcel clientInfo{.pid = static_cast<int32_t>(kTestPid1),
+                                     .uid = static_cast<int32_t>(kTestUid1),
+                                     .id = getId(client),
+                                     .name = "none"};
+
+        mService->addResource(clientInfo, client, resources);
+        mService->markClientForPendingRemoval(clientInfo);
+
+        // Set the mock client to block for exactly 350ms (longer than the 200ms timeout)
+        toTestClient(client)->setBlockDurationInReclaim(350);
+
+        // Thread 1 starts the cleanup and blocks in the mock client for 350ms
+        std::thread thread1([this]() {
+            mService->reclaimResourcesFromClientsPendingRemoval(kTestPid1);
+        });
+
+        toTestClient(client)->waitForReclaimToBlock();
+
+        // Thread 2 calls concurrently at ~0ms. Since Thread 1 blocks for 350ms,
+        // Thread 2 must time out after 200ms and return WOULD_BLOCK.
+        bool thread2Finished = false;
+        std::mutex testMutex;
+        std::condition_variable testCv;
+
+        std::thread thread2([this, &thread2Finished, &testMutex, &testCv]() {
+            auto start2 = std::chrono::steady_clock::now();
+            Status status = mService->reclaimResourcesFromClientsPendingRemoval(kTestPid1);
+            auto end2 = std::chrono::steady_clock::now();
+            auto duration2 = std::chrono::duration_cast<std::chrono::milliseconds>(
+                    end2 - start2).count();
+
+            EXPECT_FALSE(status.isOk());
+            EXPECT_EQ(status.getStatus(), WOULD_BLOCK);
+            // Thread 2 must have blocked for at least the 200ms timeout
+            EXPECT_GE(duration2, 200);
+            EXPECT_LT(duration2, 300);
+
+            {
+                std::scoped_lock lock(testMutex);
+                thread2Finished = true;
+                testCv.notify_all();
+            }
+        });
+
+        // Thread 3 calls concurrently after 250ms.
+        // At 250ms, Thread 1 has 100ms left. Thread 3 will block.
+        // Thread 1 finishes at 350ms, which is 100ms after Thread 3 called.
+        // Since 100ms < 200ms (timeout), Thread 3 should NOT timeout. It should wake up
+        // and return Status::ok() at 350ms.
+        bool thread3Finished = false;
+        std::thread thread3([this, &thread3Finished, &testMutex, &testCv]() {
+            std::this_thread::sleep_for(std::chrono::milliseconds(250));
+            auto start3 = std::chrono::steady_clock::now();
+            Status status = mService->reclaimResourcesFromClientsPendingRemoval(kTestPid1);
+            auto end3 = std::chrono::steady_clock::now();
+            auto duration3 = std::chrono::duration_cast<std::chrono::milliseconds>(
+                    end3 - start3).count();
+
+            EXPECT_TRUE(status.isOk());
+            // Thread 3 should have waited for the remaining ~100ms and finished quickly
+            EXPECT_LT(duration3, 150);
+            {
+                std::scoped_lock lock(testMutex);
+                thread3Finished = true;
+                testCv.notify_all();
+            }
+        });
+
+        thread1.join();
+        thread2.join();
+        thread3.join();
+
+        EXPECT_TRUE(toTestClient(client)->checkIfReclaimedAndReset());
+    }
 };
 
 class ResourceManagerServiceNewTest : public ResourceManagerServiceTest {
@@ -2608,6 +2809,30 @@ TEST_F(ResourceManagerServiceNewTest, resourceUsage) {
 
 TEST_F(ResourceManagerServiceNewTest, resourceAvailability) {
     testTrackAvailableResources();
+}
+
+TEST_F(ResourceManagerServiceNewTest, reclaimResourcesFromClientsPendingRemovalConcurrentWaits) {
+    if (!android::media::codec::reclaim_resources_pending_removal_coalesce_fix()) {
+        GTEST_SKIP() << "Skipping the test " << __func__
+                     << " as reclaim_resources_pending_removal_coalesce_fix is disabled";
+    }
+    testReclaimResourcesFromClientsPendingRemoval_ConcurrentWaits();
+}
+
+TEST_F(ResourceManagerServiceNewTest, reclaimResourcesFromClientsPendingRemovalTimeout) {
+    if (!android::media::codec::reclaim_resources_pending_removal_coalesce_fix()) {
+        GTEST_SKIP() << "Skipping the test " << __func__
+                     << " as reclaim_resources_pending_removal_coalesce_fix is disabled";
+    }
+    testReclaimResourcesFromClientsPendingRemoval_Timeout();
+}
+
+TEST_F(ResourceManagerServiceNewTest, reclaimResourcesFromClientsPendingRemovalMixed) {
+    if (!android::media::codec::reclaim_resources_pending_removal_coalesce_fix()) {
+        GTEST_SKIP() << "Skipping the test " << __func__
+                     << " as reclaim_resources_pending_removal_coalesce_fix is disabled";
+    }
+    testReclaimResourcesFromClientsPendingRemoval_MixedTimeoutAndSuccess();
 }
 
 } // namespace android

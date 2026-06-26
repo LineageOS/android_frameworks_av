@@ -16,6 +16,7 @@
 
 #include <gtest/gtest.h>
 #include <android/binder_process.h>
+#include <condition_variable>
 
 #include "ResourceManagerService.h"
 #include <aidl/android/media/BnResourceManagerClient.h>
@@ -128,6 +129,21 @@ struct TestClient : public BnResourceManagerClient {
         : mPid(pid), mUid(uid), mClientImportance(clientImportance), mService(service) {}
 
     Status reclaimResource(bool* _aidl_return) override {
+        {
+            std::unique_lock<std::mutex> lock(mReclaimLock);
+            if (mShouldBlockInReclaim) {
+                mReclaimBlocked = true;
+                mReclaimCv.notify_all();
+                mReclaimCv.wait(lock, [this] { return !mShouldBlockInReclaim; });
+            } else if (mBlockDurationMs > 0) {
+                mReclaimBlocked = true;
+                mReclaimCv.notify_all();
+                mReclaimCv.wait_for(lock, std::chrono::milliseconds(mBlockDurationMs));
+                mBlockDurationMs = 0;
+                mReclaimBlocked = false;
+            }
+        }
+
         ClientInfoParcel clientInfo{.pid = static_cast<int32_t>(mPid),
                                     .uid = static_cast<int32_t>(mUid),
                                     .id = getId(ref<TestClient>()),
@@ -153,6 +169,24 @@ struct TestClient : public BnResourceManagerClient {
         return wasReclaimResourceCalled;
     }
 
+    void setShouldBlockInReclaim(bool block) {
+        std::unique_lock<std::mutex> lock(mReclaimLock);
+        mShouldBlockInReclaim = block;
+        if (!block) {
+            mReclaimCv.notify_all();
+        }
+    }
+
+    void setBlockDurationInReclaim(int ms) {
+        std::unique_lock<std::mutex> lock(mReclaimLock);
+        mBlockDurationMs = ms;
+    }
+
+    void waitForReclaimToBlock() {
+        std::unique_lock<std::mutex> lock(mReclaimLock);
+        mReclaimCv.wait(lock, [this] { return mReclaimBlocked; });
+    }
+
     virtual ~TestClient() {}
 
     inline int pid() const { return mPid; }
@@ -160,6 +194,11 @@ struct TestClient : public BnResourceManagerClient {
     inline int32_t clientImportance() const { return mClientImportance; }
 
 private:
+    std::mutex mReclaimLock;
+    std::condition_variable mReclaimCv;
+    bool mShouldBlockInReclaim = false;
+    int mBlockDurationMs = 0;
+    bool mReclaimBlocked = false;
     bool mWasReclaimResourceCalled = false;
     int mPid;
     int mUid;
