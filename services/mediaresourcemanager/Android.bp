@@ -115,9 +115,8 @@ cc_library {
         "resourceobserver_aidl_interface-V1-ndk",
     ],
 
-    include_dirs: ["frameworks/av/include"],
-
     header_libs: [
+        "av-headers",
         "libstatspull_headers",
     ],
 
