@@ -717,6 +717,7 @@ protected:
     float                mDuckAndMuteVolume = 1.0f;
 
 protected:
+    bool mFlushFromFrameSupported = false;
 
     /**
      * Either convert the data from device format to app format and return a pointer

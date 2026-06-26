@@ -121,6 +121,8 @@ aaudio_result_t AudioStream::open(const AAudioStreamOpenRequest& openRequest)
         mAllowedCapturePolicy = AAUDIO_ALLOW_CAPTURE_BY_ALL;
     }
     mIsPrivacySensitive = openRequest.isPrivacySensitive();
+    mFlushFromFrameSupported =
+            (getFlushFromFrameSupport(openRequest) == AAUDIO_FLUSH_FROM_FRAME_SUPPORTED);
 
     // callbacks
     mFramesPerDataCallback = openRequest.getFramesPerDataCallback();
@@ -854,13 +856,18 @@ AAudio_FlushFromFrameSupport AudioStream::getFlushFromFrameSupport(
     if (AudioGlobal_getMMapPolicy() != AAUDIO_POLICY_NEVER &&
         AudioGlobal_getPlatformMMapPolicy() != AAUDIO_POLICY_NEVER) {
         // It is possible to go via mmap path, query if the flush from support on mmap path.
-        if (auto status = android::AudioSystem::getFlushFromFrameSupport(config, attr,
+        auto status = android::AudioSystem::getFlushFromFrameSupport(config, attr,
                 static_cast<audio_output_flags_t>(AUDIO_OUTPUT_FLAG_MMAP_NOIRQ |
                                                   AUDIO_OUTPUT_FLAG_COMPRESS_OFFLOAD), &support);
-            status == android::NO_ERROR && support == FlushFromFrameSupport::SUPPORTED) {
-            return AAUDIO_FLUSH_FROM_FRAME_SUPPORTED;
-        } else {
+        if (status == android::NO_ERROR) {
+            if (support == FlushFromFrameSupport::SUPPORTED) {
+                return AAUDIO_FLUSH_FROM_FRAME_SUPPORTED;
+            }
+        } else if (status != android::INVALID_OPERATION) {
             ALOGW("%s, failed to query flush from frame support on mmap path, error=%d",
+                  __func__, status);
+        } else {
+            ALOGD("%s, flush from frame support not implemented on mmap path, error=%d",
                   __func__, status);
         }
     } else {
@@ -870,13 +877,18 @@ AAudio_FlushFromFrameSupport AudioStream::getFlushFromFrameSupport(
     // The stream cannot be opened in mmap path, it will only be opened in classical path.
     // Check if flushFromFrame is supported or not on classical path.
     support = FlushFromFrameSupport::UNSUPPORTED;
-    if (auto status = android::AudioSystem::getFlushFromFrameSupport(config, attr,
+    auto status = android::AudioSystem::getFlushFromFrameSupport(config, attr,
             static_cast<audio_output_flags_t>(AUDIO_OUTPUT_FLAG_COMPRESS_OFFLOAD |
                                               AUDIO_OUTPUT_FLAG_NON_BLOCKING), &support);
-        status == android::NO_ERROR && support == FlushFromFrameSupport::SUPPORTED) {
-        return AAUDIO_FLUSH_FROM_FRAME_SUPPORTED;
-    } else {
+    if (status == android::NO_ERROR) {
+        if (support == FlushFromFrameSupport::SUPPORTED) {
+            return AAUDIO_FLUSH_FROM_FRAME_SUPPORTED;
+        }
+    } else if (status != android::INVALID_OPERATION) {
         ALOGW("%s, failed to query flush from frame support on classical path, error=%d",
+              __func__, status);
+    } else {
+        ALOGD("%s, flush from frame support not implemented on classical path, error=%d",
               __func__, status);
     }
     return AAUDIO_FLUSH_FROM_FRAME_UNSUPPORTED;
