@@ -43,6 +43,7 @@ public class Decoder implements IBufferXfer.IProducer {
     private static final boolean DEBUG = false;
     private static final int TIMEOUT_IN_SEC_FOR_TASK = 2;
     private static final int kQueueDequeueTimeoutUs = 1000;
+    private static final long DEFAULT_FRAME_INTERVAL_US = 40000; // 25 FPS fallback
     protected int DEFAULT_AUDIO_FRAME_SIZE = 4096;
     protected final Object mLock = new Object();
     private final Object mFuturesLock = new Object();
@@ -59,7 +60,7 @@ public class Decoder implements IBufferXfer.IProducer {
     protected boolean mSignalledError;
 
     protected int mNumInFramesProvided;
-    protected int mNumInFramesRequired;
+    protected int mNumInFramesRequired = -1;
 
     protected int mNumOutputFrame;
     protected int mIndex;
@@ -69,6 +70,8 @@ public class Decoder implements IBufferXfer.IProducer {
     protected ArrayList<ByteBuffer> mInputBuffer;
     protected FileOutputStream mOutputStream;
     protected FrameReleaseQueue mFrameReleaseQueue = null;
+    protected long mClipDurationUs = -1;
+    protected long mFrameIntervalUs = -1;
 
     /* success for decoder */
     public static final int DECODE_SUCCESS = 0;
@@ -319,6 +322,8 @@ public class Decoder implements IBufferXfer.IProducer {
         mNumOutputFrame = 0;
         mIndex = 0;
         mNumInFramesProvided = 0;
+        mClipDurationUs = -1;
+        mFrameIntervalUs = -1;
         if (mNumInFramesRequired < 0) {
             mNumInFramesRequired = mInputBuffer.size();
         }
@@ -498,6 +503,7 @@ public class Decoder implements IBufferXfer.IProducer {
             bufInfo = mInputBufferInfo.get(mIndex);
             mSawInputEOS = (bufInfo.flags & MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0;
             inputCodecBuffer.put(mInputBuffer.get(mIndex).array());
+            long pts = getLoopedPts(bufInfo);
             mNumInFramesProvided++;
             mIndex = mNumInFramesProvided % (mInputBufferInfo.size() - 1);
             if (mSawInputEOS) {
@@ -505,14 +511,39 @@ public class Decoder implements IBufferXfer.IProducer {
             }
             mStats.addFrameSize(bufInfo.size);
             mediaCodec.queueInputBuffer(inputBufferId, bufInfo.offset, bufInfo.size,
-                    bufInfo.presentationTimeUs, bufInfo.flags);
+                    pts, bufInfo.flags);
             if (DEBUG) {
                 Log.d(TAG,
                         "Codec Input: "
                                 + "flag = " + bufInfo.flags + " timestamp = "
-                                + bufInfo.presentationTimeUs + " size = " + bufInfo.size);
+                                + pts + " size = " + bufInfo.size);
             }
         }
+    }
+
+    protected long getLoopedPts(BufferInfo bufInfo) {
+        long ptsOffsetUs = 0;
+        if (mInputBufferInfo.size() > 1) {
+            int numFramesInClip = mInputBufferInfo.size() - 1;
+            if (mClipDurationUs < 0) {
+                long maxPts = Long.MIN_VALUE;
+                long minPts = Long.MAX_VALUE;
+                for (int i = 0; i < numFramesInClip; i++) {
+                    long pts = mInputBufferInfo.get(i).presentationTimeUs;
+                    maxPts = Math.max(maxPts, pts);
+                    minPts = Math.min(minPts, pts);
+                }
+                mClipDurationUs = maxPts - minPts;
+                if (numFramesInClip > 1) {
+                    mFrameIntervalUs = mClipDurationUs / (numFramesInClip - 1);
+                } else {
+                    mFrameIntervalUs = DEFAULT_FRAME_INTERVAL_US;
+                }
+            }
+            int loopCount = mNumInFramesProvided / numFramesInClip;
+            ptsOffsetUs = loopCount * (mClipDurationUs + mFrameIntervalUs);
+        }
+        return bufInfo.presentationTimeUs + ptsOffsetUs;
     }
 
     protected DecoderData prepareDecoderData(
