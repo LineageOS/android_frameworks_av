@@ -18,6 +18,7 @@
 #define LOG_TAG "MatroskaExtractor"
 #include <utils/Log.h>
 
+#include <memory>
 #include "FLACDecoder.h"
 #include "MatroskaExtractor.h"
 #include "common/webmids.h"
@@ -1574,8 +1575,8 @@ static status_t addFlacMetadata(
     AMediaFormat_setBuffer(meta, AMEDIAFORMAT_KEY_CSD_0, codecPrivate, codecPrivateSize);
 
     int32_t maxInputSize = 64 << 10;
-    FLACDecoder *flacDecoder = FLACDecoder::Create();
-    if (flacDecoder != NULL
+    std::unique_ptr<FLACDecoder> flacDecoder = FLACDecoder::Create();
+    if (flacDecoder != nullptr
             && flacDecoder->parseMetadata((const uint8_t*)codecPrivate, codecPrivateSize) == OK) {
         FLAC__StreamMetadata_StreamInfo streamInfo = flacDecoder->getStreamInfo();
         maxInputSize = streamInfo.max_framesize;
@@ -1586,7 +1587,6 @@ static status_t addFlacMetadata(
                     && streamInfo.channels != 0
                     && ((streamInfo.bits_per_sample + 7) / 8) >
                         INT32_MAX / streamInfo.max_blocksize / streamInfo.channels) {
-                delete flacDecoder;
                 return ERROR_MALFORMED;
             }
             maxInputSize = ((streamInfo.bits_per_sample + 7) / 8)
@@ -1595,7 +1595,6 @@ static status_t addFlacMetadata(
     }
     AMediaFormat_setInt32(meta, AMEDIAFORMAT_KEY_MAX_INPUT_SIZE, maxInputSize);
 
-    delete flacDecoder;
     return OK;
 }
 

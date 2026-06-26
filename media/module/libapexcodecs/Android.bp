@@ -65,7 +65,6 @@ cc_library {
     defaults: [
         "libcom.android.media.swcodec.apexcodecs-defaults",
     ],
-
     visibility: [
         "//frameworks/av/apex:__subpackages__",
         "//frameworks/av/media/codec2/hal/client",
@@ -78,6 +77,8 @@ cc_library {
         true: [
             "C2ApexAacDec.cpp",
             "DrcPresModeWrapRustAac.cpp",
+            "C2ApexFlacDec.cpp",
+            "C2ApexMp3Dec.cpp",
         ],
         default: [],
     }),
@@ -107,6 +108,10 @@ cc_library {
     ] + select(release_flag("RELEASE_APEX_CODECS"), {
         true: [
             "libaac_ffi",
+            "libstagefright_flacdec_inproc",
+            "libflacdec_symphonia",
+            "libstagefright_mp3dec_inproc",
+            "libmp3dec_symphonia",
         ],
         default: [],
     }),

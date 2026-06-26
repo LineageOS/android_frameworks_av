@@ -220,8 +220,12 @@ pub unsafe extern "C" fn symphonia_mp3_decoder_decode(
         Ok(decoded) => {
             let spec = *decoded.spec();
             let num_channels = spec.channels.count();
-            let total_samples = decoded.frames() * num_channels;
-            let required_bytes = total_samples * 2; // i16 only
+            let Some(total_samples) = decoded.frames().checked_mul(num_channels) else {
+                return ERROR_MALFORMED;
+            };
+            let Some(required_bytes) = total_samples.checked_mul(2) else {
+                return ERROR_MALFORMED;
+            }; // i16 only
 
             if out_buf.len() < required_bytes {
                 return ERROR_BUFFER_TOO_SMALL;
@@ -235,7 +239,9 @@ pub unsafe extern "C" fn symphonia_mp3_decoder_decode(
                 return ERROR_MALFORMED;
             }
 
-            interleave_i16(decoded, shorts);
+            if !interleave_i16(decoded, shorts) {
+                return ERROR_MALFORMED;
+            }
 
             handle.last_sample_rate = spec.rate;
             handle.last_channels = num_channels as u32;
@@ -338,7 +344,7 @@ pub unsafe extern "C" fn symphonia_mp3_decoder_free(handle: *mut SymphoniaMp3Han
 
 /// Manually interleave audio data from Symphonia's planar buffers into an interleaved output buffer.
 /// This avoids an extra copy that would be introduced by using Symphonia's `SampleBuffer`.
-fn interleave_i16(decoded: AudioBufferRef<'_>, out: &mut [i16]) {
+fn interleave_i16(decoded: AudioBufferRef<'_>, out: &mut [i16]) -> bool {
     let n_channels = decoded.spec().channels.count();
     let n_frames = decoded.frames();
 
@@ -349,6 +355,7 @@ fn interleave_i16(decoded: AudioBufferRef<'_>, out: &mut [i16]) {
                     out[f * n_channels + c] = buf.chan(c)[f];
                 }
             }
+            true
         }
         AudioBufferRef::F32(buf) => {
             for f in 0..n_frames {
@@ -358,9 +365,8 @@ fn interleave_i16(decoded: AudioBufferRef<'_>, out: &mut [i16]) {
                     out[f * n_channels + c] = (sample * 32768.0).clamp(-32768.0, 32767.0) as i16;
                 }
             }
+            true
         }
-        _ => {
-            // Support for other bit depths can be added here if needed.
-        }
+        _ => false,
     }
 }

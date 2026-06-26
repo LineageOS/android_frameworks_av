@@ -1,0 +1,78 @@
+// Copyright (C) 2026 The Android Open Source Project
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//      http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+rust_library {
+    name: "libmp3dec_symphonia",
+    crate_name: "mp3dec_symphonia",
+    srcs: ["src/lib.rs"],
+    host_supported: true,
+    vendor_available: true,
+    min_sdk_version: "29",
+    apex_available: [
+        "//apex_available:platform",
+        "com.android.media",
+        "com.android.media.swcodec",
+    ],
+    rustlibs: [
+        "libstagefright_mediaerrors_bindgen",
+        "libsymphonia",
+        "libsymphonia_core",
+        "libsymphonia_bundle_mp3",
+    ],
+}
+
+cc_library_headers {
+    name: "libmp3dec_symphonia_headers",
+    vendor_available: true,
+    min_sdk_version: "29",
+    host_supported: true,
+    export_include_dirs: [
+        "include",
+    ],
+    apex_available: [
+        "//apex_available:platform",
+        "com.android.media.swcodec",
+    ],
+}
+
+cc_library_static {
+    name: "libstagefright_mp3dec_inproc",
+    vendor_available: true,
+    min_sdk_version: "apex_inherit",
+    apex_available: [
+        "//apex_available:platform",
+        "com.android.media",
+        "com.android.media.swcodec",
+    ],
+    export_include_dirs: ["."],
+    sanitize: {
+        misc_undefined: [
+            "signed-integer-overflow",
+            "unsigned-integer-overflow",
+        ],
+        cfi: true,
+    },
+    srcs: [
+        "Mp3DecoderSymphonia.cpp",
+    ],
+    static_libs: [
+        "libmp3dec_symphonia",
+    ],
+    header_libs: [
+        "libmp3dec_symphonia_headers",
+    ],
+    shared_libs: [
+        "liblog",
+    ],
+}

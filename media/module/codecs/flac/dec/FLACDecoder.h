@@ -17,36 +17,39 @@
 #ifndef FLAC_DECODER_H_
 #define FLAC_DECODER_H_
 
+#include <memory>
 #include <media/stagefright/foundation/ABase.h>
-#include <utils/RefBase.h>
-#include <utils/String8.h>
-
+#include <utils/Errors.h>
 #include "FLAC/stream_decoder.h"
 
 namespace android {
 
+struct FlacStreamDecoderDeleter {
+    void operator()(FLAC__StreamDecoder* decoder) const {
+        FLAC__stream_decoder_delete(decoder);
+    }
+};
+
 // packet based FLAC decoder, wrapps libFLAC stream decoder.
 class FLACDecoder {
-
 public:
     enum {
         kMaxChannels = 8,
     };
 
-    static FLACDecoder *Create();
+    static std::unique_ptr<FLACDecoder> Create();
+    FLACDecoder();
+    virtual ~FLACDecoder();
+
+    status_t init();
 
     FLAC__StreamMetadata_StreamInfo getStreamInfo() const {
         return mStreamInfo;
     }
-
     status_t parseMetadata(const uint8_t *inBuffer, size_t inBufferLen);
     status_t decodeOneFrame(const uint8_t *inBuffer, size_t inBufferLen,
             void *outBuffer, size_t *outBufferLen, bool outputFloat = false);
     void flush();
-    virtual ~FLACDecoder();
-
-protected:
-    FLACDecoder();
 
 private:
     // stream properties
@@ -68,7 +71,7 @@ private:
 
     status_t addDataToBuffer(const uint8_t *inBuffer, size_t inBufferLen);
 
-    FLAC__StreamDecoder *mDecoder;
+    std::unique_ptr<FLAC__StreamDecoder, FlacStreamDecoderDeleter> mDecoder;
 
     uint8_t *mBuffer;  // cache input bit stream data
     size_t mBufferLen;  // the memory size of |mBuffer|
@@ -88,8 +91,6 @@ private:
 
     // most recent error reported by libFLAC decoder
     FLAC__StreamDecoderErrorStatus mErrorStatus;
-
-    status_t init();
 
     // FLAC stream decoder callbacks as C++ instance methods
     FLAC__StreamDecoderReadStatus readCallback(FLAC__byte buffer[], size_t *bytes);

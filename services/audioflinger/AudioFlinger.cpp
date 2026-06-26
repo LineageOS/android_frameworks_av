@@ -1196,7 +1196,7 @@ status_t AudioFlinger::createTrack(const media::CreateTrackRequest& _input,
     int32_t sampleRateScale = 1;
     if (originalInputSampleRate != 0 &&
             (input.flags & AUDIO_OUTPUT_FLAG_COMPRESS_OFFLOAD) != AUDIO_OUTPUT_FLAG_NONE &&
-            property_get_bool("persist.audio.compressed_offload_implicit_aac", false) &&
+            property_get_bool("persist.audio.compressed_offload_implicit_aac", true) &&
             checkOffloadConsistency(input.config)) {
         const bool scaled = convertToImplicitAAC(
                 input.config.format,

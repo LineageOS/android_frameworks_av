@@ -1,5 +1,7 @@
 {
-  "postsubmit": [
-    { "name": "FlacDecoderTest"}
+  "presubmit": [
+    {
+      "name": "FlacDecoderTest"
+    }
   ]
 }

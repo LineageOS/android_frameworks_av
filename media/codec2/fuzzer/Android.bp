@@ -337,6 +337,7 @@ cc_fuzz {
     ],
 
     static_libs: [
+        "libstagefright_mp3dec_sandboxed",
         "libstagefright_mp3dec",
         "libcodec2_soft_mp3dec",
     ],

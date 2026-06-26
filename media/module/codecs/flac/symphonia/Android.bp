@@ -13,8 +13,8 @@
 // limitations under the License.
 
 rust_library {
-    name: "libstagefright_flacdec_symphonia",
-    crate_name: "stagefright_flacdec_symphonia",
+    name: "libflacdec_symphonia",
+    crate_name: "flacdec_symphonia",
     srcs: ["src/lib.rs"],
     host_supported: true,
     vendor_available: true,
@@ -30,5 +30,39 @@ rust_library {
         "libsymphonia_core",
         "libsymphonia_bundle_flac",
         "libsymphonia_utils_xiph",
+    ],
+}
+
+cc_library_static {
+    name: "libstagefright_flacdec_inproc",
+    host_supported: true,
+    vendor_available: true,
+    min_sdk_version: "apex_inherit",
+    apex_available: [
+        "//apex_available:platform",
+        "com.android.media",
+        "com.android.media.swcodec",
+    ],
+    export_include_dirs: ["."],
+    sanitize: {
+        misc_undefined: [
+            "signed-integer-overflow",
+            "unsigned-integer-overflow",
+        ],
+        cfi: true,
+    },
+    srcs: [
+        "FLACDecoderSymphonia.cpp",
+    ],
+    static_libs: [
+        "libflacdec_symphonia",
+    ],
+    shared_libs: [
+        "liblog",
+    ],
+    header_libs: [
+        "libstagefright_foundation_headers",
+        "libstagefright_headers",
+        "libutils_headers",
     ],
 }

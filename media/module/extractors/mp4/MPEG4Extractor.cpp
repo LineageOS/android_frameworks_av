@@ -404,8 +404,7 @@ static const char *FourCC2MIME(uint32_t fourcc) {
         case FOURCC("vvc1"):
         case FOURCC("vvi1"):
             // Enable VVC codec support from Android C
-            if (!(isAtLeastRelease(37, "CinnamonBun") &&
-                  com::android::media::extractor::flags::extractor_mp4_enable_vvc())) {
+            if (!isAtLeastRelease(37, "CinnamonBun")) {
                 ALOGV("VVC support not enabled");
                 return "application/octet-stream";
             }
@@ -2799,8 +2798,7 @@ status_t MPEG4Extractor::parseChunk(off64_t *offset, int depth) {
 
         case FOURCC("vvcC"): {
             // Enable VVC codec support from Android C
-            if (!(isAtLeastRelease(37, "CinnamonBun") &&
-                  com::android::media::extractor::flags::extractor_mp4_enable_vvc())) {
+            if (!isAtLeastRelease(37, "CinnamonBun")) {
                 ALOGV("VVC support not enabled");
                 *offset += chunk_size;
                 break;
@@ -5717,8 +5715,7 @@ MPEG4Source::MPEG4Source(
     mIsDolbyVision = !strcasecmp(mime, MEDIA_MIMETYPE_VIDEO_DOLBY_VISION);
     mIsVVC = false;
     if (isAtLeastRelease(37, "CinnamonBun")) {
-        mIsVVC = com::android::media::extractor::flags::extractor_mp4_enable_vvc() &&
-                 !strcasecmp(mime, MEDIA_MIMETYPE_VIDEO_VVC);
+        mIsVVC = !strcasecmp(mime, MEDIA_MIMETYPE_VIDEO_VVC);
     }
     mIsHeif = !strcasecmp(mime, MEDIA_MIMETYPE_IMAGE_ANDROID_HEIC) && mItemTable != NULL;
     mIsAvif = !strcasecmp(mime, MEDIA_MIMETYPE_IMAGE_AVIF) && mItemTable != NULL;

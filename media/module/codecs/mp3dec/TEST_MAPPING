@@ -1,5 +1,7 @@
 {
-  "postsubmit": [
-    { "name": "Mp3DecoderTest"}
+  "presubmit": [
+    {
+      "name": "Mp3DecoderTest"
+    }
   ]
 }
