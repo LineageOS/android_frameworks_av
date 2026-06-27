@@ -10298,29 +10298,12 @@ status_t AudioPolicyManager::getFlushFromFrameSupport(
             legacy2aidl_audio_format_t_AudioFormatDescription(config.format));
     portConfig.flags = AudioIoFlags::make<AudioIoFlags::Tag::output>(
             VALUE_OR_RETURN_STATUS(legacy2aidl_audio_output_flags_t_int32_t_mask(flags)));
-    media::audio::common::FlushFromFrameSupport halSupport;
     status_t status = mpClientInterface->getFlushFromFrameSupport(
-            profile->getModuleHandle(), portConfig, &halSupport);
-
-    *support = media::audio::common::FlushFromFrameSupport::UNSUPPORTED;
-    static constexpr const char* kSystemPropertyClassicFlushFromFrameEmulation =
-            "persist.media.audio.classic_flush_from_frame_emulation";
-    if (property_get_bool(kSystemPropertyClassicFlushFromFrameEmulation,
-            false /* default_value */)) {
-        if (status != OK ||
-                halSupport != media::audio::common::FlushFromFrameSupport::SUPPORTED) {
-            ALOGD("%s: classic flushFromFrame unsupported in HAL, "
-                  "emulating in framework.", __func__);
-        }
-        *support = media::audio::common::FlushFromFrameSupport::SUPPORTED;
+            profile->getModuleHandle(), portConfig, support);
+    if (status != OK || *support != media::audio::common::FlushFromFrameSupport::SUPPORTED) {
+        ALOGD("%s: classic flushFromFrame unsupported in HAL, emulating in framework.", __func__);
+        *support =  media::audio::common::FlushFromFrameSupport::SUPPORTED;
         status = OK;
-    } else {
-        if (status == OK) {
-            *support = halSupport;
-        } else {
-            ALOGD("%s: failed to read flushFromFrameSupport from HAL, status %d",
-                    __func__, status);
-        }
     }
     return status;
 }

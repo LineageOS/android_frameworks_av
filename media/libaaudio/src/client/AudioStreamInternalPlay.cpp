@@ -700,9 +700,6 @@ void AudioStreamInternalPlay::wakeupCallbackThread_l() {
 
 aaudio_result_t AudioStreamInternalPlay::flushFromFrame_l(
         AAudio_FlushFromAccuracy accuracy, int64_t* position) {
-    if (!mFlushFromFrameSupported) {
-        return AAUDIO_ERROR_UNIMPLEMENTED;
-    }
     if (getServiceHandle() == AAUDIO_HANDLE_INVALID) {
         ALOGD("%s() mServiceStreamHandle invalid", __func__);
         return AAUDIO_ERROR_DISCONNECTED;
