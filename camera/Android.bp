@@ -187,6 +187,7 @@ filegroup {
         "aidl/android/hardware/camera2/ICameraDeviceUser.aidl",
         "aidl/android/hardware/camera2/ICameraInjectionCallback.aidl",
         "aidl/android/hardware/camera2/ICameraInjectionSession.aidl",
+        "aidl/android/hardware/camera2/ICameraInjectionToken.aidl",
         "aidl/android/hardware/camera2/ICameraOfflineSession.aidl",
         "aidl/android/hardware/camera2/CameraMetadataInfo.aidl",
         "aidl/android/hardware/camera2/impl/MultiResConcurrentReadersStartInfo.aidl",

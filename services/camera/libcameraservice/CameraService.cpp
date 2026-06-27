@@ -247,6 +247,7 @@ void CameraService::onFirstRef()
     mSensorPrivacyPolicy = new SensorPrivacyPolicy(this, mAttributionAndPermissionUtils);
     mSensorPrivacyPolicy->registerSelf();
     mInjectionStatusListener = new InjectionStatusListener(this);
+    mInjectedSessionParamManager = new InjectedSessionParamManager();
 
     // appops function setCamerAudioRestriction uses getService which
     // is blocking till the appops service is ready. To enable early
@@ -1239,6 +1240,7 @@ Status CameraService::filterSensitiveMetadataIfNeeded(
 Status CameraService::injectSessionParams(
         const std::string& cameraId,
         const CameraMetadata& sessionParams) {
+    ALOGV("%s: %s", __FUNCTION__, cameraId.c_str());
     if (!checkCallingPermission(toString16(sCameraInjectExternalCameraPermission))) {
         const int pid = getCallingPid();
         const int uid = getCallingUid();
@@ -1266,6 +1268,7 @@ Status CameraService::injectSessionParams(
     }
 
     sp<BasicClient> clientSp = clientDescriptor->getValue();
+
     status_t res = clientSp->injectSessionParams(sessionParams);
 
     if (res != OK) {
@@ -1273,6 +1276,96 @@ Status CameraService::injectSessionParams(
                 "Error injecting session params into camera \"%s\": %s (%d)",
                 cameraId.c_str(), strerror(-res), res);
     }
+    return Status::ok();
+}
+
+Status CameraService::injectSessionParamsN(
+        const std::string& packageName,
+        int clientUserId,
+        const std::string& cameraId,
+        const CameraMetadata& sessionParams,
+        const sp<hardware::camera2::ICameraInjectionToken>& token) {
+    ALOGV("%s: %s", __FUNCTION__, cameraId.c_str());
+
+    status_t res = INVALID_OPERATION;
+    if (!flags::cache_injected_session_params()) {
+        return STATUS_ERROR_FMT(ERROR_INVALID_OPERATION,
+                "Error injecting session params into camera \"%s\": %s (%d), API not enabled",
+                cameraId.c_str(), strerror(-res), res);
+    }
+
+    if (!checkCallingPermission(toString16(sCameraInjectExternalCameraPermission))) {
+        const int pid = getCallingPid();
+        const int uid = getCallingUid();
+        ALOGE("%s: Permission Denial: can't inject session params pid=%d, uid=%d",
+                __FUNCTION__, pid, uid);
+        return STATUS_ERROR(ERROR_PERMISSION_DENIED,
+                "Permission Denial: no permission to inject session params");
+    }
+
+    res = mInjectedSessionParamManager->canInjectAndSetToken(token);
+    if (res != OK) {
+        return STATUS_ERROR_FMT(ERROR_INVALID_OPERATION,
+                "Error injecting session params into camera \"%s\": %s (%d), injector exists",
+                cameraId.c_str(), strerror(-res), res);
+    }
+
+    // Do not allow session params injection for a virtual camera.
+    auto [deviceId, _] = mVirtualDeviceCameraIdMapper.getDeviceIdAndMappedCameraIdPair(cameraId);
+    if (deviceId != kDefaultDeviceId) {
+        return STATUS_ERROR(ERROR_ILLEGAL_ARGUMENT,
+                "Cannot inject session params for a virtual camera");
+    }
+
+    std::unique_ptr<AutoConditionLock> serviceLockWrapper =
+            AutoConditionLock::waitAndAcquire(mServiceLockWrapper);
+
+    auto clientDescriptor = mActiveClientManager.get(cameraId);
+
+    if (clientDescriptor != nullptr) {
+        // If a client is active and the injection is for the same package,
+        // then we can inject the session params.
+        sp<BasicClient> clientSp = clientDescriptor->getValue();
+        int activeClientUserId =
+                static_cast<int>(multiuser_get_user_id(clientSp->getClientUid()));
+        if (packageName == clientSp->getPackageName() &&
+                clientUserId == activeClientUserId) {
+            res = clientSp->injectSessionParams(sessionParams);
+            if (res != OK) {
+                return STATUS_ERROR_FMT(ERROR_INVALID_OPERATION,
+                        "Error injecting session params into camera \"%s\": %s (%d)",
+                        cameraId.c_str(), strerror(-res), res);
+            }
+        }
+    }
+
+    if (!sessionParams.isEmpty()) {
+        res = mInjectedSessionParamManager->setSessionParam(
+                token,
+                clientUserId, cameraId,
+                packageName, sessionParams);
+        if (res != OK) {
+            // TODO(b/447634260): if caching fails, the injector would receive a failure message
+            // but active clients would already have received the injected parameters.
+            ALOGE("%s: Error caching session params for camera \"%s\": %s (%d)",
+                    __FUNCTION__, cameraId.c_str(), strerror(-res), res);
+            return STATUS_ERROR_FMT(ERROR_INVALID_OPERATION,
+                    "Error caching session params for camera \"%s\": %s (%d)",
+                    cameraId.c_str(), strerror(-res), res);
+        }
+    } else {
+        res = mInjectedSessionParamManager->clearSessionParam(
+                token, clientUserId, cameraId,
+                packageName);
+                if (res != OK) {
+        ALOGE("%s: Error clearing session params for camera \"%s\": %s (%d)",
+                __FUNCTION__, cameraId.c_str(), strerror(-res), res);
+        return STATUS_ERROR_FMT(ERROR_INVALID_OPERATION,
+                    "Error injecting clearing params for camera \"%s\": %s (%d)",
+                    cameraId.c_str(), strerror(-res), res);
+        }
+    }
+
     return Status::ok();
 }
 
@@ -1547,6 +1640,24 @@ Status CameraService::getCameraVendorTagCache(
 
 void CameraService::clearCachedVariables() {
     BasicClient::BasicClient::sCameraService = nullptr;
+}
+
+// Test only used by camerservice_test
+void CameraService::clearInjectionState() {
+    mInjectedSessionParamManager->clearState();
+}
+
+// Test only used by cameraservice_test
+void CameraService::simulateBinderDeathForTest(const wp<IBinder>& who) {
+    mInjectedSessionParamManager->binderDied(who);
+}
+
+// Used for cameraservice_test only
+bool CameraService::getInjectedSessionParams(userid_t userId, const std::string& cameraId,
+        const std::string& packageName,
+        /*out*/ CameraMetadata* sessionParams) {
+    return mInjectedSessionParamManager->getSessionParam(userId, cameraId,
+            packageName, sessionParams);
 }
 
 std::pair<int, IPCTransport> CameraService::getDeviceVersion(const std::string& cameraId,
@@ -2746,6 +2857,26 @@ Status CameraService::connectHelper(const sp<CALLBACK>& cameraCb, const std::str
                     return STATUS_ERROR_FMT(ERROR_INVALID_OPERATION,
                             "Failed to initialize camera \"%s\": %s (%d)", cameraId.c_str(),
                             strerror(-err), err);
+            }
+        }
+
+        if (flags::cache_injected_session_params()) {
+            CameraMetadata cachedInjectedSessionParams;
+            uid_t clientUid = client->getClientUid();
+            userid_t userId = multiuser_get_user_id(clientUid);
+            bool cachedInjectedSessionParamsFound =
+                    mInjectedSessionParamManager->getSessionParam(userId,
+                            originalCameraId, clientPackageName,
+                            &cachedInjectedSessionParams);
+            if (cachedInjectedSessionParamsFound) {
+                ALOGI("Cached injected session params found for camera %s, %s",
+                        originalCameraId.c_str(), clientPackageName.c_str());
+                auto res = client->injectSessionParams(cachedInjectedSessionParams);
+                if (res != OK) {
+                    return STATUS_ERROR_FMT(ERROR_INVALID_OPERATION,
+                            "%s: Error injecting session params into camera \"%s\": %s (%d)",
+                            __FUNCTION__, cameraId.c_str(), strerror(-res), res);
+                }
             }
         }
 

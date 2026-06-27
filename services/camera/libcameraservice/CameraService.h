@@ -48,6 +48,7 @@
 #include <camera/camera2/ConcurrentCamera.h>
 
 #include "CameraFlashlight.h"
+#include "InjectedSessionParamManager.h"
 
 #include "binder/Status.h"
 #include "common/CameraProviderManager.h"
@@ -245,6 +246,13 @@ public:
     virtual binder::Status reportExtensionSessionStats(
             const hardware::CameraExtensionSessionStats& stats, std::string* sessionKey /*out*/);
 
+    virtual binder::Status injectSessionParamsN(
+            const std::string& packageName,
+            int clientUserId,
+            const std::string& cameraId,
+            const hardware::camera2::impl::CameraMetadataNative& sessionParams,
+            const sp<hardware::camera2::ICameraInjectionToken>& token);
+
     virtual binder::Status injectSessionParams(
             const std::string& cameraId,
             const hardware::camera2::impl::CameraMetadataNative& sessionParams);
@@ -344,11 +352,22 @@ public:
     // cameraserver process, which otherwise might affect multiple test runs.
     void                clearCachedVariables();
 
+    // Test only methods used by camerservice_test
+    void                clearInjectionState();
+    void                simulateBinderDeathForTest(const wp<IBinder>& who);
+
     // Add test listener, linkToDeath won't be called since this is for process
     // local testing.
     binder::Status    addListenerTest(const sp<hardware::ICameraServiceListener>& listener,
             /*out*/
             std::vector<hardware::CameraStatus>* cameraStatuses);
+
+    // Get injected session parameters for a given camera id if they exist.
+    // Returns false if no injected session parameters exist.
+    // Used for cameraservice_test only
+    bool getInjectedSessionParams(userid_t userId, const std::string& cameraId,
+            const std::string& packageName,
+            /*out*/ CameraMetadata* sessionParams);
 
     /////////////////////////////////////////////////////////////////////
     // Shared utilities
@@ -515,6 +534,7 @@ public:
         bool                            mDisconnected;
         bool                            mUidIsTrusted;
         CameraCompatibilityInfo         mCompatInfo;
+        CameraMetadata                  mCachedInjectedSessionParams;
         bool                            mSharedMode;
         bool                            mIsPrimaryClient;
 
@@ -1064,6 +1084,9 @@ private:
 
     // Container for managing currently active application-layer clients
     CameraClientManager mActiveClientManager;
+
+    // Mapping for injected session parameters
+    sp<InjectedSessionParamManager> mInjectedSessionParamManager;
 
     // Adds client logs during open session to the file pointed by fd.
     void dumpOpenSessionClientLogs(int fd, const Vector<String16>& args,
