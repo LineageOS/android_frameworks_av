@@ -1172,6 +1172,12 @@ class Camera3Device :
 
         status_t setInjectedSessionParams(const CameraMetadata& sessionParams);
 
+        CameraMetadata getInjectedSessionParams();
+
+        void injectSessionParamsIntoMetadata(
+                CameraMetadata& metadata,
+                const CameraMetadata& injectedSessionParams);
+
         void injectSessionParams(
             const sp<CaptureRequest> &request,
             const CameraMetadata& injectedSessionParams);
