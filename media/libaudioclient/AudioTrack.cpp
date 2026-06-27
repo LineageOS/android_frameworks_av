@@ -1079,9 +1079,6 @@ status_t AudioTrack::flushFromFrame(
     if (mAudioTrack == nullptr) {
         return NO_INIT;
     }
-    if (!mFlushFromFrameSupported) {
-        return INVALID_OPERATION;
-    }
     if (!audio_is_linear_pcm(mFormat)) {
         return INVALID_OPERATION;
     }
@@ -2143,21 +2140,6 @@ status_t AudioTrack::createTrack_l()
     }
     if (mAudioDescriptionMixLeveldB != -std::numeric_limits<float>::infinity()) {
         setAudioDescriptionMixLevel_l(mAudioDescriptionMixLeveldB);
-    }
-    // Query flushFromFrame support
-    mFlushFromFrameSupported = false;
-    if ((mFlags & AUDIO_OUTPUT_FLAG_COMPRESS_OFFLOAD) && audio_is_linear_pcm(mFormat)) {
-        const audio_config_base_t config = {
-            .sample_rate = mSampleRate,
-            .channel_mask = mChannelMask,
-            .format = mFormat,
-        };
-        media::audio::common::FlushFromFrameSupport support =
-                media::audio::common::FlushFromFrameSupport::UNSUPPORTED;
-        if (AudioSystem::getFlushFromFrameSupport(config, mAttributes, mFlags, &support) == OK
-                && support == media::audio::common::FlushFromFrameSupport::SUPPORTED) {
-            mFlushFromFrameSupported = true;
-        }
     }
 
     wp<AudioTrack> wpThis(this);
