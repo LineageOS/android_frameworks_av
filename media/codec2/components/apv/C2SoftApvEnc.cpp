@@ -1513,11 +1513,6 @@ class C2SoftApvEncFactory : public C2ComponentFactory {
 }  // namespace android
 
 __attribute__((cfi_canonical_jump_table)) extern "C" ::C2ComponentFactory* CreateCodec2Factory() {
-    if (!android::media::swcodec::flags::apv_software_codec()) {
-        ALOGV("APV SW Codec is not enabled");
-        return nullptr;
-    }
-
     bool enabled = isAtLeastRelease(36, "Baklava");
     ALOGD("isAtLeastRelease(36, Baklava) says enable: %s", enabled ? "yes" : "no");
     if (!enabled) {
