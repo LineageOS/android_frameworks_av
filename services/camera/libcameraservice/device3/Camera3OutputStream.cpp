@@ -1286,6 +1286,13 @@ status_t Camera3OutputStream::updateStream(const std::vector<SurfaceHolder> &out
             return ret;
         }
 
+        // Register for idle tracking
+        sp<StatusTracker> statusTracker = mStatusTracker.promote();
+        if (statusTracker.get() != nullptr && mStatusId == StatusTracker::NO_STATUS_ID) {
+            std::string name = std::string("Stream ") + std::to_string(mId);
+            mStatusId = statusTracker->addComponent(name);
+        }
+
         mState = STATE_CONFIGURED;
         outputMap->add(outputSurfaces[0].mSurface, mCurrentSurfaceId);
     }

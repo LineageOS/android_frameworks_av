@@ -93,6 +93,33 @@ class TestConsumerListener : public BufferItemConsumer::FrameAvailableListener {
     uint32_t mNumBuffersAcquired = 0;
 };
 
+class TestConsumerListenerWithReleaseControl : public BufferItemConsumer::FrameAvailableListener {
+  public:
+    TestConsumerListenerWithReleaseControl(const wp<BufferItemConsumer>& consumer)
+            : mConsumer(consumer)  {}
+
+    virtual void onFrameAvailable(const BufferItem&) override {
+        sp<BufferItemConsumer> consumer = mConsumer.promote();
+        EXPECT_NE(nullptr, consumer);
+        mNumBuffersNotified++;
+    }
+
+    void releaseOneBuffer() {
+        sp<BufferItemConsumer> consumer = mConsumer.promote();
+        BufferItem item;
+        EXPECT_EQ(OK, consumer->acquireBuffer(&item, 0));
+        EXPECT_EQ(OK, consumer->releaseBuffer(item, Fence::NO_FENCE));
+    }
+
+    virtual void onFrameReplaced(const BufferItem&) override {}
+    virtual void onFrameDequeued(const uint64_t) override {}
+    virtual void onFrameCancelled(const uint64_t) override {}
+    virtual void onFrameDetached(const uint64_t) override {}
+
+    wp<BufferItemConsumer> mConsumer;
+    uint32_t mNumBuffersNotified = 0;
+};
+
 }  // namespace
 
 TEST_F(Camera3StreamSplitterTest, WithoutSurfaces_NoBuffersConsumed) {
@@ -407,3 +434,100 @@ TEST_F(Camera3StreamSplitterTest, TestReturnUntrackedBuffer) {
     // It should handle the untracked buffer gracefully without crashing.
     EXPECT_EQ(1u, consumerListener1->mNumBuffersAcquired);
 }
+
+TEST_F(Camera3StreamSplitterTest, MaxAcquiredBuffers_PauseAndResume) {
+    constexpr auto kSurfaceId1 = 1;
+    auto [bufferItemConsumer1, surface1] = BufferItemConsumer::create(kConsumerUsage);
+    sp<TestConsumerListenerWithReleaseControl> consumerListener1 =
+            sp<TestConsumerListenerWithReleaseControl>::make(bufferItemConsumer1);
+    bufferItemConsumer1->setFrameAvailableListener(consumerListener1);
+
+    constexpr size_t kTestHalMaxBuffers = 1;
+    sp<Surface> inputSurface;
+    EXPECT_EQ(OK, mSplitter->connect({{kSurfaceId1, surface1}},
+                                     kConsumerUsage, kProducerUsage, kTestHalMaxBuffers, kWidth,
+                                     kHeight, kFormat, &inputSurface, kDynamicRangeProfile));
+    sp<TestSurfaceListener> surfaceListener = sp<TestSurfaceListener>::make();
+    EXPECT_EQ(OK, inputSurface->connect(NATIVE_WINDOW_API_CAMERA, surfaceListener, false));
+    EXPECT_EQ(OK, inputSurface->allowAllocation(false));
+
+    sp<GraphicBuffer> buffer1 = new GraphicBuffer(kWidth, kHeight, kFormat, kProducerUsage);
+    sp<GraphicBuffer> buffer2 = new GraphicBuffer(kWidth, kHeight, kFormat, kProducerUsage);
+    sp<GraphicBuffer> buffer3 = new GraphicBuffer(kWidth, kHeight, kFormat, kProducerUsage);
+    sp<GraphicBuffer> buffer4 = new GraphicBuffer(kWidth, kHeight, kFormat, kProducerUsage);
+    EXPECT_NE(nullptr, buffer1);
+    EXPECT_NE(nullptr, buffer2);
+    EXPECT_NE(nullptr, buffer3);
+    EXPECT_NE(nullptr, buffer4);
+
+    EXPECT_EQ(OK, mSplitter->attachBufferToOutputs(buffer1->getNativeBuffer(), {kSurfaceId1}));
+    EXPECT_EQ(OK, mSplitter->attachBufferToOutputs(buffer2->getNativeBuffer(), {kSurfaceId1}));
+    EXPECT_EQ(OK, mSplitter->attachBufferToOutputs(buffer3->getNativeBuffer(), {kSurfaceId1}));
+    EXPECT_EQ(OK, mSplitter->attachBufferToOutputs(buffer4->getNativeBuffer(), {kSurfaceId1}));
+
+    // Queue 1st buffer - succeeds
+    EXPECT_EQ(OK, inputSurface->attachBuffer(buffer1->getNativeBuffer()));
+    EXPECT_EQ(OK, ANativeWindow_queueBuffer(inputSurface.get(), buffer1->getNativeBuffer(), -1));
+    EXPECT_EQ(1u, consumerListener1->mNumBuffersNotified);
+    EXPECT_EQ(OK, mSplitter->getOnFrameAvailableResult());
+
+    // Queue 2nd buffer - succeeds
+    EXPECT_EQ(OK, inputSurface->attachBuffer(buffer2->getNativeBuffer()));
+    EXPECT_EQ(OK, ANativeWindow_queueBuffer(inputSurface.get(), buffer2->getNativeBuffer(), -1));
+    EXPECT_EQ(2u, consumerListener1->mNumBuffersNotified);
+    EXPECT_EQ(OK, mSplitter->getOnFrameAvailableResult());
+
+    // Queue 3nd buffer - succeeds (reaches max acquired buffers)
+    EXPECT_EQ(OK, inputSurface->attachBuffer(buffer3->getNativeBuffer()));
+    EXPECT_EQ(OK, ANativeWindow_queueBuffer(inputSurface.get(), buffer3->getNativeBuffer(), -1));
+    EXPECT_EQ(3u, consumerListener1->mNumBuffersNotified);
+    EXPECT_EQ(OK, mSplitter->getOnFrameAvailableResult());
+
+    // Queue 4nd buffer - fails with BAD_INDEX since input surface can no longer acquire buffers
+    EXPECT_EQ(OK, inputSurface->attachBuffer(buffer4->getNativeBuffer()));
+    EXPECT_EQ(OK, ANativeWindow_queueBuffer(inputSurface.get(), buffer4->getNativeBuffer(), -1));
+    EXPECT_EQ(3u, consumerListener1->mNumBuffersNotified);
+    EXPECT_EQ(BAD_INDEX, mSplitter->getOnFrameAvailableResult());
+
+    // Release one buffer from output consumer
+    consumerListener1->releaseOneBuffer();
+
+    // Releasing a buffer restores mOnFrameAvailableRes from BAD_INDEX (resuming flow)
+    EXPECT_EQ(INVALID_OPERATION, mSplitter->getOnFrameAvailableResult());
+
+    // Release remaining buffers
+    consumerListener1->releaseOneBuffer();
+    consumerListener1->releaseOneBuffer();
+}
+
+TEST_F(Camera3StreamSplitterTest, UnacquiredBufferRelease_IgnoredSafely) {
+    constexpr auto kSurfaceId1 = 1;
+    auto [bufferItemConsumer1, surface1] = createConsumerAndSurface();
+    sp<TestConsumerListener> consumerListener1 =
+            sp<TestConsumerListener>::make(bufferItemConsumer1);
+    bufferItemConsumer1->setFrameAvailableListener(consumerListener1);
+
+    sp<Surface> inputSurface;
+    EXPECT_EQ(OK, mSplitter->connect({{kSurfaceId1, surface1}},
+                                     kConsumerUsage, kProducerUsage, kHalMaxBuffers, kWidth,
+                                     kHeight, kFormat, &inputSurface, kDynamicRangeProfile));
+
+    sp<GraphicBuffer> singleBuffer = new GraphicBuffer(kWidth, kHeight, kFormat, kProducerUsage);
+    EXPECT_NE(nullptr, singleBuffer);
+
+    // Attach buffer to outputs (creates BufferTracker in mBuffers), but DO NOT queue/acquire it
+    // from inputSurface
+    EXPECT_EQ(OK, mSplitter->attachBufferToOutputs(singleBuffer->getNativeBuffer(), {kSurfaceId1}));
+
+    // Directly queue and release buffer on surface1 without passing through mSplitter's input
+    // consumer
+    EXPECT_EQ(OK, surface1->attachBuffer(singleBuffer->getNativeBuffer()));
+    EXPECT_EQ(OK, ANativeWindow_queueBuffer(surface1.get(), singleBuffer->getNativeBuffer(), -1));
+
+    // Consumer listener acquires and releases the buffer.
+    // When released by consumerListener1, mSplitter's onBufferReleasedByOutput is triggered.
+    // Since tracker->isAcquired() is false, decrementBufRefCountLocked skips releasing it from
+    // inputConsumer.
+    EXPECT_EQ(1u, consumerListener1->mNumBuffersAcquired);
+}
+
