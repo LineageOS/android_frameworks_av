@@ -539,7 +539,8 @@ void DeprecatedCamera3StreamSplitter::onFrameAvailable(const BufferItem& /*item*
 
     // Acquire and detach the buffer from the input
     BufferItem bufferItem;
-    status_t res = mConsumer->acquireBuffer(&bufferItem, /* presentWhen */ 0);
+    status_t res = mConsumer->acquireBuffer(&bufferItem, /* presentWhen */ 0,
+            /*waitForFence*/ false);
     if (res != NO_ERROR) {
         SP_LOGE("%s: Acquiring buffer from input failed (%d)", __FUNCTION__, res);
         mOnFrameAvailableRes.store(res);
