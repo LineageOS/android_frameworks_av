@@ -36,20 +36,24 @@ typedef Parcel::ReadableBlob ReadableBlob;
 
 CameraMetadata::CameraMetadata() :
         mBuffer(NULL), mLocked(false) {
+    VendorTagDescriptorCache::initializeVendorTagCache();
 }
 
 CameraMetadata::CameraMetadata(size_t entryCapacity, size_t dataCapacity) :
         mLocked(false)
 {
+    VendorTagDescriptorCache::initializeVendorTagCache();
     mBuffer = allocate_camera_metadata(entryCapacity, dataCapacity);
 }
 
 CameraMetadata::CameraMetadata(const CameraMetadata &other) :
         mLocked(false) {
+    VendorTagDescriptorCache::initializeVendorTagCache();
     mBuffer = clone_camera_metadata(other.mBuffer);
 }
 
 CameraMetadata::CameraMetadata(CameraMetadata &&other) :mBuffer(NULL),  mLocked(false) {
+    VendorTagDescriptorCache::initializeVendorTagCache();
     acquire(other);
 }
 
@@ -60,6 +64,7 @@ CameraMetadata &CameraMetadata::operator=(CameraMetadata &&other) {
 
 CameraMetadata::CameraMetadata(camera_metadata_t *buffer) :
         mBuffer(NULL), mLocked(false) {
+    VendorTagDescriptorCache::initializeVendorTagCache();
     acquire(buffer);
 }
 
@@ -614,6 +619,7 @@ status_t CameraMetadata::readFromParcel(const Parcel& data,
                        reinterpret_cast<const camera_metadata_t*>(metadataStart);
         ALOGV("%s: alignment is: %zu, metadata start: %p, offset: %zu",
                 __FUNCTION__, alignment, tmp, offset);
+
         metadata = allocate_copy_camera_metadata_checked(tmp, metadataSize);
         if (metadata == NULL) {
             // We consider that allocation only fails if the validation

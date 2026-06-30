@@ -255,6 +255,17 @@ class VendorTagDescriptorCache :
      */
     static bool isVendorCachePresent(metadata_vendor_id_t vendorId);
 
+    /**
+     * Check if the vendor tag caches are present and initialize
+     * them if necessary.
+     */
+    static void initializeVendorTagCache();
+
+    /**
+     * Update the global vendor descriptor tables/caches with the
+     * latest camera provider data.
+     */
+    static status_t updateGlobalVendorTagCache();
 };
 
 } /* namespace android */

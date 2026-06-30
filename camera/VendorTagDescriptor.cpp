@@ -16,6 +16,13 @@
 
 #define LOG_TAG "VendorTagDescriptor"
 
+#ifndef HOST_BUILD
+#include <android/hardware/ICameraService.h>
+#include <binder/IServiceManager.h>
+#endif
+
+#include <atomic>
+#include <mutex>
 #include <binder/Parcel.h>
 #include <utils/Errors.h>
 #include <utils/Log.h>
@@ -672,6 +679,95 @@ bool VendorTagDescriptorCache::isVendorCachePresent(metadata_vendor_id_t vendorI
         return true;
     }
     return false;
+}
+
+void VendorTagDescriptorCache::initializeVendorTagCache() {
+
+#ifndef HOST_BUILD
+
+    static std::atomic<bool> sIsInitialized{false};
+    if (sIsInitialized.load(std::memory_order_acquire)) {
+        return;
+    }
+
+    static std::mutex sInitMutex;
+    std::lock_guard<std::mutex> lock(sInitMutex);
+
+    if (sIsInitialized.load(std::memory_order_relaxed)) {
+        return;
+    }
+
+    if (VendorTagDescriptor::getGlobalVendorTagDescriptor() != nullptr ||
+        VendorTagDescriptorCache::getGlobalVendorTagCache() != nullptr) {
+        sIsInitialized.store(true, std::memory_order_release);
+        return;
+    }
+
+    status_t res = updateGlobalVendorTagCache();
+    // Only prevent future IPCs if we successfully fetched tags or definitively found no cameras
+    if (res == OK) {
+        sIsInitialized.store(true, std::memory_order_release);
+    }
+
+#endif
+
+}
+
+status_t VendorTagDescriptorCache::updateGlobalVendorTagCache() {
+
+     status_t ret = OK;
+
+#ifndef HOST_BUILD
+
+    const String16 NAME("media.camera");
+    sp<hardware::ICameraService> cameraService =
+            interface_cast<hardware::ICameraService>(defaultServiceManager()->checkService(NAME));
+    if (cameraService.get() == nullptr) {
+        ALOGE("%s: Failed to get camera service!", __FUNCTION__);
+        return hardware::ICameraService::ERROR_DISCONNECTED;
+    }
+
+    sp<VendorTagDescriptor> desc = new VendorTagDescriptor();
+    binder::Status res = cameraService->getCameraVendorTagDescriptor(/*out*/desc.get());
+
+    if (res.serviceSpecificErrorCode() == hardware::ICameraService::ERROR_DISCONNECTED) {
+        // No camera module available, not an error on devices with no cameras
+        VendorTagDescriptor::clearGlobalVendorTagDescriptor();
+        return OK;
+    } else if (!res.isOk()) {
+        VendorTagDescriptor::clearGlobalVendorTagDescriptor();
+        ALOGE("%s: Failed to setup vendor tag descriptors: %s", __FUNCTION__,
+              res.toString8().c_str());
+        return res.serviceSpecificErrorCode() == OK ?
+            hardware::ICameraService::ERROR_INVALID_OPERATION : res.serviceSpecificErrorCode();
+    }
+    if (0 < desc->getTagCount()) {
+        ret = VendorTagDescriptor::setAsGlobalVendorTagDescriptor(desc);
+    } else {
+        sp<VendorTagDescriptorCache> cache = new VendorTagDescriptorCache();
+        binder::Status res2 = cameraService->getCameraVendorTagCache(/*out*/cache.get());
+        if (res2.serviceSpecificErrorCode() == hardware::ICameraService::ERROR_DISCONNECTED) {
+            // No camera module available, not an error on devices with no cameras
+            VendorTagDescriptorCache::clearGlobalVendorTagCache();
+            return OK;
+        } else if (!res2.isOk()) {
+            VendorTagDescriptorCache::clearGlobalVendorTagCache();
+            ALOGE("%s: Failed to setup vendor tag cache: %s", __FUNCTION__,
+                  res2.toString8().c_str());
+            return res2.serviceSpecificErrorCode() == OK ?
+                hardware::ICameraService::ERROR_INVALID_OPERATION : res2.serviceSpecificErrorCode();
+        }
+
+        ret = VendorTagDescriptorCache::setAsGlobalVendorTagCache(cache);
+    }
+
+    if (ret != OK) {
+        return hardware::ICameraService::ERROR_INVALID_OPERATION;
+    }
+
+#endif
+
+    return ret;
 }
 
 extern "C" {
