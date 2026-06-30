@@ -458,7 +458,7 @@ status_t Camera3StreamSplitter::attachBufferToOutputs(ANativeWindowBuffer* anb,
     status_t last_res = OK;
 
     for (auto& surface_id : surface_ids) {
-        sp<Surface>& surface = mOutputSurfaces[surface_id];
+        sp<Surface> surface = mOutputSurfaces[surface_id];
         if (surface.get() == nullptr) {
             //Output surface got likely removed by client.
             continue;
