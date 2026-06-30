@@ -305,6 +305,7 @@ flag {
     namespace: "media_audio"
     description: "Api for modules to query audio multi-device support"
     bug: "523012862"
+    is_exported: true
 }
 
 flag {
