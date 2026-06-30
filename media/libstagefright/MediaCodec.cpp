@@ -584,7 +584,11 @@ status_t MediaCodec::ResourceManagerServiceProxy::init() {
     }
 
     // Kill clients pending removal.
-    mService->reclaimResourcesFromClientsPendingRemoval(mPid);
+    Status status = mService->reclaimResourcesFromClientsPendingRemoval(mPid);
+    if (!status.isOk()) {
+        ALOGW("%s: reclaimResourcesFromClientsPendingRemoval failed with %s", __func__,
+              status.getMessage());
+    }
     return OK;
 }
 

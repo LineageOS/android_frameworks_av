@@ -18,6 +18,9 @@
 //#define LOG_NDEBUG 0
 #define LOG_TAG "ResourceManagerServiceNew"
 #include <utils/Log.h>
+
+#include <chrono>
+
 #include <binder/IPCThreadState.h>
 #include <mediautils/ProcessInfo.h>
 
@@ -33,12 +36,46 @@
 
 namespace android {
 
+namespace {
+// Timeout for resource reclamation cleanup to prevent permanent deadlocks.
+// Under normal operation, cleanup takes < 50ms.
+constexpr std::chrono::milliseconds kCleanupTimeout{200};
+}  // namespace
+
 ResourceManagerServiceNew::ResourceManagerServiceNew(
         const sp<ProcessInfoInterface>& processInfo,
         const sp<SystemCallbackInterface>& systemResource) :
   ResourceManagerService(processInfo, systemResource) {}
 
-ResourceManagerServiceNew::~ResourceManagerServiceNew() {}
+ResourceManagerServiceNew::~ResourceManagerServiceNew() {
+    if (!android::media::codec::reclaim_resources_pending_removal_coalesce_fix()) {
+        return;
+    }
+    std::vector<std::shared_ptr<PidCleanupContext>> contextsToSignal;
+    {
+        std::unique_lock<std::mutex> lock(mLock);
+        mIsShuttingDown = true;
+
+        // Copy contexts to a local vector to avoid holding mLock while acquiring context->mutex
+        for (auto& [pid, context] : mPendingCleanups) {
+            contextsToSignal.push_back(context);
+        }
+    } // mLock is released here
+
+    // Signal all active contexts without holding mLock
+    for (const auto& context : contextsToSignal) {
+        std::scoped_lock contextLock(context->mutex);
+        context->released = true;
+        context->active = false;
+        context->cv.notify_all();
+    }
+
+    // Re-acquire mLock to wait for the map to become empty
+    {
+        std::unique_lock<std::mutex> lock(mLock);
+        mMapEmptyCv.wait(lock, [this] { return mPendingCleanups.empty(); });
+    }
+}
 
 void ResourceManagerServiceNew::init() {
     // Create the Resource Tracker
@@ -191,7 +228,8 @@ Status ResourceManagerServiceNew::markClientForPendingRemoval(const ClientInfoPa
     return Status::ok();
 }
 
-Status ResourceManagerServiceNew::reclaimResourcesFromClientsPendingRemoval(int32_t pid) {
+// Old implementation
+Status ResourceManagerServiceNew::reclaimResourcesFromClientsPendingRemovalOld(int32_t pid) {
     String8 log = String8::format("reclaimResourcesFromClientsPendingRemoval(pid %d)", pid);
     mServiceLog->add(log);
 
@@ -204,6 +242,160 @@ Status ResourceManagerServiceNew::reclaimResourcesFromClientsPendingRemoval(int3
     if (!targetClients.empty()) {
         reclaimUnconditionallyFrom(targetClients);
     }
+    return Status::ok();
+}
+
+std::shared_ptr<ResourceManagerServiceNew::PidCleanupContext>
+ResourceManagerServiceNew::getOrCreateCleanupContext_l(int32_t pid) {
+    auto it = mPendingCleanups.find(pid);
+    if (it == mPendingCleanups.end()) {
+        auto context = std::make_shared<PidCleanupContext>();
+        mPendingCleanups[pid] = context;
+        context->waiters = 1;
+        return context;
+    }
+    it->second->waiters++;
+    return it->second;
+}
+
+void ResourceManagerServiceNew::releaseCleanupContext(
+        int32_t pid, const std::shared_ptr<PidCleanupContext>& context) {
+    std::scoped_lock lock{mLock};
+    context->waiters--;
+    if (context->waiters == 0) {
+        mPendingCleanups.erase(pid);
+        if (mPendingCleanups.empty()) {
+            mMapEmptyCv.notify_all();
+        }
+    }
+}
+
+/**
+ * Reclaims resources from clients that have been marked "pending removal" for the given PID.
+ *
+ * CONCURRENCY DESIGN AND PROBLEM SOLVING:
+ * ---------------------------------------
+ * 1. The Problem:
+ *    When an App is being killed or undergoes rapid codec transitions, multiple threads or
+ *    processes can concurrently invoke reclaimResourcesFromClientsPendingRemoval(pid).
+ *    If executed naively, this triggers multiple parallel, redundant resource reclamation sweeps
+ *    for the same process. This causes heavy binder transaction overhead and race
+ *    conditions where subsequent callers falsely assume resources are available while
+ *    the first sweep is still active.
+ *
+ * 2. The Solution (Coalescing & Serialization):
+ *    We serialize and coalesce concurrent sweeps for the same PID using a per-PID Cleanup Context:
+ *    - The first thread to call gets or creates a PidCleanupContext, sets it to `active`, and
+ *      performs the actual resource reclamation (outbound binder calls).
+ *    - Concurrent threads calling with the same PID will detect that a cleanup is already `active`
+ *      and block, waiting on a condition variable (`context->cv`).
+ *      - Once the active thread completes the sweep, it sets `active` to false and notifies all
+ *      waiting threads.
+ *    - The waiting threads wake up, see that the cleanup is done, and return immediately without
+ *      performing another redundant sweep.
+ *
+ * 3. Self-Healing Timeout:
+ *    To prevent deadlocks or App Hangs (ANRs) in case the active thread gets stuck indefinitely
+ *    in an outbound binder call, we cap the blocking wait of concurrent threads at 200ms
+ *    (kCleanupTimeout). If a waiting thread times out, it aborts the wait and returns
+ *    `Status::fromStatus(WOULD_BLOCK)` to signal the caller to retry.
+ *
+ * 4. RAII Lifecycle Management (CleanupContextGuard):
+ *    We use an RAII guard `CleanupContextGuard` to manage the context's reference count (`waiters`)
+ *    and ensure its safe eviction from the global map (`mPendingCleanups`) on all exit paths
+ *    (successful completion, timeout, or service shutdown).
+ *
+ * 5. Destructor Safety & Teardown:
+ *    During service destructor shutdown:
+ *    - We set `mIsShuttingDown = true` and mark all active contexts as `released = true`.
+ *    - We notify all waiting threads to abort immediately and return `DEAD_OBJECT`.
+ *    - The destructor blocks (`mMapEmptyCv.wait`) until all active/waiting threads have safely
+ *      exited the service, preventing use-after-free crashes.
+ */
+Status ResourceManagerServiceNew::reclaimResourcesFromClientsPendingRemoval(int32_t pid) {
+    if (!android::media::codec::reclaim_resources_pending_removal_coalesce_fix()) {
+        // Old implementation
+        return reclaimResourcesFromClientsPendingRemovalOld(pid);
+    }
+
+    // RAII Guard to manage the reference count and lifecycle of a PidCleanupContext.
+    // On destruction (exit of reclaimResourcesFromClientsPendingRemoval), it automatically
+    // calls releaseCleanupContext to decrement the waiters count, evict the context from
+    // the global map if it's the last reference, and notify the service destructor if needed.
+    class CleanupContextGuard {
+    public:
+        CleanupContextGuard(ResourceManagerServiceNew* service, int32_t pid,
+                            std::shared_ptr<PidCleanupContext> context)
+            : mService(service), mPid(pid), mContext(std::move(context)) {}
+        ~CleanupContextGuard() {
+            mService->releaseCleanupContext(mPid, mContext);
+        }
+    private:
+        ResourceManagerServiceNew* mService;
+        int32_t mPid;
+        std::shared_ptr<PidCleanupContext> mContext;
+    };
+
+    String8 log = String8::format("reclaimResourcesFromClientsPendingRemoval(pid %d)", pid);
+    mServiceLog->add(log);
+
+    std::shared_ptr<PidCleanupContext> context;
+    {
+        std::scoped_lock lock{mLock};
+        if (mIsShuttingDown) {
+            return Status::fromStatus(DEAD_OBJECT);
+        }
+        context = getOrCreateCleanupContext_l(pid);
+    }
+
+    // RAII Guard to handle cleanup on exit (including early returns)
+    CleanupContextGuard guard(this, pid, context);
+
+    std::unique_lock<std::mutex> contextLock(context->mutex);
+    auto deadline = std::chrono::steady_clock::now() + kCleanupTimeout;
+    bool timedOut = false;
+
+    // Block if another cleanup is active for this PID, with a self-healing timeout.
+    if (context->active) {
+        ALOGV("reclaimResourcesFromClientsPendingRemoval(pid %d): waiting for active cleanup", pid);
+        bool success = context->cv.wait_until(contextLock, deadline, [&context] {
+            return !context->active || context->released;
+        });
+        if (!success) {
+            timedOut = true;
+            ALOGW("reclaimResourcesFromClientsPendingRemoval(pid %d): cleanup timed out", pid);
+        }
+    }
+
+    if (context->released || timedOut) {
+        return timedOut ? Status::fromStatus(WOULD_BLOCK) : Status::fromStatus(DEAD_OBJECT);
+    }
+
+    std::vector<ClientInfo> targetClients;
+    bool runCleanup = false;
+    {
+        std::scoped_lock lock{mLock};
+        if (!mIsShuttingDown) {
+            mResourceTracker->getClientsMarkedPendingRemoval(pid, targetClients);
+            if (!targetClients.empty()) {
+                context->active = true;
+                runCleanup = true;
+            }
+        }
+    }
+
+    if (runCleanup) {
+        ALOGV("reclaimResourcesFromClientsPendingRemoval(pid %d): starting reclaim for %zu clients",
+              pid, targetClients.size());
+        contextLock.unlock();
+        reclaimUnconditionallyFrom(targetClients);
+        contextLock.lock();
+        context->active = false;
+        context->cv.notify_all();
+    } else {
+        context->cv.notify_all();
+    }
+
     return Status::ok();
 }
 
