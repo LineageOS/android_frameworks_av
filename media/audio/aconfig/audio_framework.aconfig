@@ -298,6 +298,7 @@ flag {
     namespace: "media_audio"
     description: "Change type of permission MANAGE_ASSISTANT_AUDIO to special permission."
     bug: "512610949"
+    is_exported: true
 }
 
 flag {
