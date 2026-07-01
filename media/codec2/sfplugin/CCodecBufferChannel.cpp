@@ -940,15 +940,21 @@ status_t CCodecBufferChannel::attachEncryptedBuffer(
         }
     }
 
+    size_t allocSize = std::max(static_cast<size_t>(blockSize), size);
+    if (allocSize > kMaxLinearBufferSize) {
+        ALOGE("[%s] attachEncryptedBuffer: allocSize %zu exceeds kMaxLinearBufferSize %zu",
+              mName, allocSize, kMaxLinearBufferSize);
+        return NO_MEMORY;
+    }
     c2_status_t err = pool->fetchLinearBlock(
-            blockSize, secure ? kSecureUsage : kDefaultReadWriteUsage, &block);
+            allocSize, secure ? kSecureUsage : kDefaultReadWriteUsage, &block);
     if (err != C2_OK) {
         ALOGI("[%s] attachEncryptedBuffer: fetchLinearBlock failed: size = %zu (%s) err = %d",
-              mName, (size_t)blockSize, secure ? "secure" : "non-secure", err);
+              mName, (size_t)allocSize, secure ? "secure" : "non-secure", err);
         return NO_MEMORY;
     }
     if (!secure) {
-        ensureDecryptDestination(blockSize);
+        ensureDecryptDestination(allocSize);
     }
 
     std::vector<std::shared_ptr<C2Info>> c2Infos;

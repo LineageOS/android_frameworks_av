@@ -58,9 +58,9 @@ cc_library_shared {
     export_include_dirs: ["include"],
     export_static_lib_headers: ["libjsmn"],
 
-    include_dirs: [
-        "frameworks/native/include",
-        "frameworks/av/include",
+    header_libs: [
+        "native_headers",
+        "av-headers",
     ],
 
     sanitize: {

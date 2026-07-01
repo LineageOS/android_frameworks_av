@@ -4719,8 +4719,10 @@ status_t CameraService::BasicClient::notifyCameraOpening() {
     }
     mCameraOpen = true;
 
-    // Transition device availability listeners from PRESENT -> NOT_AVAILABLE
-    sCameraService->updateStatus(StatusInternal::NOT_AVAILABLE, mCameraIdStr);
+    if (!mSharedMode) {
+        // Transition device availability listeners from PRESENT -> NOT_AVAILABLE
+        sCameraService->updateStatus(StatusInternal::NOT_AVAILABLE, mCameraIdStr);
+    }
 
     sCameraService->mUidPolicy->registerMonitorUid(getClientUid(), /*openCamera*/ true);
 
