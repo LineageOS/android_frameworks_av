@@ -147,16 +147,6 @@ ndk::ScopedAStatus validateConfiguration(
     }
   }
 
-  if (configuration.isMultiInputStreamEnabled &&
-      !flags::camera_multiple_input_streams()) {
-    ALOGE(
-        "%s: Try to setup a multi stream camera without enabling the "
-        "camera_multiple_input_streams flag",
-        __func__);
-    return ndk::ScopedAStatus::fromServiceSpecificError(
-        Status::EX_ILLEGAL_ARGUMENT);
-  }
-
   return ndk::ScopedAStatus::ok();
 }
 
