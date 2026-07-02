@@ -1170,6 +1170,15 @@ inline constexpr char KEY_HDR10_PLUS_INFO[] = "hdr10-plus-info";
 inline constexpr char KEY_HEIGHT[] = "height";
 inline constexpr char KEY_I_FRAME_INTERVAL[] = "i-frame-interval";
 inline constexpr char KEY_IMPORTANCE[] = "importance";
+
+// For codec, 0 is the highest importance; higher the number lesser important.
+// ExoPlayer playback sessions can have an importance of 1000.
+// To ensure that thumbnail generation (which is a background, non-realtime task)
+// does not trigger the reclamation of active playback decoders, we set the
+// thumbnail importance to a much larger value (10000), making it significantly
+// less important than active playback. This also leaves room (0-9999) for other
+// playback sessions to be prioritized over thumbnails.
+inline constexpr int32_t IMPORTANCE_THUMBNAIL = 10000;
 inline constexpr char KEY_INTRA_REFRESH_PERIOD[] = "intra-refresh-period";
 inline constexpr char KEY_IS_ADTS[] = "is-adts";
 inline constexpr char KEY_IS_AUTOSELECT[] = "is-autoselect";

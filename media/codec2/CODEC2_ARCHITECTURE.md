@@ -24,7 +24,7 @@ The HAL directories provide the IPC mechanisms (AIDL and HIDL) enabling the Code
 ## 3. Core Components & Ecosystem
 Modules providing base implementations, buffer management, backward compatibility, and testing structures.
 
-*   **[`components/base`](components/base/DESIGN_MD/BASE_ARCHITECTURE.md)**: Base classes (e.g., `SimpleC2Component`) used by software codecs and hardware vendors to drastically simplify implementing standard Codec 2.0 interfaces.
+*   **[`components`](components/DESIGN_MD/BASE_ARCHITECTURE.md)**: Base classes (e.g., `SimpleC2Component` inside `base/`) used by software codecs and hardware vendors to drastically simplify implementing standard Codec 2.0 interfaces.
 *   **[`vndk`](vndk/DESIGN_MD/VNDK_ARCHITECTURE.md)**: Vendor NDK compatibility layer, providing standard `C2Buffer` management, allocators, and memory mapping logic for hardware vendors.
 *   **[`libion_legacy`](libion_legacy/DESIGN_MD/LIBION_LEGACY_ARCHITECTURE.md)**: Wrappers maintaining compatibility for legacy ION memory allocators.
 *   **[`faultinjection`](faultinjection/DESIGN_MD/FAULTINJECTION_ARCHITECTURE.md)**: Specialized modules for artificially inducing errors and testing the resilience of the codec pipelines.
