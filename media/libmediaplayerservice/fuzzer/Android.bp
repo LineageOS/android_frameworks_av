@@ -43,8 +43,9 @@ cc_defaults {
         "libcutils",
         "libmedia",
         "libstagefright",
-        "libutils",
         "libstagefright_foundation",
+        "libstagefright_surface_utils",
+        "libutils",
         "server_configurable_flags",
     ],
     fuzz_config: {
