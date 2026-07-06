@@ -168,8 +168,13 @@ std::string TimeCheck::toString() {
 
 TimeCheck::TimeCheck(std::string_view tag, OnTimerFunc&& onTimer, Duration requestedTimeoutDuration,
         Duration secondChanceDuration, bool crashOnTimeout)
+    : TimeCheck(tag, std::move(onTimer), requestedTimeoutDuration, secondChanceDuration,
+                crashOnTimeout ? TimeoutBehavior::CRASH : TimeoutBehavior::DO_NOTHING) {}
+
+TimeCheck::TimeCheck(std::string_view tag, OnTimerFunc&& onTimer, Duration requestedTimeoutDuration,
+        Duration secondChanceDuration, TimeCheck::TimeoutBehavior timeoutBehavior)
     : mTimeCheckHandler{ std::make_shared<TimeCheckHandler>(
-            tag, std::move(onTimer), crashOnTimeout, requestedTimeoutDuration,
+            tag, std::move(onTimer), timeoutBehavior, requestedTimeoutDuration,
             secondChanceDuration, std::chrono::system_clock::now(), getThreadIdWrapper()) }
     , mTimerHandle(requestedTimeoutDuration.count() == 0
               /* for TimeCheck we don't consider a non-zero secondChanceDuration here */
@@ -266,8 +271,9 @@ void TimeCheck::TimeCheckHandler::onTimeout(TimerThread::Handle timerHandle) con
         onTimer(true /* timeout */, elapsedSteadyMs);
     }
 
-    if (!crashOnTimeout) return;
+    if (timeoutBehavior == TimeCheck::TimeoutBehavior::DO_NOTHING) return;
 
+    // TimeoutBehavior::CRASH
     // Generate the TimerThread summary string early before sending signals to the
     // HAL processes which can affect thread behavior.
     const auto snapshotAnalysis = getTimeCheckThread().getSnapshotAnalysis(4 /* retiredCount */);
@@ -276,9 +282,21 @@ void TimeCheck::TimeCheckHandler::onTimeout(TimerThread::Handle timerHandle) con
     std::string halPids = signalAudioHals();
     if (!halPids.empty()) {
         halPids = "HAL pids [ " + halPids + "]";
+        if (timeoutBehavior == TimeCheck::TimeoutBehavior::KILL_HAL) {
+            ALOGI("TimeCheck timeout for %s after %.2f ms: Killing audio HAL PIDs: [ %s]",
+                    tag.c_str(), elapsedSteadyMs, halPids.c_str());
+            std::vector<pid_t> pids = getAudioHalPids();
+            for (pid_t pid : pids) {
+                if (pid > 0) {
+                    kill(pid, SIGKILL);
+                }
+            }
+            return;
+        }
     } else {
         halPids = "No HAL process pids available";
         ALOGI("%s", (halPids + ", skipping tombstones").c_str());
+        if (timeoutBehavior == TimeCheck::TimeoutBehavior::KILL_HAL) return;
     }
 
     LOG_EVENT_STRING(LOGTAG_AUDIO_BINDER_TIMEOUT, tag.c_str());
