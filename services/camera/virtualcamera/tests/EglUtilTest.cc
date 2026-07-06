@@ -15,12 +15,14 @@
  */
 
 #include <cstdint>
+
 #include "android/hardware_buffer.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "system/graphics.h"
 #include "ui/GraphicBuffer.h"
 #include "util/EglDisplayContext.h"
+#include "util/EglFramebuffer.h"
 #include "util/EglProgram.h"
 #include "util/EglSurfaceTexture.h"
 #include "util/EglUtil.h"
@@ -99,6 +101,27 @@ TEST_F(EglTest, EglSurfaceCurrentBufferNullAfterInit) {
   sp<GraphicBuffer> buffer = surfaceTexture.getCurrentBuffer();
 
   EXPECT_THAT(buffer, IsNull());
+}
+
+TEST_F(EglTest, EglFramebufferDestroysWithoutCurrentContext) {
+  if (!isGlExtensionSupported(kGlExtYuvTarget)) {
+    GTEST_SKIP() << "Skipping test because of missing required GL extension "
+                 << kGlExtYuvTarget;
+  }
+
+  auto eglFramebuffer =
+      allocateEglFrameBuffer(eglGetCurrentDisplay(), kWidth, kHeight,
+                             AHARDWAREBUFFER_FORMAT_Y8Cb8Cr8_420,
+                             AHARDWAREBUFFER_USAGE_GPU_COLOR_OUTPUT);
+
+  ASSERT_NE(eglFramebuffer, nullptr);
+
+  // Unbind context for the current thread
+  eglMakeCurrent(eglGetCurrentDisplay(), EGL_NO_SURFACE, EGL_NO_SURFACE,
+                 EGL_NO_CONTEXT);
+
+  // Destroy it, this should not crash
+  eglFramebuffer.reset();
 }
 
 }  // namespace
