@@ -25,6 +25,7 @@ package {
 
 cc_test {
     name: "XMLParserTest",
+    team: "trendy_team_media_codec_framework",
     test_suites: ["device-tests"],
     gtest: true,
 

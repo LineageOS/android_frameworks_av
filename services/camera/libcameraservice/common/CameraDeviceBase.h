@@ -344,7 +344,8 @@ class CameraDeviceBase : public virtual FrameProducer {
      * Clear the shared streaming request slot.
      * Output lastFrameNumber is the last frame number of the previous streaming request.
      */
-    virtual status_t clearSharedStreamingRequest(int64_t *lastFrameNumber = NULL) = 0;
+    virtual status_t clearSharedStreamingRequest(
+            int clientPid, int64_t *lastFrameNumber = NULL) = 0;
 
     /**
      * In shared session mode, only primary clients can change the capture
