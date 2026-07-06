@@ -34,15 +34,12 @@
 #include <ultrahdr/gainmapmetadata.h>
 
 #include "CompositeStream.h"
-#include <gtest/gtest_prod.h>
 
 namespace android {
 namespace camera3 {
 
 class HeicCompositeStream : public CompositeStream, public Thread,
         public CpuConsumer::FrameAvailableListener {
-    FRIEND_TEST(HeicCompositeStreamTest, BufferSizeValidation);
-
 public:
     HeicCompositeStream(sp<CameraDeviceBase> device,
             wp<hardware::camera2::ICameraDeviceCallbacks> cb);
