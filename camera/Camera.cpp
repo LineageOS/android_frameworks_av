@@ -100,7 +100,7 @@ status_t Camera::unlock()
 }
 
 // pass the Surface to the camera service
-status_t Camera::setPreviewTarget(const sp<SurfaceType>& target) {
+status_t Camera::setPreviewTarget(const sp<Surface>& target) {
     ALOGV("setPreviewTarget(%p)", target.get());
     sp<::android::hardware::ICamera> c = mCamera;
     if (c == 0) return NO_INIT;
@@ -108,7 +108,7 @@ status_t Camera::setPreviewTarget(const sp<SurfaceType>& target) {
     return c->setPreviewTarget(target);
 }
 
-status_t Camera::setVideoTarget(const sp<SurfaceType>& target) {
+status_t Camera::setVideoTarget(const sp<Surface>& target) {
     ALOGV("setVideoTarget(%p)", target.get());
     sp<::android::hardware::ICamera> c = mCamera;
     if (c == 0) return NO_INIT;
@@ -270,7 +270,7 @@ void Camera::setPreviewCallbackFlags(int flag)
     c->setPreviewCallbackFlag(flag);
 }
 
-status_t Camera::setPreviewCallbackTarget(const sp<SurfaceType>& target) {
+status_t Camera::setPreviewCallbackTarget(const sp<Surface>& target) {
     sp<::android::hardware::ICamera> c = mCamera;
     if (c == 0) return NO_INIT;
     return c->setPreviewCallbackTarget(target);

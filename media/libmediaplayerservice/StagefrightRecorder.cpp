@@ -1971,13 +1971,13 @@ status_t StagefrightRecorder::setupCameraSource(
 
         mCameraSourceTimeLapse = CameraSourceTimeLapse::CreateFromCamera(
                 mCamera, mCameraProxy, mCameraId, clientName, uid, pid, videoSize, mFrameRate,
-                mediaflagtools::mediaSurfaceToCameraSurfaceType(mPreviewSurface),
+                mediaflagtools::surfaceTypeToSurface(mPreviewSurface),
                 std::llround(1e6 / mCaptureFps));
         *cameraSource = mCameraSourceTimeLapse;
     } else {
         *cameraSource = CameraSource::CreateFromCamera(
                 mCamera, mCameraProxy, mCameraId, clientName, uid, pid, videoSize, mFrameRate,
-                mediaflagtools::mediaSurfaceToCameraSurfaceType(mPreviewSurface));
+                mediaflagtools::surfaceTypeToSurface(mPreviewSurface));
     }
     mCamera.clear();
     mCameraProxy.clear();

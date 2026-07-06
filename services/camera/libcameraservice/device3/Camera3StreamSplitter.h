@@ -29,10 +29,6 @@
 #include <utils/StrongPointer.h>
 #include <utils/Timers.h>
 
-#include "Flags.h"
-
-#if USE_NEW_STREAM_SPLITTER  // trying to do this for each change would be a huge hassle.
-
 #define SP_LOGV(x, ...) ALOGV("[%s] " x, mConsumerName.c_str(), ##__VA_ARGS__)
 #define SP_LOGD(x, ...) ALOGD("[%s] " x, mConsumerName.c_str(), ##__VA_ARGS__)
 #define SP_LOGI(x, ...) ALOGI("[%s] " x, mConsumerName.c_str(), ##__VA_ARGS__)
@@ -284,4 +280,4 @@ private:
 
 } // namespace android
 
-#endif  // USE_NEW_STREAM_SPLITTER
+

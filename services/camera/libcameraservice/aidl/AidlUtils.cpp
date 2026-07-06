@@ -25,7 +25,6 @@
 #include <camera/StringUtils.h>
 #include <com_android_internal_camera_flags.h>
 #include <device3/Camera3StreamInterface.h>
-#include <gui/Flags.h>  // remove with WB_LIBCAMERASERVICE_WITH_DEPENDENCIES
 #include <gui/bufferqueue/1.0/H2BGraphicBufferProducer.h>
 #include <mediautils/AImageReaderUtils.h>
 #include "utils/Utils.h"
@@ -83,20 +82,15 @@ int32_t convertFromAidl(SStreamConfigurationMode streamConfigurationMode) {
 }
 
 UOutputConfiguration convertFromAidl(const SOutputConfiguration &src) {
-    std::vector<ParcelableSurfaceType> pSurfaces;
+    std::vector<view::Surface> pSurfaces;
     if (!src.surfaces.empty()) {
         auto& surfaces = src.surfaces;
         pSurfaces.reserve(surfaces.size());
 
         for (auto& sSurface : surfaces) {
-            ParcelableSurfaceType pSurface;
-#if WB_LIBCAMERASERVICE_WITH_DEPENDENCIES
+            view::Surface pSurface;
             pSurface.graphicBufferProducer = Surface::getIGraphicBufferProducer(sSurface.get());
             if (pSurface.isEmpty()) {
-#else
-            pSurface = Surface::getIGraphicBufferProducer(sSurface.get());
-            if (pSurface == nullptr) {
-#endif
                 ALOGE("%s: ANativeWindow (%p) not backed by a Surface.", __FUNCTION__,
                       sSurface.get());
                 continue;
@@ -123,13 +117,9 @@ UOutputConfiguration convertFromAidl(const SOutputConfiguration &src) {
                 continue;
             }
 
-#if WB_LIBCAMERASERVICE_WITH_DEPENDENCIES
-            view::Surface viewSurface;
-            viewSurface.graphicBufferProducer = new H2BGraphicBufferProducer(igbp);
-            pSurfaces.push_back(viewSurface);
-#else
-            pSurfaces.push_back(new H2BGraphicBufferProducer(igbp));
-#endif
+            view::Surface pSurface;
+            pSurface.graphicBufferProducer = new H2BGraphicBufferProducer(igbp);
+            pSurfaces.push_back(pSurface);
             native_handle_delete(nh);
         }
     }
@@ -140,7 +130,6 @@ UOutputConfiguration convertFromAidl(const SOutputConfiguration &src) {
         // We need to query these here since vendor clients are forbidden by sepolicy
         // to talk to some consumer processes such as an app which may be passing a preview
         // surface to a HAL process which uses the VNDK interface.
-#if WB_LIBCAMERASERVICE_WITH_DEPENDENCIES
         if (pSurfaces[0].graphicBufferProducer->query(NATIVE_WINDOW_FORMAT, &format) != OK) {
             ALOGE("%s: NATIVE_WINDOW_FORMAT query failed", __FUNCTION__);
         }
@@ -154,20 +143,6 @@ UOutputConfiguration convertFromAidl(const SOutputConfiguration &src) {
         if (pSurfaces[0].graphicBufferProducer->query(NATIVE_WINDOW_HEIGHT, &height) != OK) {
             ALOGE("%s: NATIVE_WINDOW_HEIGHT query failed", __FUNCTION__);
         }
-#else
-        if (pSurfaces[0]->query(NATIVE_WINDOW_FORMAT, &format) != OK) {
-            ALOGE("%s: NATIVE_WINDOW_FORMAT query failed", __FUNCTION__);
-        }
-        if (pSurfaces[0]->query(NATIVE_WINDOW_DEFAULT_DATASPACE, &dataSpace) != OK) {
-            ALOGE("%s: NATIVE_WINDOW_DEFAULT_DATASPACE query failed", __FUNCTION__);
-        }
-        if (pSurfaces[0]->query(NATIVE_WINDOW_WIDTH, &width) != OK) {
-            ALOGE("%s: NATIVE_WINDOW_WIDTH query failed", __FUNCTION__);
-        }
-        if (pSurfaces[0]->query(NATIVE_WINDOW_HEIGHT, &height) != OK) {
-            ALOGE("%s: NATIVE_WINDOW_HEIGHT query failed", __FUNCTION__);
-        }
-#endif
     }
     UOutputConfiguration outputConfiguration(
             pSurfaces, convertFromAidl(src.rotation), src.physicalCameraId, src.windowGroupId,

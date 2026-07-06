@@ -226,35 +226,25 @@ binder::Status CameraDeviceClient::submitRequest(
     return submitRequestList(requestList, streaming, submitInfo);
 }
 
-status_t CameraDeviceClient::getSurfaceKey(ParcelableSurfaceType surface, SurfaceKey* out) const {
-#if WB_LIBCAMERASERVICE_WITH_DEPENDENCIES
+status_t CameraDeviceClient::getSurfaceKey(view::Surface surface, SurfaceKey* out) const {
     auto ret = surface.getUniqueId(out);
     if (ret != OK) {
         ALOGE("%s: Camera %s: Could not getUniqueId.", __FUNCTION__, mCameraIdStr.c_str());
         return ret;
     }
     return OK;
-#else
-    *out = IInterface::asBinder(surface);
-    return OK;
-#endif
 }
 
 status_t CameraDeviceClient::getSurfaceKey(sp<Surface> surface, SurfaceKey* out) const {
-#if WB_LIBCAMERASERVICE_WITH_DEPENDENCIES
     auto ret = surface->getUniqueId(out);
     if (ret != OK) {
         ALOGE("%s: Camera %s: Could not getUniqueId.", __FUNCTION__, mCameraIdStr.c_str());
         return ret;
     }
     return OK;
-#else
-    *out = IInterface::asBinder(surface->getIGraphicBufferProducer());
-    return OK;
-#endif
 }
 
-binder::Status CameraDeviceClient::insertSurfaceLocked(const ParcelableSurfaceType& surface,
+binder::Status CameraDeviceClient::insertSurfaceLocked(const view::Surface& surface,
         SurfaceMap* outSurfaceMap, Vector<int32_t>* outputStreamIds, int32_t *currentStreamId) {
     int compositeIdx;
     SurfaceKey surfaceKey;
@@ -496,11 +486,7 @@ binder::Status CameraDeviceClient::submitRequestList(
                 if (surface == 0) continue;
 
                 int32_t streamId;
-#if WB_LIBCAMERASERVICE_WITH_DEPENDENCIES
-                ParcelableSurfaceType surface_type = view::Surface::fromSurface(surface);
-#else
-                ParcelableSurfaceType surface_type = surface->getIGraphicBufferProducer();
-#endif
+                view::Surface surface_type = view::Surface::fromSurface(surface);
                 res = insertSurfaceLocked(surface_type, &surfaceMap, &outputStreamIds, &streamId);
                 if (!res.isOk()) {
                     return res;
@@ -1235,7 +1221,7 @@ binder::Status CameraDeviceClient::createStreamLocked(
         }
     }
 
-    const std::vector<ParcelableSurfaceType>& surfaces = outputConfiguration.getSurfaces();
+    const std::vector<view::Surface>& surfaces = outputConfiguration.getSurfaces();
     size_t numSurfaces = surfaces.size();
     bool deferredConsumer = outputConfiguration.isDeferred();
     bool isShared = outputConfiguration.isShared();
@@ -1302,7 +1288,7 @@ binder::Status CameraDeviceClient::createStreamLocked(
         sp<Surface> outSurface;
         res = SessionConfigurationUtils::createConfiguredSurface(streamInfo,
                 isStreamInfoValid, outputConfiguration, outSurface,
-                flagtools::convertParcelableSurfaceTypeToSurface(surface), mCameraIdStr,
+                surface.toSurface(), mCameraIdStr,
                 mDevice->info(), mDevice->infoPhysical(physicalCameraId), sensorPixelModesUsed,
                 dynamicRangeProfile, streamUseCase, timestampBase, mirrorMode, colorSpace,
                 /*respectSurfaceSize*/false, multiResMode);
@@ -1404,13 +1390,8 @@ binder::Status CameraDeviceClient::createStreamLocked(
     } else {
         int i = 0;
         for (auto& surfaceKey : surfaceKeys) {
-#if WB_LIBCAMERASERVICE_WITH_DEPENDENCIES
             ALOGV("%s: mStreamMap add surfaceKey %" PRIu64 " streamId %d, surfaceId %d",
                   __FUNCTION__, surfaceKey, streamId, surfaceIds[i]);
-#else
-            ALOGV("%s: mStreamMap add surfaceKey %p streamId %d, surfaceId %d",
-                    __FUNCTION__, surfaceKey.get(), streamId, surfaceIds[i]);
-#endif
             mStreamMap.add(surfaceKey, StreamSurfaceId(streamId, surfaceIds[i]));
             i++;
         }
@@ -1684,7 +1665,7 @@ binder::Status CameraDeviceClient::updateOutputConfigurationLocked(int streamId,
     }
 
     bool replaceEnabled = replaceSurface && flags::seamless_transitions();
-    const std::vector<ParcelableSurfaceType>& surfaces = outputConfiguration.getSurfaces();
+    const std::vector<view::Surface>& surfaces = outputConfiguration.getSurfaces();
     const std::string& physicalCameraId = outputConfiguration.getPhysicalCameraId();
 
     if (!replaceEnabled) {
@@ -1725,7 +1706,7 @@ binder::Status CameraDeviceClient::updateOutputConfigurationLocked(int streamId,
     std::vector<SurfaceKey> removedOutputs;
     std::vector<SurfaceHolder> newOutputs;
     std::vector<OutputStreamInfo> streamInfos;
-    KeyedVector<SurfaceKey, ParcelableSurfaceType> newOutputsMap;
+    KeyedVector<SurfaceKey, view::Surface> newOutputsMap;
     for (auto& surface : surfaces) {
         SurfaceKey surfaceKey;
         status_t ret = getSurfaceKey(surface, &surfaceKey);
@@ -1769,7 +1750,7 @@ binder::Status CameraDeviceClient::updateOutputConfigurationLocked(int streamId,
         int mirrorMode = outputConfiguration.getMirrorMode(newOutputsMap.valueAt(i));
         res = SessionConfigurationUtils::createConfiguredSurface(
                 outInfo, /*isStreamInfoValid*/ false, outputConfiguration, outSurface,
-                flagtools::convertParcelableSurfaceTypeToSurface(newOutputsMap.valueAt(i)),
+                newOutputsMap.valueAt(i).toSurface(),
                 mCameraIdStr, mDevice->info(), mDevice->infoPhysical(physicalCameraId),
                 sensorPixelModesUsed, dynamicRangeProfile, streamUseCase, timestampBase,
                 mirrorMode, colorSpace, /*respectSurfaceSize*/ false, multiResMode);
@@ -2170,7 +2151,7 @@ binder::Status CameraDeviceClient::finalizeOutputConfigurations(int32_t streamId
                 "OutputConfiguration isn't valid!");
     }
 
-    const std::vector<ParcelableSurfaceType>& surfaces = outputConfiguration.getSurfaces();
+    const std::vector<view::Surface>& surfaces = outputConfiguration.getSurfaces();
     const std::string& physicalId = outputConfiguration.getPhysicalCameraId();
 
     if (surfaces.size() == 0) {
@@ -2244,7 +2225,7 @@ binder::Status CameraDeviceClient::finalizeOutputConfigurations(int32_t streamId
         int mirrorMode = outputConfiguration.getMirrorMode(surface);
         res = SessionConfigurationUtils::createConfiguredSurface(
                 mStreamInfoMap[streamId], true /*isStreamInfoValid*/, outputConfiguration,
-                outSurface, flagtools::convertParcelableSurfaceTypeToSurface(surface),
+                outSurface, surface.toSurface(),
                 mCameraIdStr, mDevice->info(), mDevice->infoPhysical(physicalId),
                 sensorPixelModesUsed, dynamicRangeProfile, streamUseCase, timestampBase,
                 mirrorMode, colorSpace, /*respectSurfaceSize*/ false, multiResMode);
@@ -2287,13 +2268,8 @@ binder::Status CameraDeviceClient::finalizeOutputConfigurations(int32_t streamId
                 return STATUS_ERROR(CameraService::ERROR_INVALID_OPERATION,
                                     "Could not get the SurfaceKey");
             }
-#if WB_LIBCAMERASERVICE_WITH_DEPENDENCIES
             ALOGV("%s: mStreamMap add surface_key %" PRIu64 " streamId %d, surfaceId %d",
                   __FUNCTION__, surfaceKey, streamId, consumerSurfaceIds[i]);
-#else
-            ALOGV("%s: mStreamMap add surface_key %p streamId %d, surfaceId %d", __FUNCTION__,
-                    surfaceKey.get(), streamId, consumerSurfaceIds[i]);
-#endif
             mStreamMap.add(surfaceKey, StreamSurfaceId(streamId, consumerSurfaceIds[i]));
         }
         if (deferredStreamIndex != NAME_NOT_FOUND) {
@@ -2479,11 +2455,7 @@ binder::Status CameraDeviceClient::switchToOffline(
         bool isCompositeStream = false;
 
         for (const auto& surface : mConfiguredOutputs.valueAt(index).getSurfaces()) {
-#if WB_LIBCAMERASERVICE_WITH_DEPENDENCIES
             sp<Surface> s = surface.toSurface();
-#else
-            sp<Surface> s = new Surface(surface, false /*controlledByApp*/);
-#endif
             isCompositeStream = camera3::DepthCompositeStream::isDepthCompositeStream(s) ||
                                 camera3::HeicCompositeStream::isHeicCompositeStream(
                                         s, mDevice->isCompositeHeicDisabled(),

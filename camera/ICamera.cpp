@@ -34,14 +34,10 @@ namespace hardware {
 enum {
     DISCONNECT = IBinder::FIRST_CALL_TRANSACTION,
     SET_PREVIEW_TARGET,
-#if WB_LIBCAMERASERVICE_WITH_DEPENDENCIES
     SET_PREVIEW_TARGET_SURFACE,
-#endif
     SET_PREVIEW_CALLBACK_FLAG,
     SET_PREVIEW_CALLBACK_TARGET,
-#if WB_LIBCAMERASERVICE_WITH_DEPENDENCIES
     SET_PREVIEW_CALLBACK_TARGET_SURFACE,
-#endif
     START_PREVIEW,
     STOP_PREVIEW,
     AUTO_FOCUS,
@@ -60,9 +56,7 @@ enum {
     RELEASE_RECORDING_FRAME,
     SET_VIDEO_BUFFER_MODE,
     SET_VIDEO_BUFFER_TARGET,
-#if WB_LIBCAMERASERVICE_WITH_DEPENDENCIES
     SET_VIDEO_BUFFER_TARGET_SURFACE,
-#endif
     RELEASE_RECORDING_FRAME_HANDLE,
     RELEASE_RECORDING_FRAME_HANDLE_BATCH,
     SET_AUDIO_RESTRICTION,
@@ -89,19 +83,13 @@ public:
     }
 
     // pass the Surface to the camera service
-    status_t setPreviewTarget(const sp<SurfaceType>& target) {
+    status_t setPreviewTarget(const sp<Surface>& target) {
         ALOGV("setPreviewTarget");
         Parcel data, reply;
         data.writeInterfaceToken(ICamera::getInterfaceDescriptor());
-#if WB_LIBCAMERASERVICE_WITH_DEPENDENCIES
         view::Surface viewSurfaceProducer = view::Surface::fromSurface(target);
         data.writeParcelable(viewSurfaceProducer);
         remote()->transact(SET_PREVIEW_TARGET_SURFACE, data, &reply);
-#else
-        sp<IBinder> b(IInterface::asBinder(target));
-        data.writeStrongBinder(b);
-        remote()->transact(SET_PREVIEW_TARGET, data, &reply);
-#endif
         return reply.readInt32();
     }
 
@@ -116,19 +104,13 @@ public:
         remote()->transact(SET_PREVIEW_CALLBACK_FLAG, data, &reply);
     }
 
-    status_t setPreviewCallbackTarget(const sp<SurfaceType>& target) {
+    status_t setPreviewCallbackTarget(const sp<Surface>& target) {
         ALOGV("setPreviewCallbackTarget");
         Parcel data, reply;
         data.writeInterfaceToken(ICamera::getInterfaceDescriptor());
-#if WB_LIBCAMERASERVICE_WITH_DEPENDENCIES
         view::Surface viewCallbackProducer = view::Surface::fromSurface(target);
         data.writeParcelable(viewCallbackProducer);
         remote()->transact(SET_PREVIEW_CALLBACK_TARGET_SURFACE, data, &reply);
-#else
-        sp<IBinder> b(IInterface::asBinder(target));
-        data.writeStrongBinder(b);
-        remote()->transact(SET_PREVIEW_CALLBACK_TARGET, data, &reply);
-#endif
         return reply.readInt32();
     }
 
@@ -344,19 +326,13 @@ public:
         return reply.readInt32();
     }
 
-    status_t setVideoTarget(const sp<SurfaceType>& target) {
+    status_t setVideoTarget(const sp<Surface>& target) {
         ALOGV("setVideoTarget");
         Parcel data, reply;
         data.writeInterfaceToken(ICamera::getInterfaceDescriptor());
-#if WB_LIBCAMERASERVICE_WITH_DEPENDENCIES
         view::Surface viewSurfaceProducer = view::Surface::fromSurface(target);
         data.writeParcelable(viewSurfaceProducer);
         remote()->transact(SET_VIDEO_BUFFER_TARGET_SURFACE, data, &reply);
-#else
-        sp<IBinder> b(IInterface::asBinder(target));
-        data.writeStrongBinder(b);
-        remote()->transact(SET_VIDEO_BUFFER_TARGET, data, &reply);
-#endif
         return reply.readInt32();
     }
 };
@@ -381,15 +357,10 @@ status_t BnCamera::onTransact(
             CHECK_INTERFACE(ICamera, data, reply);
             sp<IGraphicBufferProducer> st =
                 interface_cast<IGraphicBufferProducer>(data.readStrongBinder());
-#if WB_LIBCAMERASERVICE_WITH_DEPENDENCIES
             sp<Surface> sp = new Surface(st);
             reply->writeInt32(setPreviewTarget(sp));
-#else
-            reply->writeInt32(setPreviewTarget(st));
-#endif
             return NO_ERROR;
         } break;
-#if WB_LIBCAMERASERVICE_WITH_DEPENDENCIES
         case SET_PREVIEW_TARGET_SURFACE: {
             ALOGV("SET_PREVIEW_TARGET_SURFACE");
             CHECK_INTERFACE(ICamera, data, reply);
@@ -399,7 +370,6 @@ status_t BnCamera::onTransact(
             reply->writeInt32(setPreviewTarget(st));
             return NO_ERROR;
         } break;
-#endif
         case SET_PREVIEW_CALLBACK_FLAG: {
             ALOGV("SET_PREVIEW_CALLBACK_TYPE");
             CHECK_INTERFACE(ICamera, data, reply);
@@ -412,15 +382,10 @@ status_t BnCamera::onTransact(
             CHECK_INTERFACE(ICamera, data, reply);
             sp<IGraphicBufferProducer> cp =
                 interface_cast<IGraphicBufferProducer>(data.readStrongBinder());
-#if WB_LIBCAMERASERVICE_WITH_DEPENDENCIES
             sp<Surface> sp = new Surface(cp);
             reply->writeInt32(setPreviewCallbackTarget(sp));
-#else
-            reply->writeInt32(setPreviewCallbackTarget(cp));
-#endif
             return NO_ERROR;
         }
-#if WB_LIBCAMERASERVICE_WITH_DEPENDENCIES
         case SET_PREVIEW_CALLBACK_TARGET_SURFACE: {
             ALOGV("SET_PREVIEW_CALLBACK_TARGET_SURFACE");
             CHECK_INTERFACE(ICamera, data, reply);
@@ -430,7 +395,6 @@ status_t BnCamera::onTransact(
             reply->writeInt32(setPreviewCallbackTarget(cp));
             return NO_ERROR;
         }
-#endif
         case START_PREVIEW: {
             ALOGV("START_PREVIEW");
             CHECK_INTERFACE(ICamera, data, reply);
@@ -563,15 +527,10 @@ status_t BnCamera::onTransact(
             CHECK_INTERFACE(ICamera, data, reply);
             sp<IGraphicBufferProducer> st =
                 interface_cast<IGraphicBufferProducer>(data.readStrongBinder());
-#if WB_LIBCAMERASERVICE_WITH_DEPENDENCIES
             sp<Surface> sp = new Surface(st);
             reply->writeInt32(setVideoTarget(sp));
-#else
-            reply->writeInt32(setVideoTarget(st));
-#endif
             return NO_ERROR;
         } break;
-#if WB_LIBCAMERASERVICE_WITH_DEPENDENCIES
         case SET_VIDEO_BUFFER_TARGET_SURFACE: {
             ALOGV("SET_VIDEO_BUFFER_TARGET_SURFACE");
             CHECK_INTERFACE(ICamera, data, reply);
@@ -581,7 +540,6 @@ status_t BnCamera::onTransact(
             reply->writeInt32(setVideoTarget(cp));
             return NO_ERROR;
         } break;
-#endif
         case SET_AUDIO_RESTRICTION: {
             CHECK_INTERFACE(ICamera, data, reply);
             auto mode = static_cast<camera2::ICameraDeviceUser::AudioRestriction>(

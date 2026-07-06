@@ -20,12 +20,7 @@
 #include <string>
 #include "system/graphics-base-v1.0.h"
 
-#include <gui/Flags.h>  // remove with WB_LIBCAMERASERVICE_WITH_DEPENDENCIES
-#if WB_LIBCAMERASERVICE_WITH_DEPENDENCIES
 #include <gui/view/Surface.h>
-#else
-#include <gui/IGraphicBufferProducer.h>
-#endif
 #include <binder/Parcelable.h>
 
 namespace android {
@@ -70,7 +65,7 @@ public:
         MULTI_RES_ON_CONCURRENT = 2,
     };
 
-    const std::vector<ParcelableSurfaceType>& getSurfaces() const;
+    const std::vector<view::Surface>& getSurfaces() const;
     int                        getRotation() const;
     int                        getSurfaceSetID() const;
     int                        getSurfaceType() const;
@@ -84,7 +79,7 @@ public:
     int                        getMultiResMode() const;
     int64_t                    getStreamUseCase() const;
     int                        getTimestampBase() const;
-    int                        getMirrorMode(ParcelableSurfaceType surface) const;
+    int                        getMirrorMode(view::Surface surface) const;
     int                        getMirrorMode() const;
     bool                       useReadoutTimestamp() const;
     int                        getFormat() const;
@@ -111,11 +106,11 @@ public:
     // getSurfaceSetID will be INVALID_SET_ID if error occurred
     OutputConfiguration(const android::Parcel& parcel);
 
-    OutputConfiguration(ParcelableSurfaceType& surface, int rotation,
+    OutputConfiguration(view::Surface& surface, int rotation,
             const std::string& physicalCameraId,
             int surfaceSetID = INVALID_SET_ID, bool isShared = false);
 
-    OutputConfiguration(const std::vector<ParcelableSurfaceType>& surfaces,
+    OutputConfiguration(const std::vector<view::Surface>& surfaces,
                         int rotation, const std::string& physicalCameraId,
                         int surfaceSetID = INVALID_SET_ID,
                         int surfaceType = SURFACE_TYPE_UNKNOWN, int width = 0,
@@ -226,10 +221,8 @@ public:
     bool sensorPixelModesUsedEqual(const OutputConfiguration& other) const;
     bool sensorPixelModesUsedLessThan(const OutputConfiguration& other) const;
     bool surfacesLessThan(const OutputConfiguration& other) const;
-    void addSurface(ParcelableSurfaceType surface) { mSurfaces.push_back(surface); }
-#if not WB_LIBCAMERASERVICE_WITH_DEPENDENCIES
-    void addGraphicProducer(sp<IGraphicBufferProducer> gbp) {addSurface(gbp);}
-#endif
+    void addSurface(view::Surface surface) { mSurfaces.push_back(surface); }
+
     bool mirrorModesEqual(const OutputConfiguration& other) const;
     bool mirrorModesLessThan(const OutputConfiguration& other) const;
     const std::vector<int32_t>& getMirrorModes() const {return mMirrorModeForProducers;}
@@ -258,7 +251,7 @@ public:
 private:
 
     void inferSurfaceProperties();
-    std::vector<ParcelableSurfaceType>  mSurfaces;
+    std::vector<view::Surface>  mSurfaces;
     int                        mRotation;
     int                        mSurfaceSetID;
     int                        mSurfaceType;

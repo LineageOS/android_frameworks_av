@@ -27,7 +27,6 @@
 #include <camera/CameraParameters.h>
 #include <camera/CameraUtils.h>
 #include <camera/StringUtils.h>
-#include <gui/Flags.h>
 #include <gui/Surface.h>
 #include <gui/SurfaceComposerClient.h>
 #include <utils/Errors.h>
@@ -268,11 +267,7 @@ TEST_F(CameraZSLTests, TestAllPictureSizes) {
 
         previewSurface = surfaceControl->getSurface();
         ASSERT_TRUE(previewSurface != NULL);
-        ASSERT_EQ(NO_ERROR, cameraDevice->setPreviewTarget(previewSurface
-#if !WB_LIBCAMERASERVICE_WITH_DEPENDENCIES
-                                                                   ->getIGraphicBufferProducer()
-#endif
-                                                                   ));
+        ASSERT_EQ(NO_ERROR, cameraDevice->setPreviewTarget(previewSurface));
 
         cameraDevice->setPreviewCallbackFlag(
                 CAMERA_FRAME_CALLBACK_FLAG_CAMCORDER);

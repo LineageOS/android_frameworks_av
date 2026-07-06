@@ -20,7 +20,6 @@
 
 #include <binder/IServiceManager.h>
 #include <camera/StringUtils.h>
-#include <gui/Flags.h>  // remove with WB_LIBCAMERASERVICE_WITH_DEPENDENCIES
 #include <gui/Surface.h>
 #include <inttypes.h>
 #include <system/window.h>
@@ -278,24 +277,16 @@ int64_t CameraServiceProxyWrapper::encodeSessionConfiguration(
             }
 
             // Check 4K
-            const std::vector<ParcelableSurfaceType>& surfaces = config.getSurfaces();
+            const std::vector<view::Surface>& surfaces = config.getSurfaces();
             int32_t width = 0, height = 0;
             if (surfaces.size() > 0) {
-#if WB_LIBCAMERASERVICE_WITH_DEPENDENCIES
                 if (surfaces[0].isEmpty()) {
-#else
-                if (surfaces[0] == nullptr) {
-#endif
                     ALOGE("%s: Failed to query size due to abandoned surface.",
                             __FUNCTION__);
                     return CameraFeatureCombinationStats::CAMERA_FEATURE_UNKNOWN;
                 }
 
-#if WB_LIBCAMERASERVICE_WITH_DEPENDENCIES
                 sp<Surface> surface = surfaces[0].toSurface();
-#else
-                sp<Surface> surface = new Surface(surfaces[0], /*useAsync*/false);
-#endif
                 ANativeWindow *anw = surface.get();
 
                 width = ANativeWindow_getWidth(anw);
