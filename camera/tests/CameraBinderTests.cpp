@@ -741,3 +741,11 @@ TEST_F(CameraClientBinderTest, CheckBinderCaptureRequest) {
     entry = it->settings.find(ANDROID_CONTROL_CAPTURE_INTENT);
     EXPECT_EQ(entry.data.u8[0], intent2);
 }
+
+TEST_F(CameraClientBinderTest, CheckOutputConfigurationNullGraphicBufferProducer) {
+    ParcelableSurfaceType pSurface;
+    OutputConfiguration output(pSurface, /*rotation*/ 0, /*physicalCameraId*/ "");
+
+    EXPECT_EQ(output.getRotation(), 0);
+    EXPECT_EQ(output.getSurfaces().size(), 1u);
+}

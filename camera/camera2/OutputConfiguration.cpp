@@ -382,6 +382,10 @@ void OutputConfiguration::inferSurfaceProperties() {
     }
 
 #if WB_LIBCAMERASERVICE_WITH_DEPENDENCIES
+    if (mSurfaces[0].graphicBufferProducer.get() == nullptr) {
+        ALOGE("%s: Invalid graphic buffer producer!", __FUNCTION__);
+        return;
+    }
     if (mSurfaces[0].graphicBufferProducer->query(NATIVE_WINDOW_FORMAT, &mFormat) != OK) {
         ALOGE("%s: NATIVE_WINDOW_FORMAT query failed", __FUNCTION__);
     }
