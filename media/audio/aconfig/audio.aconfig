@@ -195,6 +195,13 @@ flag {
 }
 
 flag {
+    name: "sticky_mute_on_pc"
+    namespace: "media_audio"
+    description: "Disable automatic unmute on accessory plug or full-volume device connection on PC."
+    bug: "419559669"
+}
+
+flag {
     name: "stream_assistant_not_aliased_to_music"
     namespace: "media_audio"
     description: "By default STREAM_ASSISTANT is not aliased to STREAM_MUSIC"
