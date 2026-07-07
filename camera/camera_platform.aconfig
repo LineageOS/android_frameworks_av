@@ -403,3 +403,13 @@ flag {
         purpose: PURPOSE_FEATURE
     }
 }
+
+flag {
+    namespace: "camera_platform"
+    name: "remove_single_camera_compat_treatment"
+    description: "Remove single camera compatibility treatment"
+    bug: "524455565"
+    metadata {
+        purpose: PURPOSE_FEATURE
+    }
+}
