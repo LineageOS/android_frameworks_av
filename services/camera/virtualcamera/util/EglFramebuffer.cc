@@ -52,7 +52,9 @@ GLenum getTextureTarget(const uint32_t format) {
 
 EglFrameBuffer::EglFrameBuffer(EGLDisplay display,
                                std::shared_ptr<AHardwareBuffer> hwBuffer)
-    : mHardwareBuffer(hwBuffer), mEglDisplay(display) {
+    : mHardwareBuffer(hwBuffer),
+      mEglDisplay(display),
+      mEglContext(eglGetCurrentContext()) {
   if (hwBuffer == nullptr) {
     ALOGE("Cannot construct EglFramebuffer from null hwBuffer");
     return;
@@ -97,6 +99,28 @@ EglFrameBuffer::EglFrameBuffer(EGLDisplay display,
 }
 
 EglFrameBuffer::~EglFrameBuffer() {
+  EGLContext prevContext = eglGetCurrentContext();
+  EGLSurface prevDrawSurface = eglGetCurrentSurface(EGL_DRAW);
+  EGLSurface prevReadSurface = eglGetCurrentSurface(EGL_READ);
+  bool contextSwitched = false;
+
+  if (prevContext != mEglContext && mEglContext != EGL_NO_CONTEXT) {
+    if (!eglMakeCurrent(mEglDisplay, EGL_NO_SURFACE, EGL_NO_SURFACE,
+                        mEglContext)) {
+      ALOGE(
+          "Failed to make EGL context current to destroy EglFramebuffer "
+          "resources. Error: %#x",
+          eglGetError());
+      // If we fail to make the context current (e.g. because it is actively
+      // current on another thread), we must return early. Proceeding to destroy
+      // resources without a valid context causes a hard driver crash.
+      // This failure path intentionally leaks the EGL image, texture, and
+      // framebuffer objects to prevent the fault.
+      return;
+    }
+    contextSwitched = true;
+  }
+
   if (mFramebufferId != 0) {
     glDeleteFramebuffers(1, &mFramebufferId);
   }
@@ -105,6 +129,10 @@ EglFrameBuffer::~EglFrameBuffer() {
   }
   if (mEglImageKhr != EGL_NO_IMAGE_KHR) {
     eglDestroyImageKHR(mEglDisplay, mEglImageKhr);
+  }
+
+  if (contextSwitched) {
+    eglMakeCurrent(mEglDisplay, prevDrawSurface, prevReadSurface, prevContext);
   }
 }
 
