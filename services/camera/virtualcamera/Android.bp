@@ -31,13 +31,16 @@ cc_defaults {
     ],
     static_libs: [
         "android.hardware.camera.common-V1-ndk",
-        "android.hardware.camera.common@1.0-helper",
+        "android.hardware.camera.common-helper",
         "android.hardware.camera.device-V2-ndk",
         "android.hardware.camera.metadata-V2-ndk",
         "android.hardware.camera.provider-V2-ndk",
         "libaidlcommonsupport",
         "libyuv",
         "virtual_camera_service_aidl-ndk",
+    ],
+    ldflags: [
+        "-Wl,--exclude-libs,android.hardware.camera.common-helper.a",
     ],
     cflags: [
         "-DANDROID_UTILS_REF_BASE_DISABLE_IMPLICIT_CONSTRUCTION",
