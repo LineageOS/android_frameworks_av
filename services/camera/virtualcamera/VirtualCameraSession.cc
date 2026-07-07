@@ -189,7 +189,9 @@ HalStream getHalStream(const Stream& stream) {
                    static_cast<uint64_t>(BufferUsage::CPU_WRITE_OFTEN);
 
   if (isYuvTargetExtensionSupported()) {
-    usage |= static_cast<uint64_t>(BufferUsage::GPU_RENDER_TARGET);
+    if (halStream.overrideFormat != PixelFormat::BLOB) {
+      usage |= static_cast<uint64_t>(BufferUsage::GPU_RENDER_TARGET);
+    }
   } else if (flags::virtual_camera_yuv_target_extension_fallback()) {
     // If we are in CPU fallback mode, we should NOT have GPU_RENDER_TARGET
     // for YUV/BLOB streams, as minigbm might reject it when combined with
