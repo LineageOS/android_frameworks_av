@@ -27,6 +27,7 @@ package {
 
 cc_test {
     name: "ID3Test",
+    team: "trendy_team_android_media_solutions_playback",
     test_suites: ["device-tests"],
     gtest: true,
 
