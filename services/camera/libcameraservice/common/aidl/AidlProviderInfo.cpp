@@ -668,12 +668,10 @@ AidlProviderInfo::AidlDeviceInfo3::AidlDeviceInfo3(
                 __FUNCTION__, strerror(-res), res);
     }
 
-    if (flags::color_temperature()) {
-        res = addColorCorrectionAvailableModesTag(mCameraCharacteristics);
-        if (OK != res) {
-            ALOGE("%s: Unable to add COLOR_CORRECTION_AVAILABLE_MODES tag: %s (%d)",
-                    __FUNCTION__, strerror(-res), res);
-        }
+    res = addColorCorrectionAvailableModesTag(mCameraCharacteristics);
+    if (OK != res) {
+        ALOGE("%s: Unable to add COLOR_CORRECTION_AVAILABLE_MODES tag: %s (%d)",
+                __FUNCTION__, strerror(-res), res);
     }
 
     if (flags::ae_priority()) {
@@ -788,12 +786,10 @@ AidlProviderInfo::AidlDeviceInfo3::AidlDeviceInfo3(
                 return;
             }
 
-            if (flags::color_temperature()) {
-                res = addColorCorrectionAvailableModesTag(mPhysicalCameraCharacteristics[id]);
-                if (OK != res) {
-                    ALOGE("%s: Unable to add COLOR_CORRECTION_AVAILABLE_MODES tag: %s (%d)",
-                            __FUNCTION__, strerror(-res), res);
-                }
+            res = addColorCorrectionAvailableModesTag(mPhysicalCameraCharacteristics[id]);
+            if (OK != res) {
+                ALOGE("%s: Unable to add COLOR_CORRECTION_AVAILABLE_MODES tag: %s (%d)",
+                        __FUNCTION__, strerror(-res), res);
             }
 
             res = addDeviceTypeTag(mPhysicalCameraCharacteristics[id]);
