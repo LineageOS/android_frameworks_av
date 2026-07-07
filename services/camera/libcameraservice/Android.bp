@@ -217,6 +217,7 @@ cc_library {
     header_libs: [
         "libdynamic_depth-internal_headers",
         "libdynamic_depth-public_headers",
+        "libgtest_prod_headers",
         "libmediadrm_headers",
         "libmediametrics_headers",
     ],
