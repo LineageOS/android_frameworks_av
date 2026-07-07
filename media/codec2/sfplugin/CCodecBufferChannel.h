@@ -21,6 +21,8 @@
 #include <deque>
 #include <map>
 #include <memory>
+#include <mutex>
+#include <set>
 #include <vector>
 #include <span>
 
@@ -146,6 +148,29 @@ public:
      * Set parameters.
      */
     status_t setParameters(std::vector<std::unique_ptr<C2Param>> &params);
+
+    /**
+     * Set the indices of local parameters from CCodecConfig.
+     *
+     * These should not include params supported by the codec component.
+     * These can be per-frame or not per-frame.
+     */
+    void setLocalParamIndices(const std::set<C2Param::Index> &indices);
+
+    /**
+     * Gets the current local parameter indices.
+     */
+    std::set<C2Param::Index> getLocalParamIndices();
+
+    /**
+     * Dynamically removes parameters from local indices and clears them from stashed metadata.
+     */
+    void removeLocalParamIndices(const std::set<C2Param::Index> &indices);
+
+    /**
+     * Gets and erases stashed per-frame parameters for a given frame index.
+     */
+    std::vector<std::unique_ptr<C2Param>> getAndErasePerFrameParams(c2_cntr64_t frameIndex);
 
     /**
      * Start queueing buffers to the component. This object should never queue
@@ -369,6 +394,9 @@ private:
     std::shared_ptr<C2BlockPool> mInputAllocator;
     QueueSync mQueueSync;
     std::vector<std::unique_ptr<C2Param>> mParamsToBeSet;
+    std::mutex mParamsToBeSetLock;
+    std::mutex mLocalParamIndicesLock;
+    std::set<C2Param::Index> mLocalParamIndices;
     sp<AMessage> mOutputFormat;
 
     struct Input {
@@ -460,6 +488,12 @@ private:
     std::atomic_bool mTunneled;
 
     std::vector<std::shared_ptr<C2InfoBuffer>> mInfoBuffers;
+
+    struct FrameMetadata {
+        std::vector<std::unique_ptr<C2Param>> params;
+    };
+    std::mutex mPerFrameMetadatasLock;
+    std::map<uint64_t, FrameMetadata> mPerFrameMetadatas;
 };
 
 // Conversion of a c2_status_t value to a status_t value may depend on the

@@ -1185,6 +1185,15 @@ status_t CCodecConfig::initialize(
             addLocalParam(
                     new C2StreamSurfaceScalingInfo::output(0u, VIDEO_SCALING_MODE_SCALE_TO_FIT),
                     C2_PARAMKEY_SURFACE_SCALING_MODE);
+            if (android::media::codec::provider_->agtm_metadata()) {
+                // Need to register both input and output params as local params
+                // so that both container params and bitstream params are able to go through
+                // CCodecConfig utilities like mapping from sdkParam to C2Param.
+                addLocalParam(C2StreamHdrDynamicMetadataInfo::input::AllocUnique(0u, 0u),
+                              C2_PARAMKEY_INPUT_HDR_DYNAMIC_INFO);
+                addLocalParam(C2StreamHdrDynamicMetadataInfo::output::AllocUnique(0u, 0u),
+                              C2_PARAMKEY_OUTPUT_HDR_DYNAMIC_INFO);
+            }
         } else {
             addLocalParam(new C2StreamColorAspectsInfo::input(0u), C2_PARAMKEY_COLOR_ASPECTS);
 
@@ -1314,7 +1323,11 @@ bool CCodecConfig::updateConfiguration(
         if (p && *p) {
             // Allow unsubscribed vendor parameters to go through --- it may be
             // later handled by the format shaper.
-            if (!p->isVendor() && mSubscribedIndices.count(p->index()) == 0) {
+            // Allow per-frame local params to go through, as the order of
+            // per-frame params might be changed.
+            // mCurrentConfig need to sync to the output frame order.
+            if (!p->isVendor() && mSubscribedIndices.count(p->index()) == 0 &&
+                    !(mLocalParams.count(p->index()) && isPerFrameParam(p.get()))) {
                 ALOGV("updateConfiguration: skipped unsubscribed param %08x", p->index());
                 continue;
             }
@@ -1728,9 +1741,10 @@ sp<AMessage> CCodecConfig::getFormatForDomain(const ReflectedParamUpdater::Dict&
             }
             if (!hdrKey.empty()) {
                 msg->setBuffer(hdrKey.c_str(), data);
-                msg->removeEntryAt(msg->findEntryByName(typeKey.c_str()));
-                msg->removeEntryAt(msg->findEntryByName(dataKey.c_str()));
             }
+            // Remove entry for valid/ invalid hdrKey.
+            msg->removeEntryAt(msg->findEntryByName(typeKey.c_str()));
+            msg->removeEntryAt(msg->findEntryByName(dataKey.c_str()));
         }
     }
 
@@ -2024,11 +2038,14 @@ ReflectedParamUpdater::Dict CCodecConfig::getReflectedFormat(const sp<AMessage>&
             hdrKey = HDR_DYNAMIC_METADATA_TYPE_SMPTE_2094_40;
         }
         if (hdrKey != 0) {
-            for (const std::string &prefix : { C2_PARAMKEY_INPUT_HDR_DYNAMIC_INFO,
-                                            C2_PARAMKEY_OUTPUT_HDR_DYNAMIC_INFO }) {
-                params->setInt32((prefix + ".type").c_str(), hdrKey);
-                params->setBuffer((prefix + ".data").c_str(), hdrDynamicInfo);
-            }
+            // Only map it to input port C2Param as components only accept input params.
+            // If the component supports it, the framework will receive output param.
+            // If the component does not support it, it will be converted to output params
+            // by CCodecBufferChannel and kept as local params.
+            params->setInt32((std::string(C2_PARAMKEY_INPUT_HDR_DYNAMIC_INFO) + ".type").c_str(),
+                             hdrKey);
+            params->setBuffer((std::string(C2_PARAMKEY_INPUT_HDR_DYNAMIC_INFO) + ".data").c_str(),
+                              hdrDynamicInfo);
         }
     }
 
@@ -2317,6 +2334,23 @@ const C2Param *CCodecConfig::getConfigParameterValue(C2Param::Index index) const
     } else {
         return it->second.get();
     }
+}
+
+void CCodecConfig::removeLocalParam(const std::set<C2Param::Index> &indices) {
+    for (C2Param::Index index : indices) {
+        mLocalParams.erase(index);
+        mCurrentConfig.erase(index);
+    }
+}
+
+bool CCodecConfig::isPerFrameParam(C2Param::Index index) const {
+    return (uint32_t)index == C2StreamHdrDynamicMetadataInfo::input::PARAM_TYPE ||
+           (uint32_t)index == C2StreamHdrDynamicMetadataInfo::output::PARAM_TYPE;
+}
+
+bool CCodecConfig::isPerFrameParam(const C2Param *param) const {
+    if (!param) return false;
+    return isPerFrameParam(param->index());
 }
 
 status_t CCodecConfig::subscribeToAllVendorParams(
