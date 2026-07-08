@@ -2058,3 +2058,152 @@ TEST_F_WITH_FLAGS(Hal2AidlMapperTest, MultipleDynamicConnectionsWithExclusiveRou
         }
     }
 }
+
+TEST(PositionTrackerTest, MonotonicPositions) {
+    android::PositionTracker tracker;
+    using Descriptor = ::aidl::android::hardware::audio::core::StreamDescriptor;
+    Descriptor::Reply reply;
+
+    reply.status = 0;  // STATUS_OK
+    reply.observable.frames = 100;
+    reply.hardware.frames = 200;
+
+    // Initial update, should be fine (no previous position)
+    auto error = tracker.update(reply);
+    EXPECT_FALSE(error.observable.has_value());
+    EXPECT_FALSE(error.hardware.has_value());
+
+    // Monotonic increase
+    reply.observable.frames = 150;
+    reply.hardware.frames = 250;
+    error = tracker.update(reply);
+    EXPECT_FALSE(error.observable.has_value());
+    EXPECT_FALSE(error.hardware.has_value());
+
+    // Monotonic flat
+    error = tracker.update(reply);
+    EXPECT_FALSE(error.observable.has_value());
+    EXPECT_FALSE(error.hardware.has_value());
+}
+
+TEST(PositionTrackerTest, RetrogradePositions) {
+    android::PositionTracker tracker;
+    using Descriptor = ::aidl::android::hardware::audio::core::StreamDescriptor;
+    Descriptor::Reply reply;
+
+    reply.status = 0;  // STATUS_OK
+    reply.observable.frames = 100;
+    reply.hardware.frames = 200;
+
+    tracker.update(reply);
+
+    // Retrograde observable
+    reply.observable.frames = 90;
+    reply.hardware.frames = 210;
+    auto error = tracker.update(reply);
+    ASSERT_TRUE(error.observable.has_value());
+    EXPECT_EQ(100, error.observable->first);
+    EXPECT_EQ(90, error.observable->second);
+    EXPECT_FALSE(error.hardware.has_value());
+
+    // Retrograde hardware
+    reply.observable.frames = 95;  // monotonic compared to 90
+    reply.hardware.frames = 190;   // retrograde compared to 210
+    error = tracker.update(reply);
+    EXPECT_FALSE(error.observable.has_value());
+    ASSERT_TRUE(error.hardware.has_value());
+    EXPECT_EQ(210, error.hardware->first);
+    EXPECT_EQ(190, error.hardware->second);
+}
+
+TEST(PositionTrackerTest, UnknownPositionsIgnored) {
+    android::PositionTracker tracker;
+    using Descriptor = ::aidl::android::hardware::audio::core::StreamDescriptor;
+    Descriptor::Reply reply;
+
+    reply.status = 0;  // STATUS_OK
+    reply.observable.frames = 100;
+    reply.hardware.frames = 200;
+
+    tracker.update(reply);
+
+    // UNKNOWN positions should not trigger error
+    reply.observable.frames = Descriptor::Position::UNKNOWN;
+    reply.hardware.frames = Descriptor::Position::UNKNOWN;
+    auto error = tracker.update(reply);
+    EXPECT_FALSE(error.observable.has_value());
+    EXPECT_FALSE(error.hardware.has_value());
+
+    // Next valid position compared to the one BEFORE UNKNOWN
+    reply.observable.frames = 110;  // > 100
+    reply.hardware.frames = 210;    // > 200
+    error = tracker.update(reply);
+    EXPECT_FALSE(error.observable.has_value());
+    EXPECT_FALSE(error.hardware.has_value());
+
+    // Now retrograde compared to the one after UNKNOWN
+    reply.observable.frames = 105;  // < 110
+    error = tracker.update(reply);
+    EXPECT_TRUE(error.observable.has_value());
+}
+
+TEST(PositionTrackerTest, RetrogradeOnReset) {
+    android::PositionTracker tracker;
+    using Descriptor = ::aidl::android::hardware::audio::core::StreamDescriptor;
+    Descriptor::Reply reply;
+
+    reply.status = 0;  // STATUS_OK
+    reply.observable.frames = 100;
+    reply.hardware.frames = 200;
+
+    tracker.update(reply);
+
+    // Simulate HAL resetting positions to 0 (which is bad)
+    reply.observable.frames = 0;
+    reply.hardware.frames = 0;
+    auto error = tracker.update(reply);
+    ASSERT_TRUE(error.observable.has_value());
+    EXPECT_EQ(100, error.observable->first);
+    EXPECT_EQ(0, error.observable->second);
+    ASSERT_TRUE(error.hardware.has_value());
+    EXPECT_EQ(200, error.hardware->first);
+    EXPECT_EQ(0, error.hardware->second);
+}
+
+TEST(PositionTrackerTest, IgnorePositionsOnFailedCommand) {
+    android::PositionTracker tracker;
+    using Descriptor = ::aidl::android::hardware::audio::core::StreamDescriptor;
+    Descriptor::Reply reply;
+
+    reply.status = 0;  // STATUS_OK
+    reply.observable.frames = 100;
+    reply.hardware.frames = 200;
+
+    tracker.update(reply);
+
+    // Reply with error status and retrograde positions
+    reply.status = -22;            // STATUS_INVALID_OPERATION
+    reply.observable.frames = 50;  // < 100
+    reply.hardware.frames = 150;   // < 200
+    auto error = tracker.update(reply);
+    // Should NOT report error because status is not OK
+    EXPECT_FALSE(error.observable.has_value());
+    EXPECT_FALSE(error.hardware.has_value());
+
+    // Reply with error status and valid (higher) positions
+    reply.status = -22;
+    reply.observable.frames = 150;  // > 100
+    reply.hardware.frames = 250;    // > 200
+    tracker.update(reply);          // This should not update the last valid positions
+
+    // Reply with OK status and position lower than the one in failed reply (150)
+    // but higher than the last valid one (100).
+    // If the failed reply updated the state, this would be retrograde.
+    // Since it should have been ignored, this should be fine.
+    reply.status = 0;               // STATUS_OK
+    reply.observable.frames = 120;  // 100 < 120 < 150
+    reply.hardware.frames = 220;    // 200 < 220 < 250
+    error = tracker.update(reply);
+    EXPECT_FALSE(error.observable.has_value());
+    EXPECT_FALSE(error.hardware.has_value());
+}

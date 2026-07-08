@@ -1004,6 +1004,19 @@ status_t StreamHalAidl::sendCommand(
             }
             mLastReply = *reply;
             mLastReplyExpirationNs = uptimeNanos() + mLastReplyLifeTimeNs;
+            if (auto error = mPositionTracker.update(*reply);
+                error.observable || error.hardware) {
+                if (error.observable) {
+                    AUGMENT_LOG(E, "retrograde observable position: %lld -> %lld",
+                                (long long)error.observable->first,
+                                (long long)error.observable->second);
+                }
+                if (error.hardware) {
+                    AUGMENT_LOG(E, "retrograde hardware position: %lld -> %lld",
+                                (long long)error.hardware->first,
+                                (long long)error.hardware->second);
+                }
+            }
             if (!mIsInput && reply->status == STATUS_OK) {
                 if (reply->observable.frames != StreamDescriptor::Position::UNKNOWN) {
                     if (command.getTag() == StreamDescriptor::Command::standby &&
@@ -1613,6 +1626,32 @@ status_t StreamInHalAidl::dump(int fd, const Vector<String16>& args) {
     AUGMENT_LOG(D);
     TIME_CHECK();
     return dumpImpl(fd, args, mStream.get());
+}
+
+PositionTracker::PositionError PositionTracker::update(const StreamDescriptor::Reply& reply) {
+    PositionError error;
+
+    if (reply.status != STATUS_OK) {
+        return error;
+    }
+
+    if (reply.observable.frames != StreamDescriptor::Position::UNKNOWN) {
+        if (mLastReportedObservableFrames != StreamDescriptor::Position::UNKNOWN &&
+            reply.observable.frames < mLastReportedObservableFrames) {
+            error.observable = std::make_pair(mLastReportedObservableFrames, reply.observable.frames);
+        }
+        mLastReportedObservableFrames = reply.observable.frames;
+    }
+
+    if (reply.hardware.frames != StreamDescriptor::Position::UNKNOWN) {
+        if (mLastReportedHardwareFrames != StreamDescriptor::Position::UNKNOWN &&
+            reply.hardware.frames < mLastReportedHardwareFrames) {
+            error.hardware = std::make_pair(mLastReportedHardwareFrames, reply.hardware.frames);
+        }
+        mLastReportedHardwareFrames = reply.hardware.frames;
+    }
+
+    return error;
 }
 
 } // namespace android
