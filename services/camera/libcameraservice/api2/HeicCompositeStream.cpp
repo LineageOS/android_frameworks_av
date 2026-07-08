@@ -1870,6 +1870,12 @@ status_t HeicCompositeStream::processCompletedInputFrame(int64_t frameNumber,
         return res;
     }
 
+    if (gb->getWidth() < mMaxHeicBufferSize || gb->getHeight() != 1) {
+        ALOGE("%s: GraphicBuffer size mismatch, width %u (expected %zu), height %u (expected 1)",
+                __FUNCTION__, gb->getWidth(), mMaxHeicBufferSize, gb->getHeight());
+        return BAD_VALUE;
+    }
+
     off_t fSize = lseek(inputFrame.fileFd, 0, SEEK_END);
     if (static_cast<size_t>(fSize) > mMaxHeicBufferSize - sizeof(CameraBlob)) {
         ALOGE("%s: Error: MediaMuxer output size %ld is larger than buffer sizer %zu",
