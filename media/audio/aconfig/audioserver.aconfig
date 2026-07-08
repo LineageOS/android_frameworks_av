@@ -15,16 +15,6 @@ flag {
 }
 
 flag {
-    name: "cap_engine_preferred_device_improvement"
-    namespace: "media_audio"
-    description:
-        "Enables improvements in the CAP engine for preferred audio input and output "
-        "device selection, including sound settings control and Bluetooth A2DP/SCO "
-        "switching behavior."
-    bug: "436398891"
-}
-
-flag {
     name: "capture_offloaded_audio"
     namespace: "media_audio"
     description: "Supports capturing audio which are playing in PCM offload or MMAP."

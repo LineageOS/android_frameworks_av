@@ -18,6 +18,7 @@
 
 package {
     default_applicable_licenses: ["frameworks_av_media_ndk_license"],
+    default_team: "trendy_team_android_media_codec_framework",
 }
 
 // Added automatically by a large-scale-change that took the approach of

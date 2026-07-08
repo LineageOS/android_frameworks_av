@@ -27,6 +27,7 @@ package {
 
 cc_test {
     name: "Mpeg2tsUnitTest",
+    team: "trendy_team_android_media_solutions_playback",
     gtest: true,
     test_suites: ["device-tests"],
 

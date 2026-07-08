@@ -20,6 +20,7 @@
 #include <utils/Log.h>
 #include <utils/Trace.h>
 
+#include <set>
 #include <sstream>
 #include <thread>
 
@@ -2483,6 +2484,24 @@ void CCodec::start() {
             config->mInputSurfaceDataspace = config->mInputSurface->getDataspace();
         }
         buffersBoundToCodec = config->mBuffersBoundToCodec;
+
+        // Track per-frame local parameters by the buffer channel
+        std::set<C2Param::Index> localPerFrameParams;
+        for (const auto &[/* C2Param::Index */ index,
+                          /* std::shared_ptr<C2ParamValidator> */ validator] :
+             config->mLocalParams) {
+            if (config->isPerFrameParam(index)) {
+                localPerFrameParams.insert(index);
+            }
+        }
+        if (android::media::codec::provider_->agtm_metadata()) {
+            // Track dynamic HDR info even if supported by the component because it
+            // may not support AGTM flavor of that metadata.
+            // tricky: only need to track output port param because we will convert the
+            // input port param anyways.
+            localPerFrameParams.insert(C2StreamHdrDynamicMetadataInfo::output::PARAM_TYPE);
+        }
+        mChannel->setLocalParamIndices(localPerFrameParams);
     }
     if (err2 != OK) {
         mCallback->onError(err2, ACTION_CODE_FATAL);
@@ -2997,26 +3016,52 @@ void CCodec::signalSetParameters(const sp<AMessage> &msg) {
     std::vector<std::unique_ptr<C2Param>> configUpdate;
     (void)config->getConfigUpdateFromSdkParams(
             comp, params, Config::IS_PARAM, C2_MAY_BLOCK, &configUpdate);
-    // Prefer to pass parameters to the buffer channel, so they can be synchronized with the frames.
-    // Parameter synchronization is not defined when using input surface. For now, route
-    // these directly to the component.
-    if (config->mInputSurface == nullptr
-            && (property_get_bool("debug.stagefright.ccodec_delayed_params", false)
-                    || comp->getName().find("c2.android.") == 0)) {
-        std::vector<std::unique_ptr<C2Param>> localConfigUpdate;
-        for (const std::unique_ptr<C2Param> &param : configUpdate) {
-            if (param && param->coreIndex().coreIndex() == C2StreamSurfaceScalingInfo::CORE_INDEX) {
-                localConfigUpdate.push_back(C2Param::Copy(*param));
+    // syncParamWithFrame controls whether (when true) we pass the parameters to the
+    // buffer channel so they can be synchronized with the frames.
+    // We don't set it for input surface as the synchronization is not well defined. Otherwise
+    // we set it to true for software codecs or if the OEM sets the below debug property.
+    // (TODO: why)
+    // Even if false, we pass per-frame parameters to the buffer channel so we can
+    // track it on the corresponding output.
+    // Some parameters (surface scaling) we simultaneously set for both buffer channel and
+    // the component directly. (TODO: why)
+    bool syncParamWithFrame =
+            config->mInputSurface == nullptr &&
+            (property_get_bool("debug.stagefright.ccodec_delayed_params", false) ||
+             comp->getName().find("c2.android.") == 0);
+
+    std::vector<std::unique_ptr<C2Param>> perFrameParams;
+    std::vector<std::unique_ptr<C2Param>> configParams;
+    std::vector<std::unique_ptr<C2Param>> localConfigUpdate;
+
+    for (std::unique_ptr<C2Param> &param : configUpdate) {
+        if (param) {
+            C2Param::Index index = param->index();
+            bool isPerFrame = android::media::codec::provider_->agtm_metadata() &&
+                              config->isPerFrameParam(param.get());
+            if (isPerFrame) {
+                perFrameParams.push_back(std::move(param));
+            } else if (syncParamWithFrame) {
+                if (index.coreIndex() == C2StreamSurfaceScalingInfo::CORE_INDEX) {
+                    localConfigUpdate.push_back(C2Param::Copy(*param));
+                }
+                perFrameParams.push_back(std::move(param));
+            } else {
+                configParams.push_back(std::move(param));
             }
         }
-        if (!localConfigUpdate.empty()) {
-            (void)config->setParameters(comp, localConfigUpdate, C2_MAY_BLOCK);
-        }
-        mChannel->setParameters(configUpdate);
-    } else {
+    }
+
+    if (!localConfigUpdate.empty()) {
+        (void)config->setParameters(comp, localConfigUpdate, C2_MAY_BLOCK);
+    }
+    if (!configParams.empty()) {
         sp<AMessage> outputFormat = config->mOutputFormat;
-        (void)config->setParameters(comp, configUpdate, C2_MAY_BLOCK);
+        (void)config->setParameters(comp, configParams, C2_MAY_BLOCK);
         RevertOutputFormatIfNeeded(outputFormat, config->mOutputFormat);
+    }
+    if (!perFrameParams.empty()) {
+        mChannel->setParameters(perFrameParams);
     }
 }
 
@@ -3200,16 +3245,56 @@ void CCodec::onMessageReceived(const sp<AMessage> &msg) {
             {
                 Mutexed<std::unique_ptr<Config>>::Locked configLocked(mConfig);
                 const std::unique_ptr<Config> &config = *configLocked;
+
+                c2_cntr64_t frameIndex = work->input.ordinal.frameIndex;
+                std::vector<std::unique_ptr<C2Param>> localParams =
+                        mChannel->getAndErasePerFrameParams(frameIndex);
+
                 Config::Watcher<C2StreamInitDataInfo::output> initDataWatcher =
                     config->watch<C2StreamInitDataInfo::output>();
                 if (!work->worklets.empty()
                         && (work->worklets.front()->output.flags
                                 & C2FrameData::FLAG_DISCARD_FRAME) == 0) {
+                    // 1. Add local per-frame params into configUpdates.
+                    // The component can overwrite them.
+                    size_t localParamsSize = localParams.size();
+                    std::vector<std::unique_ptr<C2Param>> updates = std::move(localParams);
 
+                    // WORKAROUND: Remove certain invalid HDR infos received.
+                    // Some codecs output invalid HDR infos if it is not in the bitstream.
+                    // E.g. A 72 bytes param with a 8 bytes header and a 64 bytes
+                    // zeroed buffer.
+                    // Note this does not prohibit components from outputting an HDR info
+                    // with a valid type and 0 flexCount to clear sticky HDR infos.
+                    auto isInvalidHdrInfo = [](const C2Param *param) -> bool {
+                        if (!param) {
+                            return false;
+                        }
+                        if (param->index() == C2StreamHdrDynamicMetadataInfo::output::PARAM_TYPE) {
+                            const C2StreamHdrDynamicMetadataInfo::output *hdr =
+                                    C2StreamHdrDynamicMetadataInfo::output::From(param);
+                            if (!hdr || !*hdr) {
+                                return true;
+                            }
+                            if (hdr->flexCount() >= 1 && hdr->m.type_ == 0 && hdr->m.data[0] == 0 &&
+                                    memcmp(&hdr->m.data[1], &hdr->m.data[0], hdr->flexCount() - 1)
+                                            == 0) {
+                                return true;
+                            }
+                        }
+                        return false;
+                    };
+
+                    // 2. Retrieve configUpdates and infos.
                     // copy buffer info to config
-                    std::vector<std::unique_ptr<C2Param>> updates;
                     for (const std::unique_ptr<C2Param> &param
                             : work->worklets.front()->output.configUpdate) {
+                        if (!param || !(*param)) {
+                            continue;
+                        }
+                        if (isInvalidHdrInfo(param.get())) {
+                            continue;
+                        }
                         updates.push_back(C2Param::Copy(*param));
                     }
                     // Check for change in resources required.
@@ -3231,10 +3316,22 @@ void CCodec::onMessageReceived(const sp<AMessage> &msg) {
                     std::vector<std::shared_ptr<C2Buffer>> &outputBuffers =
                         work->worklets.front()->output.buffers;
                     for (const std::shared_ptr<C2Buffer> &buf : outputBuffers) {
+                        // Remove invalid HDR info.
+                        bool invalidHdrInfo = false;
                         for (const std::shared_ptr<const C2Info> &info : buf->info()) {
                             // move all info into output-stream #0 domain
+                            if (!info || info->size() == 0) {
+                                continue;
+                            }
+                            if (isInvalidHdrInfo(info.get())) {
+                                invalidHdrInfo = true;
+                                continue;
+                            }
                             updates.emplace_back(
                                     C2Param::CopyAsStream(*info, true /* output */, stream));
+                        }
+                        if (invalidHdrInfo) {
+                            buf->removeInfo(C2StreamHdrDynamicMetadataInfo::output::PARAM_TYPE);
                         }
 
                         const std::vector<C2ConstGraphicBlock> blocks = buf->data().graphicBlocks();
@@ -3251,10 +3348,66 @@ void CCodec::onMessageReceived(const sp<AMessage> &msg) {
                         ++stream;
                     }
 
+                    // Remove local params from CCodecBufferChannel if received from the component.
+                    // E.g. When the component only supports HDR10+ while claiming support
+                    // DynamicHDRMetadata, CCodecBufferChannel needs to keep the param by default
+                    // in case component does not send the param back.
+                    // Once received the param, remove it from the local param of
+                    // CCodecBufferChannel and empty the queued params to prevent container param
+                    // overwrite component param.
+                    if (updates.size() > localParamsSize) {
+                        std::set<C2Param::Index> channelLocalParams =
+                                mChannel->getLocalParamIndices();
+                        std::set<C2Param::Index> compSupportedLocalIndices;
+                        for (size_t i = localParamsSize; i < updates.size(); ++i) {
+                            if (!updates[i]) {
+                                continue;
+                            }
+                            C2Param::Index index = updates[i]->index();
+                            if (channelLocalParams.count(index)) {
+                                compSupportedLocalIndices.insert(index);
+                            }
+                            // The framework does not support multiple HDR infos now.
+                            // Remove local param C2StreamHdrDynamicMetadataInfo
+                            // if C2StreamHdr10PlusInfo is received.
+                            // E.g. component only supports legacy C2StreamHdr10PlusInfo
+                            // and send it to the framework. The mCurrentConfig keeps both
+                            // C2StreamHdr10PlusInfo and C2StreamHdrDynamicMetadataInfo, but
+                            // only C2StreamHdr10PlusInfo is updated.
+                            // If C2StreamHdrDynamicMetadataInfo is not removed, when mapping
+                            // from C2Param to sdkParam, the zeroed initialized
+                            // C2StreamHdrDynamicMetadataInfo would overwrite C2StreamHdr10PlusInfo
+                            // as it has a greater index value( getFormatForDomain loops in
+                            // the order of param index).
+                            // This cannot be done before codec start running by querying if
+                            // component supports C2StreamHdr10PlusInfo. As the stream might be
+                            // a SMPTE 2094 50 stream instead of a HDR10+ stream.
+                            if ((uint32_t)index == C2StreamHdr10PlusInfo::output::PARAM_TYPE) {
+                                // Remove from mCurrentConfig.
+                                config->removeLocalParam(
+                                        {C2StreamHdrDynamicMetadataInfo::output::PARAM_TYPE});
+                                // Rmove it from updates to prevent it from being added back
+                                for (size_t j = 0; j < localParamsSize; ++j) {
+                                    if (updates[j] && (uint32_t)updates[j]->index() ==
+                                                              C2StreamHdrDynamicMetadataInfo::
+                                                                      output::PARAM_TYPE) {
+                                        updates[j].reset();
+                                    }
+                                }
+                                // Remove from CCodecBufferChannel queued frames
+                                compSupportedLocalIndices.insert(
+                                        C2StreamHdrDynamicMetadataInfo::output::PARAM_TYPE);
+                            }
+                        }
+                        mChannel->removeLocalParamIndices(compSupportedLocalIndices);
+                    }
+
+                    // 3. Update config and outputFormat
                     sp<AMessage> oldFormat = config->mOutputFormat;
                     config->updateConfiguration(updates, config->mOutputDomain);
                     RevertOutputFormatIfNeeded(oldFormat, config->mOutputFormat);
 
+                    // 4. Copy from config
                     // copy standard infos to graphic buffers if not already present (otherwise, we
                     // may overwrite the actual intermediate value with a final value)
                     stream = 0;
