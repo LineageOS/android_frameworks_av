@@ -686,12 +686,10 @@ HidlProviderInfo::HidlDeviceInfo3::HidlDeviceInfo3(
                 __FUNCTION__, strerror(-res), res);
     }
 
-    if (flags::ae_priority()) {
-        res = addAePriorityModeTags();
-        if (OK != res) {
-            ALOGE("%s: Unable to add CONTROL_AE_AVAILABLE_PRIORITY_MODES tag: %s (%d)",
-                    __FUNCTION__, strerror(-res), res);
-        }
+    res = addAePriorityModeTags();
+    if (OK != res) {
+        ALOGE("%s: Unable to add CONTROL_AE_AVAILABLE_PRIORITY_MODES tag: %s (%d)",
+                __FUNCTION__, strerror(-res), res);
     }
 
     if (flags::camera_device_type_api()) {
