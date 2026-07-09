@@ -19,6 +19,7 @@
 
 #include "Configuration.h"
 #include <stdint.h>
+#include <algorithm>
 #include <sys/time.h>
 #include <dlfcn.h>
 
@@ -47,6 +48,7 @@
 #include <AudioPolicyManager.h>
 
 #include <com_android_media_audio.h>
+#include <com_android_media_audioserver.h>
 
 namespace android {
 using binder::Status;
@@ -1185,6 +1187,13 @@ void AudioPolicyService::updateUidStates_l()
             //         OR client has CAPTURE_AUDIO_OUTPUT privileged permission
             if (onlyHotwordActive
                     && canCaptureIfInCallOrCommunication) {
+                allowCapture = true;
+            }
+            // Workaround: permit HOTWORD recording during non-sensitive capture,
+            // regardless of concurrent recording activity.
+            if (com::android::media::audioserver::enable_hotword_concurrent_recording()
+                    && topSensitiveActive == nullptr
+                    && !isInCall) {
                 allowCapture = true;
             }
         } else if (mUidPolicy->isCurrentImeUid(currentUid)) {

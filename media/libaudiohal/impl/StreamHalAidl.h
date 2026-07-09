@@ -19,7 +19,9 @@
 #include <atomic>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string_view>
+#include <utility>
 
 #include <aidl/android/hardware/audio/common/AudioOffloadMetadata.h>
 #include <aidl/android/hardware/audio/core/BpStreamCommon.h>
@@ -39,6 +41,23 @@
 #include "StreamPowerLog.h"
 
 namespace android {
+
+class PositionTracker {
+  public:
+    struct PositionError {
+        std::optional<std::pair<int64_t, int64_t>> observable;
+        std::optional<std::pair<int64_t, int64_t>> hardware;
+    };
+
+    PositionError update(
+            const ::aidl::android::hardware::audio::core::StreamDescriptor::Reply& reply);
+
+  private:
+    int64_t mLastReportedObservableFrames =
+            ::aidl::android::hardware::audio::core::StreamDescriptor::Position::UNKNOWN;
+    int64_t mLastReportedHardwareFrames =
+            ::aidl::android::hardware::audio::core::StreamDescriptor::Position::UNKNOWN;
+};
 
 class StreamContextAidl {
   public:
@@ -358,6 +377,7 @@ class StreamHalAidl : public virtual StreamHalInterface, public ConversionHelper
     std::mutex mLock;
     ::aidl::android::hardware::audio::core::StreamDescriptor::Reply mLastReply GUARDED_BY(mLock);
     int64_t mLastReplyExpirationNs GUARDED_BY(mLock) = 0;
+    PositionTracker mPositionTracker GUARDED_BY(mLock);
     // Cached values of observable positions when the stream last entered certain state.
     // Updated for output streams only.
     StatePositions mStatePositions GUARDED_BY(mLock) = {};

@@ -27,6 +27,7 @@ package {
 
 cc_test {
     name: "mediacodecTest",
+    team: "trendy_team_media_codec_framework",
     gtest: true,
 
     srcs: [
