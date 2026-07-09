@@ -29,6 +29,7 @@ cc_defaults {
         "audiopolicy-types-aidl-cpp",
         "capture_state_listener-aidl-cpp",
         "com.android.media.audio-aconfig-cc",
+        "com.android.media.audioserver-aconfig-cc",
         "framework-permission-aidl-cpp",
         "libactivitymanager_aidl",
         "libaudiobase",

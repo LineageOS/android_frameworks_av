@@ -29,6 +29,15 @@ flag {
 }
 
 flag {
+    name: "enable_hotword_concurrent_recording"
+    namespace: "media_audio"
+    description:
+        "Permit HOTWORD recording regardless of concurrent recording activity, during "
+        "non-sensitive capture."
+    bug: "518719177"
+}
+
+flag {
     name: "fix_input_sharing_logic"
     namespace: "media_audio"
     description:
