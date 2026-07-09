@@ -20,7 +20,6 @@
 #include <string>
 #include <vector>
 
-#include <gui/Flags.h>
 #include <gui/Surface.h>
 #include <utils/RefBase.h>
 #include <utils/String16.h>

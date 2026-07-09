@@ -38,15 +38,10 @@
 #include <memory>
 
 #include "Camera3Stream.h"
-#include "Flags.h"
+
 #include "utils/Utils.h"
 
 #include "Camera3StreamSplitter.h"
-
-// We're relying on a large number of yet-to-be-fully-launched flag dependencies
-// here. So instead of flagging each one, we flag the entire implementation to
-// improve legibility.
-#if USE_NEW_STREAM_SPLITTER
 
 namespace android {
 
@@ -820,4 +815,4 @@ size_t Camera3StreamSplitter::BufferTracker::decrementReferenceCountLocked(size_
 
 } // namespace android
 
-#endif  // USE_NEW_STREAM_SPLITTER
+

@@ -545,7 +545,7 @@ TEST_F(CameraClientBinderTest, CheckBinderCameraDeviceUser) {
         EXPECT_EQ(OK,
                   opaqueConsumer->setDefaultBufferFormat(HAL_PIXEL_FORMAT_IMPLEMENTATION_DEFINED));
 
-        ParcelableSurfaceType pSurface = flagtools::surfaceToParcelableSurfaceType(surface);
+        view::Surface pSurface = view::Surface::fromSurface(surface);
         std::string noPhysicalId;
         OutputConfiguration output(pSurface, /*rotation*/ 0, noPhysicalId);
 
@@ -743,7 +743,7 @@ TEST_F(CameraClientBinderTest, CheckBinderCaptureRequest) {
 }
 
 TEST_F(CameraClientBinderTest, CheckOutputConfigurationNullGraphicBufferProducer) {
-    ParcelableSurfaceType pSurface;
+    view::Surface pSurface;
     OutputConfiguration output(pSurface, /*rotation*/ 0, /*physicalCameraId*/ "");
 
     EXPECT_EQ(output.getRotation(), 0);

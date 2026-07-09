@@ -31,8 +31,6 @@
 #include <utils/Timers.h>
 
 #include <camera/CaptureResult.h>
-#include <gui/Flags.h>
-
 #include "CameraServiceWatchdog.h"
 #include <aidl/android/hardware/camera/device/CameraBlob.h>
 

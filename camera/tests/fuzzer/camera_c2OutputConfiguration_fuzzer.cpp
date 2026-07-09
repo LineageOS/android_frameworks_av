@@ -18,7 +18,6 @@
 #include <camera2/SessionConfiguration.h>
 #include <fuzzer/FuzzedDataProvider.h>
 #include <gui/Surface.h>
-#include <gui/Flags.h>  // remove with WB_LIBCAMERASERVICE_WITH_DEPENDENCIES
 #include <gui/SurfaceComposerClient.h>
 #include "camera2common.h"
 
@@ -37,11 +36,11 @@ class C2OutputConfigurationFuzzer {
   private:
     void invokeC2OutputConfigFuzzer();
     unique_ptr<OutputConfiguration> getC2OutputConfig();
-    sp<SurfaceType> createSurface();
+    sp<Surface> createSurface();
     FuzzedDataProvider* mFDP = nullptr;
 };
 
-sp<SurfaceType> C2OutputConfigurationFuzzer::createSurface() {
+sp<Surface> C2OutputConfigurationFuzzer::createSurface() {
     sp<SurfaceComposerClient> composerClient = new SurfaceComposerClient;
     sp<SurfaceControl> surfaceControl = composerClient->createSurface(
             static_cast<String8>(mFDP->ConsumeRandomLengthString(kMaxBytes).c_str()) /* name */,
@@ -51,7 +50,7 @@ sp<SurfaceType> C2OutputConfigurationFuzzer::createSurface() {
             mFDP->ConsumeIntegral<int32_t>() /* flags */);
     if (surfaceControl) {
         sp<Surface> surface = surfaceControl->getSurface();
-        return flagtools::surfaceToSurfaceType(surface);
+        return surface;
     } else {
         return nullptr;
     }
@@ -68,9 +67,9 @@ unique_ptr<OutputConfiguration> C2OutputConfigurationFuzzer::getC2OutputConfig()
                         string physicalCameraId = mFDP->ConsumeRandomLengthString(kMaxBytes);
                         int32_t surfaceSetID = mFDP->ConsumeIntegral<int32_t>();
                         bool isShared = mFDP->ConsumeBool();
-                        sp<SurfaceType> surface = createSurface();
-                        ParcelableSurfaceType pSurface =
-                            flagtools::convertSurfaceTypeToParcelable(surface);
+                        sp<Surface> surface = createSurface();
+                        view::Surface pSurface =
+                            view::Surface::fromSurface(surface);
                         outputConfiguration = make_unique<OutputConfiguration>(
                                 pSurface, rotation, physicalCameraId, surfaceSetID, isShared);
                     },
@@ -82,11 +81,11 @@ unique_ptr<OutputConfiguration> C2OutputConfigurationFuzzer::getC2OutputConfig()
                         bool isShared = mFDP->ConsumeBool();
                         size_t surfaceSize =
                                 mFDP->ConsumeIntegralInRange<size_t>(kSizeMin, kSizeMax);
-                        vector<ParcelableSurfaceType> surfaces;
+                        vector<view::Surface> surfaces;
                         for (size_t idx = 0; idx < surfaceSize; ++idx) {
-                            sp<SurfaceType> surface = createSurface();
-                            ParcelableSurfaceType pSurface =
-                                flagtools::convertSurfaceTypeToParcelable(surface);
+                            sp<Surface> surface = createSurface();
+                            view::Surface pSurface =
+                                view::Surface::fromSurface(surface);
                             surfaces.push_back(pSurface);
                         }
                         outputConfiguration = make_unique<OutputConfiguration>(
@@ -117,9 +116,9 @@ void C2OutputConfigurationFuzzer::invokeC2OutputConfigFuzzer() {
                 [&]() { outputConfiguration->sensorPixelModesUsedLessThan(*outputConfiguration2); },
                 [&]() { outputConfiguration->getSurfaces(); },
                 [&]() {
-                    sp<SurfaceType> surface = createSurface();
-                    ParcelableSurfaceType pSurface =
-                        flagtools::convertSurfaceTypeToParcelable(surface);
+                    sp<Surface> surface = createSurface();
+                    view::Surface pSurface =
+                        view::Surface::fromSurface(surface);
                     outputConfiguration->addSurface(pSurface);
                 },
                 [&]() { outputConfiguration->getMultiResMode(); },
@@ -127,9 +126,9 @@ void C2OutputConfigurationFuzzer::invokeC2OutputConfigFuzzer() {
                 [&]() { outputConfiguration->getStreamUseCase(); },
                 [&]() { outputConfiguration->getTimestampBase(); },
                 [&]() {
-                    sp<SurfaceType> surface = createSurface();
-                    ParcelableSurfaceType pSurface =
-                        flagtools::convertSurfaceTypeToParcelable(surface);
+                    sp<Surface> surface = createSurface();
+                    view::Surface pSurface =
+                        view::Surface::fromSurface(surface);
                     outputConfiguration->getMirrorMode(pSurface);
                 },
                 [&]() { outputConfiguration->useReadoutTimestamp(); },
