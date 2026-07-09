@@ -474,7 +474,7 @@ status_t Camera3StreamSplitter::attachBufferToOutputs(ANativeWindowBuffer* anb,
             continue;
         }
         if (isOwned) {
-            SP_LOGI("%s: Trying to add already-owned buffer %" PRIu64 " to surface %zu (%s)",
+            SP_LOGD("%s: Trying to add already-owned buffer %" PRIu64 " to surface %zu (%s)",
                     __FUNCTION__, gb->getId(), surface_id, surface->getConsumerName().c_str());
             mHeldBuffers[surface]->insert(gb);
             successful_surface_ids.push_back(surface_id);
