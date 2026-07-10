@@ -33,13 +33,7 @@
 
 #include <gtest/gtest.h>
 
-#include "../device3/Flags.h"
-
-#if USE_NEW_STREAM_SPLITTER
 #include "../device3/Camera3StreamSplitter.h"
-#else
-#include "../device3/deprecated/DeprecatedCamera3StreamSplitter.h"
-#endif  // USE_NEW_STREAM_SPLITTER
 
 using namespace android;
 
@@ -60,19 +54,11 @@ std::tuple<sp<BufferItemConsumer>, sp<Surface>> createConsumerAndSurface() {
 class Camera3StreamSplitterTest : public testing::Test {
   public:
     void SetUp() override {
-#if USE_NEW_STREAM_SPLITTER
         mSplitter = sp<Camera3StreamSplitter>::make();
-#else
-        mSplitter = sp<DeprecatedCamera3StreamSplitter>::make();
-#endif  // USE_NEW_STREAM_SPLITTER
     }
 
   protected:
-#if USE_NEW_STREAM_SPLITTER
     sp<Camera3StreamSplitter> mSplitter;
-#else
-    sp<DeprecatedCamera3StreamSplitter> mSplitter;
-#endif  // USE_NEW_STREAM_SPLITTER
 };
 
 class TestSurfaceListener : public SurfaceListener {

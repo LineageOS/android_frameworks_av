@@ -24,7 +24,6 @@
 #include <utils/Condition.h>
 #include <gui/BufferItem.h>
 #include <gui/BufferItemConsumer.h>
-#include <gui/Flags.h>
 #include <gui/IProducerListener.h>
 #include <gui/RingBufferConsumer.h>
 #include <camera/CameraMetadata.h>

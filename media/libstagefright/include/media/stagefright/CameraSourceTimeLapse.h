@@ -23,7 +23,6 @@
 #include <utils/RefBase.h>
 #include <utils/threads.h>
 #include <utils/String16.h>
-#include <gui/Flags.h>
 
 namespace android {
 
@@ -33,6 +32,7 @@ class ICamera;
 
 class IMemory;
 class Camera;
+class Surface;
 
 class CameraSourceTimeLapse : public CameraSource {
 public:
@@ -45,7 +45,7 @@ public:
         pid_t clientPid,
         Size videoSize,
         int32_t videoFrameRate,
-        const sp<SurfaceType>& surface,
+        const sp<Surface>& surface,
         int64_t timeBetweenTimeLapseFrameCaptureUs);
 
     virtual ~CameraSourceTimeLapse();
@@ -121,7 +121,7 @@ private:
         pid_t clientPid,
         Size videoSize,
         int32_t videoFrameRate,
-        const sp<SurfaceType>& surface,
+        const sp<Surface>& surface,
         int64_t timeBetweenTimeLapseFrameCaptureUs);
 
     // Wrapper over CameraSource::signalBufferReturned() to implement quick stop.

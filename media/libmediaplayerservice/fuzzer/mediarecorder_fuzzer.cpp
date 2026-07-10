@@ -28,7 +28,6 @@
 #include <camera/android/hardware/ICamera.h>
 #include <fakeservicemanager/FakeServiceManager.h>
 #include <gui/Surface.h>
-#include <gui/Flags.h>
 #include <gui/SurfaceComposerClient.h>
 #include <media/stagefright/PersistentSurface.h>
 #include <media/stagefright/foundation/AString.h>
@@ -131,8 +130,8 @@ class TestCamera : public ICamera {
     status_t connect(const sp<ICameraClient> & /*client*/) override { return 0; };
     status_t lock() override { return 0; };
     status_t unlock() override { return 0; };
-    status_t setPreviewTarget(const sp<SurfaceType> & /*target*/) override { return 0; };
-    status_t setPreviewCallbackTarget(const sp<SurfaceType> & /*target*/) override { return 0; };
+    status_t setPreviewTarget(const sp<Surface> & /*target*/) override { return 0; };
+    status_t setPreviewCallbackTarget(const sp<Surface> & /*target*/) override { return 0; };
     void setPreviewCallbackFlag(int /*flag*/) override{};
     status_t startPreview() override { return 0; };
     void stopPreview() override{};
@@ -152,7 +151,7 @@ class TestCamera : public ICamera {
         return 0;
     };
     status_t setVideoBufferMode(int32_t /*videoBufferMode*/) override { return 0; };
-    status_t setVideoTarget(const sp<SurfaceType> & /*target*/) override { return 0; };
+    status_t setVideoTarget(const sp<Surface> & /*target*/) override { return 0; };
     status_t setAudioRestriction(
             hardware::camera2::ICameraDeviceUser::AudioRestriction /*mode*/) override { return 0; };
     hardware::camera2::ICameraDeviceUser::AudioRestriction getGlobalAudioRestriction() override {

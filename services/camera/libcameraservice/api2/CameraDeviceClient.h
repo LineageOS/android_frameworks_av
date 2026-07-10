@@ -22,7 +22,6 @@
 #include <camera/camera2/OutputConfiguration.h>
 #include <camera/camera2/SessionConfiguration.h>
 #include <camera/camera2/SubmitInfo.h>
-#include <gui/Flags.h>  // remove with WB_LIBCAMERASERVICE_WITH_DEPENDENCIES
 #include <mutex>
 #include <stop_token>
 #include <string>
@@ -44,11 +43,7 @@ using android::camera3::CompositeStream;
 
 namespace android {
 
-#if WB_LIBCAMERASERVICE_WITH_DEPENDENCIES
 typedef uint64_t SurfaceKey;
-#else
-typedef sp<IBinder> SurfaceKey;
-#endif
 
 struct CameraDeviceClientBase :
          public CameraService::BasicClient,
@@ -370,15 +365,12 @@ private:
             int* newStreamId = NULL);
 
     // Utility method to insert the surface into SurfaceMap
-    binder::Status insertSurfaceLocked(const ParcelableSurfaceType& surface,
+    binder::Status insertSurfaceLocked(const view::Surface& surface,
             /*out*/SurfaceMap* surfaceMap, /*out*/Vector<int32_t>* streamIds,
             /*out*/int32_t*  currentStreamId);
 
-    // A ParcelableSurfaceType can be either a view::Surface or IGBP.
-    // We use this type of surface when we need to be able to have a parcelable data type.
-    // view::Surface has helper functions to make converting between a regular Surface and a
-    // view::Surface easy.
-    status_t getSurfaceKey(ParcelableSurfaceType surface, SurfaceKey* out) const;
+    // We use view::Surface when we need to be able to have a parcelable data type.
+    status_t getSurfaceKey(view::Surface surface, SurfaceKey* out) const;
     // Surface only
     status_t getSurfaceKey(sp<Surface> surface, SurfaceKey* out) const;
 

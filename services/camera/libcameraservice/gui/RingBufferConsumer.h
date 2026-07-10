@@ -21,11 +21,7 @@
 #include <gui/BufferItem.h>
 #include <gui/BufferQueue.h>
 #include <gui/ConsumerBase.h>
-#include <gui/Flags.h> // remove with WB_LIBCAMERASERVICE_WITH_DEPENDENCIES
-#if WB_LIBCAMERASERVICE_WITH_DEPENDENCIES
 #include <gui/BufferItemConsumer.h>
-#endif
-
 #include <utils/List.h>
 
 #define ANDROID_GRAPHICS_RINGBUFFERCONSUMER_JNI_ID "mRingBufferConsumer"
@@ -51,12 +47,7 @@ namespace android {
  *    buffers left, so the producer will block on dequeue.
  */
 class RingBufferConsumer
-#if not WB_LIBCAMERASERVICE_WITH_DEPENDENCIES
-                         : public ConsumerBase,
-                           public ConsumerBase::FrameAvailableListener
-#else
                          : public BufferItemConsumer::FrameAvailableListener
-#endif
 {
   public:
     typedef ConsumerBase::FrameAvailableListener FrameAvailableListener;
@@ -167,18 +158,14 @@ class RingBufferConsumer
 
     // Return 0 if RingBuffer is empty, otherwise return timestamp of latest buffer.
     nsecs_t getLatestTimestamp();
-#if WB_LIBCAMERASERVICE_WITH_DEPENDENCIES
     sp<Surface> getSurface() const;
-#endif
 
   private:
 
-#if WB_LIBCAMERASERVICE_WITH_DEPENDENCIES
     Mutex mMutex;
 
     sp<Surface> mSurface;
     sp<BufferItemConsumer> mBufferItemConsumer;
-#endif
 
     // Override ConsumerBase::onFrameAvailable
     virtual void onFrameAvailable(const BufferItem& item) override;
@@ -198,9 +185,7 @@ class RingBufferConsumer
 
     // List of acquired buffers in our ring buffer
     List<RingBufferItem>       mBufferItemList;
-#if not WB_LIBCAMERASERVICE_WITH_DEPENDENCIES
-    uint64_t                   mConsumerUsage;
-#endif
+
     const int                  mBufferCount;
 
     // Timestamp of latest buffer

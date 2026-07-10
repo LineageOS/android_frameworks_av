@@ -640,11 +640,7 @@ void CameraFuzzer::invokeCameraAPIs() {
 
             previewSurface = surfaceControl->getSurface();
             if (previewSurface.get()) {
-                cameraDevice->setPreviewTarget(previewSurface
-#if !WB_LIBCAMERASERVICE_WITH_DEPENDENCIES
-                                                       ->getIGraphicBufferProducer()
-#endif
-                );
+                cameraDevice->setPreviewTarget(previewSurface);
             }
         }
         cameraDevice->setPreviewCallbackFlag(CAMERA_FRAME_CALLBACK_FLAG_CAMCORDER);
@@ -699,11 +695,7 @@ void CameraFuzzer::invokeCameraAPIs() {
                         .apply();
                 sp<Surface> previewSurfaceVideo = surfaceControlVideo->getSurface();
                 if (previewSurfaceVideo.get()) {
-                    cameraDevice->setVideoTarget(previewSurfaceVideo
-#if !WB_LIBCAMERASERVICE_WITH_DEPENDENCIES
-                                                         ->getIGraphicBufferProducer()
-#endif
-                    );
+                    cameraDevice->setVideoTarget(previewSurfaceVideo);
                 }
             }
             cameraDevice->stopPreview();
@@ -871,7 +863,7 @@ void Camera2Fuzzer::process() {
 
         std::string noPhysicalId;
         size_t rotations = sizeof(kRotations) / sizeof(int32_t) - 1;
-        ParcelableSurfaceType pSurface = flagtools::surfaceToParcelableSurfaceType(surface);
+        view::Surface pSurface = view::Surface::fromSurface(surface);
         OutputConfiguration output(
                 pSurface,
                 kRotations[mFuzzedDataProvider->ConsumeIntegralInRange<size_t>(0, rotations)],

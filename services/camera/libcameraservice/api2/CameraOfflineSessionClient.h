@@ -30,11 +30,7 @@ namespace android {
 using android::hardware::camera2::ICameraDeviceCallbacks;
 using camera3::CompositeStream;
 
-#if WB_LIBCAMERASERVICE_WITH_DEPENDENCIES
 typedef uint64_t SurfaceKey;
-#else
-typedef sp<IBinder> SurfaceKey;
-#endif
 
 // Client for offline session. Note that offline session client does not affect camera service's
 // client arbitration logic. It is camera HAL's decision to decide whether a normal camera
