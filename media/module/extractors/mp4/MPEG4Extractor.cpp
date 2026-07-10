@@ -4253,11 +4253,21 @@ status_t MPEG4Extractor::parseSegmentIndex(off64_t offset, size_t size) {
         ALOGV(" item %d, %08x %08x %08x", i, d1, d2, d3);
         SidxEntry se;
         se.mSize = d1 & 0x7fffffff;
-        se.mDurationUs = 1000000LL * d2 / timeScale;
+        uint64_t entryDurationUs = 1000000ULL * d2 / timeScale;
+        if (entryDurationUs > UINT32_MAX) {
+            ALOGE("sidx entry duration overflow");
+            return ERROR_MALFORMED;
+        }
+        se.mDurationUs = (uint32_t)entryDurationUs;
         mSidxEntries.add(se);
     }
 
-    uint64_t sidxDuration = total_duration * 1000000 / timeScale;
+    uint64_t product;
+    if (__builtin_mul_overflow(total_duration, (uint64_t)1000000, &product)) {
+        ALOGE("sidx total_duration overflow");
+        return ERROR_MALFORMED;
+    }
+    uint64_t sidxDuration = product / timeScale;
 
     if (mLastTrack == NULL)
         return ERROR_MALFORMED;
