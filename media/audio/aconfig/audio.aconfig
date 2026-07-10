@@ -14,6 +14,16 @@ flag {
 }
 
 flag {
+    name: "absolute_volume_ramp_on_stream_switch"
+    namespace: "media_audio"
+    description: "Ramp up absolute volume when switching driving stream to prevent volume spikes"
+    bug: "531562712"
+    metadata {
+        purpose: PURPOSE_BUGFIX
+    }
+}
+
+flag {
     name: "alarm_min_volume_zero"
     namespace: "media_audio"
     description: "Support configuring alarm min vol to zero"
