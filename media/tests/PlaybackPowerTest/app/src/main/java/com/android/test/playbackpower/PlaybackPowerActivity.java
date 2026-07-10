@@ -66,6 +66,15 @@ public final class PlaybackPowerActivity extends Activity {
     // Ranges from 0.0f (volume off) to 1.0f (full volume).  Out of range values
     // are silently ignored.
     private static final String EXTRA_VOLUME_PERCENTAGE = "volume_percentage";
+    private static final String EXTRA_PLAYBACK_CONTROL = "playback_control";
+
+    // Immediately start running the media.
+    private static final String PLAYBACK_CONTROL_IMMEDIATE = "immediate";
+    // Start running when power is removed from the device; fail if power is
+    // restored too soon.
+    private static final String PLAYBACK_CONTROL_POWER_BASED = "power_based";
+    // Use the (TODO: add this) implementation of the PowerDrainWorkloadResponder.
+    private static final String PLAYBACK_CONTROL_WORKLOAD_RESPONDER = "workload_responder";
 
     private Handler mHandler;
 
@@ -121,8 +130,29 @@ public final class PlaybackPowerActivity extends Activity {
             return;
         }
         mPlayerView.onResume();
-        preparePlayer();
-        startPowerConnectionMonitoring();
+
+        Intent intent = getIntent();
+        Uri uri = intent.getData();
+        if (uri == null) {
+            handleFailure("No URI provided in intent data");
+            return;
+        }
+        preparePlayer(uri);
+
+        @Nullable String playbackControl = intent.getStringExtra(EXTRA_PLAYBACK_CONTROL);
+        if (playbackControl == null) {
+            // Default to immediate
+            playbackControl = PLAYBACK_CONTROL_IMMEDIATE;
+        }
+        switch (playbackControl) {
+            case PLAYBACK_CONTROL_IMMEDIATE -> startTestPlayback();
+            case PLAYBACK_CONTROL_POWER_BASED -> startPowerConnectionMonitoring();
+            case PLAYBACK_CONTROL_WORKLOAD_RESPONDER ->
+                handleFailure(EXTRA_PLAYBACK_CONTROL + " '" + PLAYBACK_CONTROL_WORKLOAD_RESPONDER
+                                  + "' not yet implemented");
+            default ->
+                handleFailure("Bad " + EXTRA_PLAYBACK_CONTROL + " argument " + playbackControl);
+        }
     }
 
     @Override
@@ -139,15 +169,9 @@ public final class PlaybackPowerActivity extends Activity {
         }
     }
 
-    private void preparePlayer() {
-        Intent intent = getIntent();
-        Uri uri = intent.getData();
-        if (uri == null) {
-            handleFailure("No URI provided in intent data");
-            return;
-        }
-
+    private void preparePlayer(Uri uri) {
         MediaItem.Builder mediaItemBuilder = new MediaItem.Builder().setUri(uri);
+        Intent intent = getIntent();
         @Nullable String drmSchemeExtra = intent.getStringExtra(EXTRA_DRM_SCHEME);
         if (drmSchemeExtra != null) {
             @Nullable UUID drmUuid = Util.getDrmUuid(drmSchemeExtra);
