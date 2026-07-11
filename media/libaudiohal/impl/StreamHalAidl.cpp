@@ -1638,7 +1638,8 @@ PositionTracker::PositionError PositionTracker::update(const StreamDescriptor::R
     if (reply.observable.frames != StreamDescriptor::Position::UNKNOWN) {
         if (mLastReportedObservableFrames != StreamDescriptor::Position::UNKNOWN &&
             reply.observable.frames < mLastReportedObservableFrames) {
-            error.observable = std::make_pair(mLastReportedObservableFrames, reply.observable.frames);
+            error.observable = std::make_pair(
+                mLastReportedObservableFrames, reply.observable.frames);
         }
         mLastReportedObservableFrames = reply.observable.frames;
     }
