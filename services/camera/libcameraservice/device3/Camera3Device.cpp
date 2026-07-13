@@ -1486,12 +1486,10 @@ status_t Camera3Device::filterParamsAndConfigureLocked(const CameraMetadata& par
         filteredParams = request->mSettingsList.begin()->metadata;
     }
 
-    if (mRequestThread != nullptr) {
-        CameraMetadata cachedInjectedSessionParams = mRequestThread->getInjectedSessionParams();
-        if (!cachedInjectedSessionParams.isEmpty()) {
-            mRequestThread->injectSessionParamsIntoMetadata(filteredParams,
-                    cachedInjectedSessionParams);
-        }
+    CameraMetadata cachedInjectedSessionParams = mRequestThread->getInjectedSessionParams();
+    if (!cachedInjectedSessionParams.isEmpty()) {
+        mRequestThread->injectSessionParamsIntoMetadata(filteredParams,
+                cachedInjectedSessionParams);
     }
 
     return configureStreamsLocked(operatingMode, filteredParams);
