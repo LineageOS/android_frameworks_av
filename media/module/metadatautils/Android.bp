@@ -25,7 +25,7 @@ cc_library_static {
     },
 
     header_libs: [
-        "libaudioclient_headers",
+        "libaudioclient_headers_system",
         "libstagefright_headers",
         "libstagefright_foundation_headers",
         "media_ndk_headers",

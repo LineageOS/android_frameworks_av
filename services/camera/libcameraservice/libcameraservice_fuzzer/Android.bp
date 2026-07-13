@@ -33,7 +33,7 @@ cc_defaults {
     name: "camera_service_fuzzer_defaults",
     header_libs: [
         "libaudioflinger_headers",
-        "libaudiohal_headers",
+        "libaudiohal_headers_system",
         "libaudioutils_headers",
         "libbinder_headers",
         "libmedia_headers",
@@ -114,9 +114,9 @@ cc_fuzz {
     ],
     defaults: [
         "camera_service_fuzzer_defaults",
-        "latest_android_hardware_audio_core_ndk_shared",
-        "latest_android_hardware_audio_core_sounddose_ndk_shared",
-        "latest_android_hardware_audio_effect_ndk_shared",
+        "system_android_hardware_audio_core_ndk_shared",
+        "system_android_hardware_audio_core_sounddose_ndk_shared",
+        "system_android_hardware_audio_effect_ndk_shared",
         "libaudioflinger_dependencies",
     ],
 }

@@ -29,8 +29,8 @@ cc_library_shared {
     shared_libs: [
         "com.android.media.audio-aconfig-cc",
         "com.android.media.audioserver-aconfig-cc",
-        "libaudio_aidl_conversion_common_cpp",
-        "libaudiofoundation",
+        "libaudio_aidl_conversion_common_cpp_system",
+        "libaudiofoundation_system",
         "libaudiopolicy",
         "libaudiopolicycomponents",
         "libbase",

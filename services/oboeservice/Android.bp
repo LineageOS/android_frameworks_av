@@ -96,7 +96,7 @@ cc_defaults {
         "libaaudio_internal_utils",
         "libaudiobase",
         "libaudioclient_aidl_conversion",
-        "libaudiofoundation",
+        "libaudiofoundation_system",
         "libaudioutils",
         "libbase",
         "libbinder",
@@ -114,7 +114,7 @@ cc_library_static {
     name: "libaaudioservice",
 
     defaults: [
-        "latest_android_media_audio_common_types_cpp_shared",
+        "system_android_media_audio_common_types_cpp_shared",
         "libaaudioservice_dependencies",
     ],
 
@@ -146,7 +146,7 @@ cc_library_static {
     ],
 
     header_libs: [
-        "libaudiohal_headers",
+        "libaudiohal_headers_system",
     ],
 
     include_dirs: [

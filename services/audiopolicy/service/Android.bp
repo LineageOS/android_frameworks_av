@@ -12,7 +12,7 @@ cc_defaults {
     name: "libaudiopolicyservice_dependencies",
 
     defaults: [
-        "latest_android_media_audio_common_types_cpp_shared",
+        "system_android_media_audio_common_types_cpp_shared",
     ],
 
     include_dirs: [
@@ -35,7 +35,7 @@ cc_defaults {
         "libaudiobase",
         "libaudioclient",
         "libaudioclient_aidl_conversion",
-        "libaudiofoundation",
+        "libaudiofoundation_system",
         "libaudiohal",
         "libaudiopermission",
         "libaudiopolicy",
@@ -92,7 +92,7 @@ cc_library {
 
     header_libs: [
         "audiopolicyservicelocal_headers",
-        "libaudiohal_headers",
+        "libaudiohal_headers_system",
         "libaudiopolicycommon",
         "libaudiopolicyengine_interface_headers",
         "libaudiopolicymanager_interface_headers",

@@ -16,8 +16,8 @@ cc_binary {
     ],
 
     defaults: [
-        "latest_android_hardware_audio_core_sounddose_ndk_shared",
-        "latest_android_media_audio_common_types_cpp_shared",
+        "system_android_hardware_audio_core_sounddose_ndk_shared",
+        "system_android_media_audio_common_types_cpp_shared",
         "libaaudioservice_dependencies",
         "libaudioflinger_dependencies",
         "libaudiopolicyservice_dependencies",

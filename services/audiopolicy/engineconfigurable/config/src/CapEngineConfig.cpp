@@ -100,6 +100,8 @@ ConversionResult<audio_policy_forced_cfg_t>
             return AUDIO_POLICY_FORCE_BT_BLE;
         case AudioPolicyForceUse::CommunicationDeviceCategory::WIRED_ACCESSORY:
             return AUDIO_POLICY_FORCE_WIRED_ACCESSORY;
+        case AudioPolicyForceUse::CommunicationDeviceCategory::BT_ASHA:
+            return AUDIO_POLICY_FORCE_NONE;
     }
     return unexpected(BAD_VALUE);
 }

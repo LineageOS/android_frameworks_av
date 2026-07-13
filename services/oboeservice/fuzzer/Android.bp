@@ -31,7 +31,7 @@ package {
 cc_fuzz {
     name: "oboeservice_fuzzer",
     defaults: [
-        "latest_android_media_audio_common_types_cpp_shared",
+        "system_android_media_audio_common_types_cpp_shared",
         "libaaudio_internal_defaults",
     ],
     srcs: [
@@ -46,7 +46,7 @@ cc_fuzz {
         "libaudiobase",
         "libaudioclient_aidl_conversion",
         "libaudioflinger",
-        "libaudiofoundation",
+        "libaudiofoundation_system",
         "libaudioutils",
         "libbase",
         "libbinder",
@@ -64,7 +64,7 @@ cc_fuzz {
         "frameworks/av/services/oboeservice",
     ],
     header_libs: [
-        "libaudiohal_headers",
+        "libaudiohal_headers_system",
     ],
     cflags: [
         "-Wno-unused-parameter",

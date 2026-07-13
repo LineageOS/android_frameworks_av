@@ -55,7 +55,7 @@ cc_library_headers {
 cc_library {
     name: "libaudiopolicycapengine_config",
     defaults: [
-        "latest_android_media_audio_common_types_cpp_shared",
+        "system_android_media_audio_common_types_cpp_shared",
     ],
     export_header_lib_headers: [
         "libaudiopolicycapengine_config_headers",
@@ -67,7 +67,7 @@ cc_library {
         "src/CapEngineConfig.cpp",
     ],
     shared_libs: [
-        "libaudio_aidl_conversion_common_cpp",
+        "libaudio_aidl_conversion_common_cpp_system",
         "libaudiopolicycomponents",
         "libaudiopolicyengine_config",
         "libcutils",
@@ -78,7 +78,7 @@ cc_library {
     ],
     header_libs: [
         "libaudio_system_headers",
-        "libaudioclient_headers",
+        "libaudioclient_headers_system",
         "libaudiopolicycapengine_config_headers",
         "libmedia_headers",
     ],

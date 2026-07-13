@@ -34,7 +34,7 @@ cc_library_static {
 
     shared_libs: [
         "framework-permission-aidl-cpp",
-        "libaudiofoundation",
+        "libaudiofoundation_system",
         "libdatasource",
         "liblog",
         "libstagefright_foundation",
