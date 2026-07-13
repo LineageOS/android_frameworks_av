@@ -1422,6 +1422,11 @@ status_t Camera3Device::configureStreams(const CameraMetadata& sessionParams, in
     Mutex::Autolock il(mInterfaceLock);
     Mutex::Autolock l(mLock);
 
+    if (mRequestThread == nullptr) {
+        ALOGE("%s: Camera %s: mRequestThread is null!", __FUNCTION__, mId.c_str());
+        return INVALID_OPERATION;
+    }
+
     // In case the client doesn't include any session parameter, try a
     // speculative configuration using the values from the last cached
     // default request.
@@ -1486,10 +1491,12 @@ status_t Camera3Device::filterParamsAndConfigureLocked(const CameraMetadata& par
         filteredParams = request->mSettingsList.begin()->metadata;
     }
 
-    CameraMetadata cachedInjectedSessionParams = mRequestThread->getInjectedSessionParams();
-    if (!cachedInjectedSessionParams.isEmpty()) {
-        mRequestThread->injectSessionParamsIntoMetadata(filteredParams,
-                cachedInjectedSessionParams);
+    if (mRequestThread != nullptr) {
+        CameraMetadata cachedInjectedSessionParams = mRequestThread->getInjectedSessionParams();
+        if (!cachedInjectedSessionParams.isEmpty()) {
+            mRequestThread->injectSessionParamsIntoMetadata(filteredParams,
+                    cachedInjectedSessionParams);
+        }
     }
 
     return configureStreamsLocked(operatingMode, filteredParams);
