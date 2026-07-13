@@ -41,6 +41,11 @@ void MediaTestHelper::Reclaim(const sp<MediaCodec> &codec, bool force) {
 }
 
 // static
+sp<ALooper> MediaTestHelper::GetCryptoLooper(const sp<MediaCodec> &codec) {
+    return codec->mCryptoLooper;
+}
+
+// static
 std::shared_ptr<MediaCodecListWriter> MediaTestHelper::CreateCodecListWriter() {
     return std::shared_ptr<MediaCodecListWriter>(new MediaCodecListWriter);
 }

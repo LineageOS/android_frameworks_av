@@ -32,6 +32,7 @@ cc_test {
 
     srcs: [
         "MediaCodecTest.cpp",
+        "CryptoAsyncTest.cpp",
         "MediaTestHelper.cpp",
     ],
 
