@@ -6107,6 +6107,12 @@ TEST_F_WITH_FLAGS(
 }
 
 class AudioPolicyManagerPortRoutingTest : public AudioPolicyManagerTestWithConfigurationFile {
+protected:
+    void SetUpManagerConfig() override {
+        ASSERT_NO_FATAL_FAILURE(AudioPolicyManagerTestWithConfigurationFile::SetUpManagerConfig());
+        mConfig->getHwModules().getModuleFromName(
+                AUDIO_HARDWARE_MODULE_ID_USB)->setHalVersion(3, 0);
+    }
 };
 
 TEST_F_WITH_FLAGS(
