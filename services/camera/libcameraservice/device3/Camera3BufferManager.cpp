@@ -449,7 +449,8 @@ status_t Camera3BufferManager::onBuffersRemoved(int streamId, int streamSetId,
     ATRACE_CALL();
     Mutex::Autolock l(mLock);
 
-    ALOGV("Stream %d set %d(%d): Buffer removed", streamId, streamSetId, isMultiRes);
+    ALOGV("Stream %d set %d(%d), released %d: Buffer removed",
+            streamId, streamSetId, isMultiRes, released);
 
     StreamSetKey streamSetKey = {streamSetId, isMultiRes};
     if (!checkIfStreamRegisteredLocked(streamId, streamSetKey)){

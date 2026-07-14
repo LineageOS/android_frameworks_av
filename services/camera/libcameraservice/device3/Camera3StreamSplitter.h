@@ -155,7 +155,8 @@ private:
         // From SurfaceListener
         void onBufferReleased() override;
         bool needsReleaseNotify() override { return true; };
-        void onBuffersDiscarded(const std::vector<sp<GraphicBuffer>>&) override {}
+        void onBuffersDiscarded(const std::vector<sp<GraphicBuffer>>&,
+                                const std::vector<uint64_t>&) override {}
         void onBufferDetached(uint64_t /*bufferId*/) override {}
 
         void onRemoteDied() override;

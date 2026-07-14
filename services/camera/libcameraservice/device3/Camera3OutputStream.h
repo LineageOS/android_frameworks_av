@@ -210,8 +210,9 @@ class Camera3OutputStream :
             */
             virtual void onBufferReleased();
             virtual bool needsReleaseNotify() { return mNeedsReleaseNotify; }
-            virtual void onBuffersDiscarded(const std::vector<sp<GraphicBuffer>>& buffers);
-            virtual void onBufferDetached(uint64_t /*bufferId*/) override {};
+            virtual void onBuffersDiscarded(const std::vector<sp<GraphicBuffer>>& buffers,
+                                            const std::vector<uint64_t>& bufferIds);
+            virtual void onBufferDetached(uint64_t bufferId);
 
         private:
             wp<Camera3OutputStream> mParent;

@@ -1006,12 +1006,8 @@ status_t Camera3OutputStream::getBufferLockedCommon(ANativeWindowBuffer** anb, i
         std::vector<sp<GraphicBuffer>> removedBuffers;
         status_t res = mConsumer->getAndFlushRemovedBuffers(&removedBuffers);
         if (res == OK) {
+            // Remove buffer cache at the HAL interface.
             onBuffersRemovedLocked(removedBuffers);
-
-            if (mUseBufferManager && removedBuffers.size() > 0) {
-                mBufferManager->onBuffersRemoved(getId(), getStreamSetId(), isMultiResolution(),
-                        removedBuffers.size(), /*released*/false);
-            }
         }
     }
 
@@ -1335,27 +1331,59 @@ void Camera3OutputStream::BufferProducerListener::onBufferReleased() {
 }
 
 void Camera3OutputStream::BufferProducerListener::onBuffersDiscarded(
-        const std::vector<sp<GraphicBuffer>>& buffers) {
+        const std::vector<sp<GraphicBuffer>>& buffers,
+        const std::vector<uint64_t>& bufferIds) {
+    sp<Camera3OutputStream> stream = mParent.promote();
+    if (stream == nullptr) {
+        ALOGV("%s: Parent camera3 output stream was destroyed", __FUNCTION__);
+        return;
+    }
+    if (bufferIds.size() < buffers.size()) {
+        ALOGE("%s: Number of discarded bufferIds %zu shouldn't be fewer than "
+              "number of GraphicBuffers %zu", __FUNCTION__, bufferIds.size(),
+              buffers.size());
+        stream->mState = STATE_ERROR;
+        return;
+    }
+
+    if (buffers.size() > 0 || bufferIds.size() > 0) {
+        Mutex::Autolock l(stream->mLock);
+        stream->onBuffersRemovedLocked(buffers);
+        if (stream->mUseBufferManager) {
+            status_t res = stream->mBufferManager->onBuffersRemoved(stream->getId(),
+                    stream->getStreamSetId(), stream->isMultiResolution(),
+                    bufferIds.size(), /*released*/true);
+            if (res != OK) {
+                ALOGE("%s: signaling onBuffersRemoved to buffer manager failed: %s (%d).",
+                      __FUNCTION__, strerror(-res), res);
+                stream->mState = STATE_ERROR;
+            }
+        }
+        ALOGV("Stream %d: %zu Buffers discarded.", stream->getId(), buffers.size());
+    }
+}
+
+void Camera3OutputStream::BufferProducerListener::onBufferDetached(uint64_t bufferId) {
     sp<Camera3OutputStream> stream = mParent.promote();
     if (stream == nullptr) {
         ALOGV("%s: Parent camera3 output stream was destroyed", __FUNCTION__);
         return;
     }
 
-    if (buffers.size() > 0) {
-        Mutex::Autolock l(stream->mLock);
-        stream->onBuffersRemovedLocked(buffers);
-        if (stream->mUseBufferManager) {
-            status_t res = stream->mBufferManager->onBuffersRemoved(stream->getId(),
-                    stream->getStreamSetId(), stream->isMultiResolution(), buffers.size(),
-                    /*released*/true);
-            if (res != OK) {
-                ALOGE("%s: signaling buffers discarded to buffer manager failed: %s (%d).",
-                      __FUNCTION__, strerror(-res), res);
-                stream->mState = STATE_ERROR;
-            }
-        }
-        ALOGV("Stream %d: %zu Buffers discarded.", stream->getId(), buffers.size());
+    ALOGV("Stream %d: Buffer id %" PRId64 " is detached", stream->getId(), bufferId);
+
+    Mutex::Autolock l(stream->mLock);
+    if (!(stream->mUseBufferManager)) {
+        return;
+    }
+
+    status_t res = stream->mBufferManager->onBuffersRemoved(stream->getId(),
+           stream->getStreamSetId(), stream->isMultiResolution(), /*count*/1,
+           /*released*/false);
+    if (res != OK) {
+        ALOGE("%s: signaling onBufferDetached to buffer manager failed: %s (%d).",
+              __FUNCTION__, strerror(-res), res);
+        stream->mState = STATE_ERROR;
     }
 }
 
