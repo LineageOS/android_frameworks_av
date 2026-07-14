@@ -54,7 +54,7 @@ aidl_interface {
         "android/media/VolumeShaperState.aidl",
     ],
     defaults: [
-        "latest_android_media_audio_common_types_import_interface",
+        "system_android_media_audio_common_types_import_interface",
     ],
     backend: {
         cpp: {
@@ -93,7 +93,7 @@ aidl_interface {
         "android/media/audio/IHalAdapterVendorExtension.aidl",
     ],
     defaults: [
-        "latest_android_hardware_audio_core_import_interface",
+        "system_android_hardware_audio_core_import_interface",
     ],
     backend: {
         // The C++ backend is disabled transitively due to use of FMQ by the audio core HAL.

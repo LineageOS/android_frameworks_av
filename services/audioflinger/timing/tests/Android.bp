@@ -18,7 +18,7 @@ cc_test {
     ],
 
     header_libs: [
-        "libaudioclient_headers",
+        "libaudioclient_headers_system",
     ],
 
     static_libs: [
@@ -52,7 +52,7 @@ cc_test {
     ],
 
     header_libs: [
-        "libaudioclient_headers",
+        "libaudioclient_headers_system",
     ],
 
     static_libs: [

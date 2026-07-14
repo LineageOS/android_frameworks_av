@@ -22,6 +22,7 @@
 
 #include <android_media_swcodec_flags.h>
 #include <android/api-level.h>
+#include <android-base/parseint.h>
 #include <android-base/properties.h>
 
 #include <array>
@@ -810,6 +811,30 @@ class C2SoftXheAacEncFactory : public C2ComponentFactory {
 
 }  // namespace android
 
+static int GetApiLevelFull() {
+    std::string sdkFull = android::base::GetProperty("ro.build.version.sdk_full", "");
+    if (!sdkFull.empty()) {
+        int major = 0, minor = 0;
+        size_t dot = sdkFull.find('.');
+        if (dot == std::string::npos) {
+            if (android::base::ParseInt(sdkFull, &major)) {
+                return major * 100000;
+            }
+        } else {
+            if (android::base::ParseInt(sdkFull.substr(0, dot), &major) &&
+                android::base::ParseInt(sdkFull.substr(dot + 1), &minor)) {
+                return major * 100000 + minor;  // e.g., "37.1" -> 3700001
+            }
+        }
+    }
+    int apiLevel = android_get_device_api_level();
+    bool isPreview = (android::base::GetIntProperty("ro.build.version.preview_sdk", 0) != 0);
+    if (isPreview) {
+        apiLevel++;
+    }
+    return apiLevel * 100000;
+}
+
 __attribute__((cfi_canonical_jump_table))
 extern "C" ::C2ComponentFactory* CreateCodec2Factory() {
     ALOGV("in %s", __func__);
@@ -818,13 +843,9 @@ extern "C" ::C2ComponentFactory* CreateCodec2Factory() {
         return nullptr;
     }
 
-    int apiLevel = android_get_device_api_level();
-    bool isPreview = (android::base::GetIntProperty("ro.build.version.preview_sdk", 0) != 0);
-    if (isPreview) {
-        apiLevel++;
-    }
-    if (apiLevel < 37) {
-        ALOGV("xHE-AAC SW Codec is not supported on API level %d", apiLevel);
+    int apiLevelFull = GetApiLevelFull();
+    if (apiLevelFull <= 3700000) {  // <= 37.0
+        ALOGI("xHE-AAC SW Codec not supported on full API level <= 3700000 (got %d)", apiLevelFull);
         return nullptr;
     }
 

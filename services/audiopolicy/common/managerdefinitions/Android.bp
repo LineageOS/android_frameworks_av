@@ -25,7 +25,7 @@ cc_library {
     name: "libaudiopolicycomponents",
 
     defaults: [
-        "latest_android_media_audio_common_types_cpp_shared",
+        "system_android_media_audio_common_types_cpp_shared",
     ],
 
     srcs: [
@@ -51,7 +51,7 @@ cc_library {
         "com.android.media.audioserver-aconfig-cc",
         "libaconfig_storage_read_api_cc",
         "libaudioclient_aidl_conversion",
-        "libaudiofoundation",
+        "libaudiofoundation_system",
         "libaudiopolicy",
         "libaudioutils",
         "libbase",
@@ -65,12 +65,12 @@ cc_library {
         "server_configurable_flags",
     ],
     export_shared_lib_headers: [
-        "libaudiofoundation",
+        "libaudiofoundation_system",
         "libmedia",
         "libmedia_helper",
     ],
     header_libs: [
-        "libaudiofoundation_headers",
+        "libaudiofoundation_headers_system",
         "libaudiopolicycommon",
         "libaudiopolicymanager_interface_headers",
     ],

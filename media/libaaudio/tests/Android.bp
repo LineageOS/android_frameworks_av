@@ -251,7 +251,7 @@ cc_binary {
 cc_test {
     name: "test_multiple_close_simultaneously",
     defaults: [
-        "latest_android_media_audio_common_types_cpp_shared",
+        "system_android_media_audio_common_types_cpp_shared",
         "libaaudio_tests_defaults",
     ],
     srcs: ["test_multiple_close_simultaneously.cpp"],

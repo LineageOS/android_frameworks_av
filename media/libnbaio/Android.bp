@@ -16,10 +16,6 @@ cc_defaults {
     ],
     header_libs: [
         "libaudio_system_headers",
-        "libaudioclient_headers",
-    ],
-    export_header_lib_headers: [
-        "libaudioclient_headers",
     ],
 
     shared_libs: [
@@ -42,6 +38,12 @@ cc_library_shared {
     name: "libnbaio_mono",
     vendor: true,
     defaults: ["libnbaio_mono_defaults"],
+    header_libs: [
+        "libaudioclient_headers",
+    ],
+    export_header_lib_headers: [
+        "libaudioclient_headers",
+    ],
 }
 
 cc_library {
@@ -67,7 +69,13 @@ cc_library {
         "libmediautils",
     ],
 
-    header_libs: ["libaudiohal_headers"],
+    header_libs: [
+        "libaudiohal_headers_system",
+        "libaudioclient_headers_system",
+    ],
+    export_header_lib_headers: [
+        "libaudioclient_headers_system",
+    ],
 
     export_include_dirs: ["include"],
 }

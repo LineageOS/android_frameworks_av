@@ -7,15 +7,13 @@ package {
     default_applicable_licenses: ["frameworks_av_license"],
 }
 
-cc_library_headers {
-    name: "libaudiofoundation_headers",
-    vendor_available: true,
+cc_defaults {
+    name: "libaudiofoundation_headers_common_defaults",
     min_sdk_version: "29",
     apex_available: [
         "//apex_available:platform",
         "com.android.media",
     ],
-
     export_include_dirs: ["include"],
     header_libs: [
         "libaudio_aidl_conversion_common_util_cpp",
@@ -26,9 +24,6 @@ cc_library_headers {
         "libaudio_aidl_conversion_common_util_cpp",
         "libaudio_system_headers",
         "libmedia_helper_headers",
-    ],
-    defaults: [
-        "latest_android_media_audio_common_types_cpp_export_static",
     ],
     static_libs: [
         "audioclient-types-aidl-cpp",
@@ -49,12 +44,28 @@ cc_library_headers {
     },
 }
 
-cc_library {
-    name: "libaudiofoundation",
-    host_supported: true,
-    vendor_available: true,
-    double_loadable: true,
+cc_library_headers {
+    name: "libaudiofoundation_headers_system",
+    defaults: [
+        "libaudiofoundation_headers_common_defaults",
+        "system_android_media_audio_common_types_cpp_export_static",
+    ],
+}
 
+cc_library_headers {
+    name: "libaudiofoundation_headers",
+    vendor: true,
+    host_supported: false,
+    defaults: [
+        "libaudiofoundation_headers_common_defaults",
+        "latest_android_media_audio_common_types_cpp_export_static",
+    ],
+}
+
+cc_defaults {
+    name: "libaudiofoundation_common_defaults",
+    host_supported: true,
+    double_loadable: true,
     srcs: [
         "AudioContainers.cpp",
         "AudioDeviceTypeAddr.cpp",
@@ -63,14 +74,7 @@ cc_library {
         "AudioProfile.cpp",
         "DeviceDescriptorBase.cpp",
     ],
-
-    defaults: [
-        "latest_android_media_audio_common_types_cpp_export_shared",
-    ],
-
     shared_libs: [
-        "audioclient-types-aidl-cpp",
-        "libaudioclient_aidl_conversion",
         "libaudioutils",
         "libbase",
         "libbinder",
@@ -79,29 +83,48 @@ cc_library {
         "libmedia_helper",
         "libutils",
     ],
+}
 
+cc_library {
+    name: "libaudiofoundation_system",
+    stem: "libaudiofoundation",
+    host_supported: true,
+    double_loadable: true,
+    defaults: [
+        "libaudiofoundation_common_defaults",
+        "system_android_media_audio_common_types_cpp_export_shared",
+    ],
+    shared_libs: [
+        "audioclient-types-aidl-cpp",
+        "libaudioclient_aidl_conversion",
+    ],
     export_shared_lib_headers: [
         "audioclient-types-aidl-cpp",
         "libaudioclient_aidl_conversion",
     ],
+    header_libs: [
+        "libaudiofoundation_headers_system",
+    ],
+    export_header_lib_headers: [
+        "libaudiofoundation_headers_system",
+    ],
+}
 
+cc_library {
+    name: "libaudiofoundation",
+    vendor: true,
+    host_supported: false,
+    defaults: [
+        "libaudiofoundation_common_defaults",
+        "latest_android_media_audio_common_types_cpp_export_shared",
+    ],
+    shared_libs: [
+        "libaudio_aidl_conversion_common_cpp",
+    ],
     header_libs: [
         "libaudiofoundation_headers",
     ],
-
     export_header_lib_headers: [
         "libaudiofoundation_headers",
     ],
-
-    target: {
-        vendor: {
-            exclude_shared_libs: [
-                "audioclient-types-aidl-cpp",
-                "libaudioclient_aidl_conversion",
-            ],
-            shared_libs: [
-                "libaudio_aidl_conversion_common_cpp",
-            ],
-        },
-    },
 }

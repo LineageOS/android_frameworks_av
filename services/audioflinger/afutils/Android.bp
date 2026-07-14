@@ -32,7 +32,7 @@ cc_library {
 
     defaults: [
         "audioflinger_utils_flags_defaults",
-        "latest_android_media_audio_common_types_cpp_shared", // PropertyUtils.cpp
+        "system_android_media_audio_common_types_cpp_shared", // PropertyUtils.cpp
     ],
 
     srcs: [

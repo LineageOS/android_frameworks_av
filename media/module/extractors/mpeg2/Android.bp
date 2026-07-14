@@ -49,7 +49,7 @@ cc_library {
     ],
 
     header_libs: [
-        "libaudioclient_headers",
+        "libaudioclient_headers_system",
         "libbase_headers",
         "libstagefright_headers",
         "libmedia_datasource_headers",

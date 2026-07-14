@@ -65,7 +65,6 @@ protected:
     bool mClosed = true;
 
     std::mutex mChildThreadsLock;
-    std::vector<std::thread> mChildThreads;
     std::vector<std::future<void>> mChildFutures;
 
     android::base::unique_fd mControl;

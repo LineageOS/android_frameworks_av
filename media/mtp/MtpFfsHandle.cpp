@@ -84,10 +84,8 @@ MtpFfsHandle::~MtpFfsHandle() {
 }
 
 void MtpFfsHandle::setClosed(bool closed) {
-    if (android::hardware::usb::flags::mtp_ffs_handle_close_concurrency_fix()) {
-        std::lock_guard<std::mutex> lock(mChildThreadsLock);
-        mClosed = closed;
-    }
+    std::lock_guard<std::mutex> lock(mChildThreadsLock);
+    mClosed = closed;
 }
 
 void MtpFfsHandle::closeEndpoints() {
@@ -309,27 +307,18 @@ int MtpFfsHandle::start(bool ptp) {
 }
 
 void MtpFfsHandle::close() {
-    if (android::hardware::usb::flags::mtp_ffs_handle_close_concurrency_fix()) {
-        std::vector<std::future<void>> futuresToJoin;
-        {
-            std::lock_guard<std::mutex> lock(mChildThreadsLock);
-            mClosed = true;
-            futuresToJoin = std::move(mChildFutures);
-        }
+    std::vector<std::future<void>> futuresToJoin;
+    {
+        std::lock_guard<std::mutex> lock(mChildThreadsLock);
+        mClosed = true;
+        futuresToJoin = std::move(mChildFutures);
+    }
 
-        // Join all child threads before destruction
-        for (auto& f : futuresToJoin) {
-            if (f.valid()) {
-                f.wait();
-            }
+    // Join all child threads before destruction
+    for (auto& f : futuresToJoin) {
+        if (f.valid()) {
+            f.wait();
         }
-    } else {
-        // Join all child threads before destruction
-        int count = mChildThreads.size();
-        for (int i = 0; i < count; i++) {
-            mChildThreads[i].join();
-        }
-        mChildThreads.clear();
     }
 
     if (mCtx) {
@@ -733,43 +722,31 @@ int MtpFfsHandle::sendFile(mtp_file_range mfr) {
 int MtpFfsHandle::sendEvent(mtp_event me) {
     // Mimic the behavior of f_mtp by sending the event async.
     // Events aren't critical to the connection, so we don't need to check the return value.
-    if (android::hardware::usb::flags::mtp_ffs_handle_close_concurrency_fix()) {
-        char *temp = new char[me.length];
-        memcpy(temp, me.data, me.length);
-        me.data = temp;
-
-        std::lock_guard<std::mutex> lock(mChildThreadsLock);
-        if (mClosed) {
-            delete[] temp;
-            return -1;
-        }
-
-        // Reap finished threads to prevent memory leaks
-        mChildFutures.erase(
-            std::remove_if(mChildFutures.begin(), mChildFutures.end(),
-                [](std::future<void>& f) {
-                    return f.wait_for(std::chrono::seconds(0)) == std::future_status::ready;
-                }),
-            mChildFutures.end()
-        );
-
-        auto t = std::async(std::launch::async, [this, me]() {
-            return this->doSendEvent(me);
-        });
-
-        // Store the thread object for later joining
-        mChildFutures.emplace_back(std::move(t));
-        return 0;
-    }
-
     char *temp = new char[me.length];
     memcpy(temp, me.data, me.length);
     me.data = temp;
 
-    std::thread t([this, me]() { return this->doSendEvent(me); });
+    std::lock_guard<std::mutex> lock(mChildThreadsLock);
+    if (mClosed) {
+        delete[] temp;
+        return -1;
+    }
+
+    // Reap finished threads to prevent memory leaks
+    mChildFutures.erase(
+        std::remove_if(mChildFutures.begin(), mChildFutures.end(),
+            [](std::future<void>& f) {
+                return f.wait_for(std::chrono::seconds(0)) == std::future_status::ready;
+            }),
+        mChildFutures.end()
+    );
+
+    auto t = std::async(std::launch::async, [this, me]() {
+        return this->doSendEvent(me);
+    });
 
     // Store the thread object for later joining
-    mChildThreads.emplace_back(std::move(t));
+    mChildFutures.emplace_back(std::move(t));
     return 0;
 }
 
