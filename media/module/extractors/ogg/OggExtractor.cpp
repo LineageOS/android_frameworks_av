@@ -500,9 +500,16 @@ status_t MyOggExtractor::seekToTime(int64_t timeUs) {
             return INVALID_OPERATION;
         }
 
-        off64_t pos = timeUs * bps / 8000000ll;
+        off64_t pos;
+        // treat the approximation as a saturating multiply.
+        // seekToOffset() will reject if it's beyond EOF.
+        if (__builtin_mul_overflow(timeUs, bps, &pos)) {
+            ALOGI("approximation overflowed; set to INT64_MAX");
+            pos = INT64_MAX; // use (smaller) signed, even through off64_t is unsigned
+        }
+        pos = pos / 8000000ll;
 
-        ALOGV("seeking to offset %lld", (long long)pos);
+        ALOGV("seeking to offset %" PRIu64, pos);
         return seekToOffset(pos);
     }
 
