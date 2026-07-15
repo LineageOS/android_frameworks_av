@@ -31,3 +31,30 @@ cc_test {
         "general-tests",
     ],
 }
+
+cc_test {
+    name: "C2SoftAacDecTest",
+    defaults: ["libcodec2-static-defaults"],
+    gtest: true,
+    host_supported: false,
+    srcs: [
+        "C2SoftAacDecTest.cpp",
+    ],
+
+    include_dirs: [
+        "frameworks/av/media/codec2/components/aac",
+    ],
+
+    static_libs: [
+        "libcodec2_soft_aacdec",
+        "libFraunhoferAAC",
+    ],
+
+    sanitize: {
+        cfi: false,
+    },
+
+    test_suites: [
+        "general-tests",
+    ],
+}
