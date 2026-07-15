@@ -25,10 +25,22 @@ The system is orchestrated by a `ClientManager` singleton that runs in both the 
 
 ## 3. Fast Message Queues (FMQ)
 
-To further eliminate Binder overhead, BufferPool relies on **FMQ (Fast Message Queue)**.
-*   FMQ is a lock-free, shared-memory queue.
-*   Instead of making a slow Binder call to notify the other process that a buffer has been recycled or invalidated, the `ClientManager` pushes status updates directly into the FMQ.
-*   This allows the allocation and recycling synchronization loops to run at near-native memory speeds.
+To further eliminate Binder overhead, BufferPool relies on **FMQ (Fast Message Queue)**:
+
+<pre class="mermaid">
+graph LR
+    Producer["ClientManager (Sender Process)"] -->|Atomic Write Pointer| FMQ[Shared Memory Lockless Ring Buffer]
+    FMQ -->|Atomic Read Pointer| Consumer["ClientManager (Receiver Process)"]
+
+    subgraph Shared Memory Queue Segment
+    FMQ -->|Message Token| Msg1["BufferStatusMessage: Transfer / Receive"]
+    FMQ -->|Invalidation| Msg2["BufferInvalidationMessage: Release Cache"]
+    end
+</pre>
+
+*   **Lockless Shared Memory**: FMQ allocates a shared ring buffer between processes using atomic head/tail pointers.
+*   **Zero-Binder Signaling**: Instead of making slow Binder IPC calls to notify the remote process that a buffer has been recycled or invalidated, `ClientManager` pushes status updates directly into the shared FMQ memory region.
+*   **Near-Native Performance**: Allows allocation recycling loops and active memory reclamation to run at raw memory bus speeds.
 
 ---
 
