@@ -3329,6 +3329,12 @@ sp<IAfThreadBase> AudioFlinger::openOutput_l(audio_module_handle_t module,
             } else if ((*flags & AUDIO_OUTPUT_FLAG_DIRECT)
                     || !IAfThreadBase::isValidPcmSinkFormat(halConfig->format)
                     || !IAfThreadBase::isValidPcmSinkChannelMask(halConfig->channel_mask)) {
+                if ((*flags & AUDIO_OUTPUT_FLAG_DIRECT) != AUDIO_OUTPUT_FLAG_DIRECT) {
+                    ALOGW("%s adding AUDIO_OUTPUT_FLAG_DIRECT because PCM not supported "
+                          "for format %#x channel_mask %#x",
+                          __func__, halConfig->format, halConfig->channel_mask);
+                    *flags = (audio_output_flags_t)(*flags | AUDIO_OUTPUT_FLAG_DIRECT);
+                }
                 thread = IAfPlaybackThread::createDirectOutputThread(this, outputStream, *output,
                         mSystemReady, halConfig->offload_info);
                 ALOGV("openOutput_l() created direct output: ID %d thread %p",
