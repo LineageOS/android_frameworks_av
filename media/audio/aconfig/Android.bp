@@ -103,6 +103,11 @@ java_aconfig_library {
 
 // For CTS usage
 java_aconfig_library {
+    name: "com.android.media.aaudio-aconfig-java",
+    aconfig_declarations: "com.android.media.aaudio-aconfig",
+}
+
+java_aconfig_library {
     name: "com.android.media.audioserver-aconfig-java",
     aconfig_declarations: "com.android.media.audioserver-aconfig",
 }

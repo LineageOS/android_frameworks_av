@@ -34,8 +34,11 @@
 #include <stdint.h>
 #include <sys/types.h>
 #include <unistd.h>
+#include <variant>
 #include <vector>
 // go/keep-sorted end
+
+using AAudioChannelMask = std::variant<aaudio_channel_mask_t, AAudio_ChannelAcnMask>;
 
 /**
  * Convert an AAudio result into the closest matching Android status.
@@ -129,20 +132,34 @@ aaudio_channel_mask_t AAudioConvert_androidToAAudioChannelIndexMask(
 audio_channel_mask_t AAudioConvert_aaudioToAndroidChannelIndexMask(
         aaudio_channel_mask_t channelMask);
 
-aaudio_channel_mask_t AAudioConvert_androidToAAudioChannelMask(
+audio_channel_mask_t AAudioConvert_aaudioToAndroidChannelAcnMask(
+        AAudio_ChannelAcnMask aaudioAcnMask);
+
+AAudio_ChannelAcnMask AAudioConvert_androidToAAudioChannelAcnMask(
+        audio_channel_mask_t channelMask);
+
+AAudioChannelMask AAudioConvert_androidToAAudioChannelMask(
         audio_channel_mask_t channelMask, bool isInput, bool indexMaskRequired);
 
 audio_channel_mask_t AAudioConvert_aaudioToAndroidChannelMask(
-        aaudio_channel_mask_t channelMask, bool isInput);
+        const AAudioChannelMask& channelMask, bool isInput);
 
 bool AAudio_isChannelIndexMask(aaudio_channel_mask_t channelMask);
 
+bool AAudio_isChannelAcnMask(AAudio_ChannelAcnMask acnMask);
+
+bool AAudio_isChannelAcnMask(const AAudioChannelMask& channelMask);
+
 int32_t AAudioConvert_channelMaskToCount(aaudio_channel_mask_t channelMask);
+
+int32_t AAudioConvert_channelAcnMaskToCount(AAudio_ChannelAcnMask acnMask);
+
+int32_t AAudioConvert_channelMaskToCount(const AAudioChannelMask& channelMask);
 
 aaudio_channel_mask_t AAudioConvert_channelCountToMask(int32_t channelCount);
 
 audio_channel_mask_t AAudio_getChannelMaskForOpen(
-        aaudio_channel_mask_t channelMask, int32_t samplesPerFrame, bool isInput);
+        const AAudioChannelMask& channelMask, int32_t samplesPerFrame, bool isInput);
 
 // Note that this code may be replaced by Settings or by some other system configuration tool.
 

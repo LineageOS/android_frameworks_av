@@ -545,6 +545,20 @@ int32_t AAudioConvert_channelMaskToCount(aaudio_channel_mask_t channelMask) {
     return __builtin_popcount(channelMask & ~AAUDIO_CHANNEL_BIT_INDEX);
 }
 
+int32_t AAudioConvert_channelAcnMaskToCount(AAudio_ChannelAcnMask acnMask) {
+    return static_cast<uint32_t>(acnMask) & AAUDIO_CHANNEL_ACN_COUNT_MASK;
+}
+
+int32_t AAudioConvert_channelMaskToCount(const AAudioChannelMask& channelMask) {
+    if (std::holds_alternative<AAudio_ChannelAcnMask>(channelMask)) {
+        return AAudioConvert_channelAcnMaskToCount(std::get<AAudio_ChannelAcnMask>(channelMask));
+    }
+    if (std::holds_alternative<aaudio_channel_mask_t>(channelMask)) {
+        return AAudioConvert_channelMaskToCount(std::get<aaudio_channel_mask_t>(channelMask));
+    }
+    return 0;
+}
+
 aaudio_channel_mask_t AAudioConvert_channelCountToMask(int32_t channelCount) {
     if (channelCount < 0 || channelCount > AUDIO_CHANNEL_COUNT_MAX) {
         return AAUDIO_CHANNEL_INVALID;
@@ -577,8 +591,30 @@ audio_channel_mask_t AAudioConvert_aaudioToAndroidChannelIndexMask(
             AAudioConvert_channelMaskToCount(channelMask));
 }
 
-aaudio_channel_mask_t AAudioConvert_androidToAAudioChannelMask(
+audio_channel_mask_t AAudioConvert_aaudioToAndroidChannelAcnMask(
+        AAudio_ChannelAcnMask aaudioAcnMask) {
+    if (!AAudio_isChannelAcnMask(aaudioAcnMask)) {
+        ALOGE("%s(%#x) not an acn mask", __func__, aaudioAcnMask);
+        return AUDIO_CHANNEL_INVALID;
+    }
+    return audio_channel_mask_from_representation_and_bits(AUDIO_CHANNEL_REPRESENTATION_ACN,
+                                                           static_cast<uint32_t>(aaudioAcnMask));
+}
+
+AAudio_ChannelAcnMask AAudioConvert_androidToAAudioChannelAcnMask(
+        audio_channel_mask_t channelMask) {
+    if (!audio_is_acn_channel_mask(channelMask)) {
+        ALOGE("%s(%#x) not an acn mask", __func__, channelMask);
+        return static_cast<AAudio_ChannelAcnMask>(AAUDIO_CHANNEL_INVALID);
+    }
+    return static_cast<AAudio_ChannelAcnMask>(audio_channel_mask_get_bits(channelMask));
+}
+
+AAudioChannelMask AAudioConvert_androidToAAudioChannelMask(
         audio_channel_mask_t channelMask, bool isInput, bool indexMaskRequired) {
+    if (audio_is_acn_channel_mask(channelMask)) {
+        return AAudioConvert_androidToAAudioChannelAcnMask(channelMask);
+    }
     if (audio_channel_mask_get_representation(channelMask) == AUDIO_CHANNEL_REPRESENTATION_INDEX) {
         return AAudioConvert_androidToAAudioChannelIndexMask(channelMask);
     }
@@ -592,27 +628,92 @@ aaudio_channel_mask_t AAudioConvert_androidToAAudioChannelMask(
 }
 
 audio_channel_mask_t AAudioConvert_aaudioToAndroidChannelMask(
-        aaudio_channel_mask_t channelMask, bool isInput) {
-    return AAudio_isChannelIndexMask(channelMask)
-            ? AAudioConvert_aaudioToAndroidChannelIndexMask(channelMask)
-            : AAudioConvert_aaudioToAndroidChannelLayoutMask(channelMask, isInput);
+        const AAudioChannelMask& channelMask, bool isInput) {
+    if (const AAudio_ChannelAcnMask* acnMask = std::get_if<AAudio_ChannelAcnMask>(&channelMask)) {
+        return AAudioConvert_aaudioToAndroidChannelAcnMask(*acnMask);
+    }
+    if (const aaudio_channel_mask_t* posMask = std::get_if<aaudio_channel_mask_t>(&channelMask)) {
+        if (AAudio_isChannelIndexMask(*posMask)) {
+            return AAudioConvert_aaudioToAndroidChannelIndexMask(*posMask);
+        }
+        audio_channel_mask_t layoutMask =
+                AAudioConvert_aaudioToAndroidChannelLayoutMask(*posMask, isInput);
+        if (layoutMask != AUDIO_CHANNEL_INVALID) {
+            return layoutMask;
+        }
+    }
+    return AUDIO_CHANNEL_INVALID;
 }
 
 bool AAudio_isChannelIndexMask(aaudio_channel_mask_t channelMask) {
     return (channelMask & AAUDIO_CHANNEL_BIT_INDEX) == AAUDIO_CHANNEL_BIT_INDEX;
 }
 
+bool AAudio_isChannelAcnMask(AAudio_ChannelAcnMask acnMask) {
+    switch (acnMask) {
+        case AAUDIO_CHANNEL_ACN_ORDER_0:
+        case AAUDIO_CHANNEL_ACN_ORDER_1:
+        case AAUDIO_CHANNEL_ACN_ORDER_2:
+        case AAUDIO_CHANNEL_ACN_ORDER_3:
+        case AAUDIO_CHANNEL_ACN_ORDER_4:
+        case AAUDIO_CHANNEL_ACN_ORDER_5:
+        case AAUDIO_CHANNEL_ACN_ORDER_6:
+        case AAUDIO_CHANNEL_ACN_ORDER_7:
+        case AAUDIO_CHANNEL_ACN_ORDER_8:
+        case AAUDIO_CHANNEL_ACN_ORDER_9:
+        case AAUDIO_CHANNEL_ACN_ORDER_10:
+        case AAUDIO_CHANNEL_ACN_ORDER_11:
+        case AAUDIO_CHANNEL_ACN_ORDER_12:
+        case AAUDIO_CHANNEL_ACN_ORDER_13:
+        case AAUDIO_CHANNEL_ACN_ORDER_14:
+        case AAUDIO_CHANNEL_ACN_ORDER_0_HRZ:
+        case AAUDIO_CHANNEL_ACN_ORDER_1_HRZ:
+        case AAUDIO_CHANNEL_ACN_ORDER_2_HRZ:
+        case AAUDIO_CHANNEL_ACN_ORDER_3_HRZ:
+        case AAUDIO_CHANNEL_ACN_ORDER_4_HRZ:
+        case AAUDIO_CHANNEL_ACN_ORDER_5_HRZ:
+        case AAUDIO_CHANNEL_ACN_ORDER_6_HRZ:
+        case AAUDIO_CHANNEL_ACN_ORDER_7_HRZ:
+        case AAUDIO_CHANNEL_ACN_ORDER_8_HRZ:
+        case AAUDIO_CHANNEL_ACN_ORDER_9_HRZ:
+        case AAUDIO_CHANNEL_ACN_ORDER_10_HRZ:
+        case AAUDIO_CHANNEL_ACN_ORDER_11_HRZ:
+        case AAUDIO_CHANNEL_ACN_ORDER_12_HRZ:
+        case AAUDIO_CHANNEL_ACN_ORDER_13_HRZ:
+        case AAUDIO_CHANNEL_ACN_ORDER_14_HRZ:
+            return true;
+        default:
+            return false;
+    }
+}
+
+bool AAudio_isChannelAcnMask(const AAudioChannelMask& channelMask) {
+    if (std::holds_alternative<AAudio_ChannelAcnMask>(channelMask)) {
+        return AAudio_isChannelAcnMask(std::get<AAudio_ChannelAcnMask>(channelMask));
+    }
+    return false;
+}
+
 audio_channel_mask_t AAudio_getChannelMaskForOpen(
-        aaudio_channel_mask_t channelMask, int32_t samplesPerFrame, bool isInput) {
-    if (channelMask != AAUDIO_UNSPECIFIED) {
-        if (AAudio_isChannelIndexMask(channelMask) && samplesPerFrame <= 2) {
-            // When it is index mask and the count is less than 3, use position mask
-            // instead of index mask for opening a stream. This may need to be revisited
-            // when making channel index mask public.
-            return isInput ? audio_channel_in_mask_from_count(samplesPerFrame)
-                           : audio_channel_out_mask_from_count(samplesPerFrame);
+        const AAudioChannelMask& aaudioChannelMask, int32_t samplesPerFrame, bool isInput) {
+    if (const AAudio_ChannelAcnMask* acnMask =
+            std::get_if<AAudio_ChannelAcnMask>(&aaudioChannelMask)) {
+        return AAudioConvert_aaudioToAndroidChannelAcnMask(*acnMask);
+    }
+
+    if (const aaudio_channel_mask_t* channelMaskPtr =
+            std::get_if<aaudio_channel_mask_t>(&aaudioChannelMask)) {
+        const aaudio_channel_mask_t channelMask = *channelMaskPtr;
+        if (channelMask != AAUDIO_UNSPECIFIED) {
+            if (AAudio_isChannelIndexMask(channelMask) && samplesPerFrame <= 2) {
+                // When it is index mask and the count is less than 3, use position mask
+                // instead of index mask for opening a stream. This may need to be revisited
+                // when making channel index mask public.
+                return isInput ? audio_channel_in_mask_from_count(samplesPerFrame)
+                               : audio_channel_out_mask_from_count(samplesPerFrame);
+            }
+            return AAudioConvert_aaudioToAndroidChannelMask(aaudioChannelMask, isInput);
         }
-        return AAudioConvert_aaudioToAndroidChannelMask(channelMask, isInput);
     }
 
     // Return stereo when unspecified.
