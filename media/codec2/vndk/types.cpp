@@ -20,12 +20,9 @@
 #include <system/window.h>
 #include <vndk/hardware_buffer.h>
 
-namespace android {
-namespace hardware {
-namespace graphics {
-namespace bufferqueue {
-namespace V2_0 {
-namespace utils {
+namespace android::codec2::bufferqueue_utils {
+
+using ::android::hardware::hidl_handle;
 
 // TODO: move this into ui/BufferQueueDefs.h so that we don't need
 // to include headers from libgui.
@@ -300,10 +297,4 @@ bool h2b(HardwareBuffer const& from, sp<GraphicBuffer>* to) {
     return true;
 }
 
-}  // namespace utils
-}  // namespace V2_0
-}  // namespace bufferqueue
-}  // namespace graphics
-}  // namespace hardware
-}  // namespace android
-
+}  // namespace android::codec2::bufferqueue_utils
