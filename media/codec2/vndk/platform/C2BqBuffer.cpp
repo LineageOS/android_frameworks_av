@@ -54,9 +54,9 @@ using ::android::hardware::Return;
 
 using HBuffer = ::android::hardware::graphics::common::V1_2::HardwareBuffer;
 using HStatus = ::android::hardware::graphics::bufferqueue::V2_0::Status;
-using ::android::hardware::graphics::bufferqueue::V2_0::utils::b2h;
-using ::android::hardware::graphics::bufferqueue::V2_0::utils::h2b;
-using ::android::hardware::graphics::bufferqueue::V2_0::utils::HFenceWrapper;
+using ::android::codec2::bufferqueue_utils::b2h;
+using ::android::codec2::bufferqueue_utils::h2b;
+using ::android::codec2::bufferqueue_utils::HFenceWrapper;
 
 using HGraphicBufferProducer = ::android::hardware::graphics::bufferqueue::V2_0
         ::IGraphicBufferProducer;

@@ -116,6 +116,7 @@ const char* AudioGlobal_convertPerformanceModeToText(aaudio_performance_mode_t m
         AAUDIO_CASE_ENUM(AAUDIO_PERFORMANCE_MODE_POWER_SAVING);
         AAUDIO_CASE_ENUM(AAUDIO_PERFORMANCE_MODE_NONE);
         AAUDIO_CASE_ENUM(AAUDIO_PERFORMANCE_MODE_LOW_LATENCY);
+        AAUDIO_CASE_ENUM(AAUDIO_PERFORMANCE_MODE_POWER_SAVING_OFFLOADED);
     }
     return "Unrecognized";
 }

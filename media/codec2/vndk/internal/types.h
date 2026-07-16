@@ -24,23 +24,18 @@
 #include <ui/GraphicBuffer.h>
 #include <ui/Region.h>
 
-namespace android {
-namespace hardware {
-namespace graphics {
-namespace bufferqueue {
-namespace V2_0 {
-namespace utils {
+namespace android::codec2::bufferqueue_utils {
+
+using ::android::hardware::hidl_handle;
 
 // Status
 // ======
 
-using HStatus = ::android::hardware::graphics::bufferqueue::V2_0::
-        Status;
+using HStatus = ::android::hardware::graphics::bufferqueue::V2_0::Status;
 
 // A status_t value may have flags encoded. These flags are decoded into boolean
 // values if their corresponding output pointers are not null.
-bool b2h(status_t from, HStatus* to,
-         bool* bufferNeedsReallocation = nullptr,
+bool b2h(status_t from, HStatus* to, bool* bufferNeedsReallocation = nullptr,
          bool* releaseAllBuffers = nullptr);
 // Simple 1-to-1 mapping. If BUFFER_NEEDS_REALLOCATION or RELEASE_ALL_BUFFERS
 // needs to be added, it must be done manually afterwards.
@@ -64,6 +59,7 @@ struct HFenceWrapper {
     // Returns a non-owning hidl_handle pointing to mHandle.
     hidl_handle getHandle() const;
     operator hidl_handle() const;
+
 protected:
     native_handle_t* mHandle{nullptr};
 };
@@ -77,8 +73,7 @@ bool h2b(native_handle_t const* from, sp<BFence>* to);
 // ConnectionType
 // ==============
 
-using HConnectionType = ::android::hardware::graphics::bufferqueue::V2_0::
-        ConnectionType;
+using HConnectionType = ::android::hardware::graphics::bufferqueue::V2_0::ConnectionType;
 
 bool b2h(int from, HConnectionType* to);
 bool h2b(HConnectionType from, int* to);
@@ -104,27 +99,19 @@ bool h2b(HRegion const& from, BRegion* to);
 // GraphicBuffer
 // =============
 
-using HardwareBuffer = ::android::hardware::graphics::common::V1_2::
-        HardwareBuffer;
-using HardwareBufferDescription = ::android::hardware::graphics::common::V1_2::
-        HardwareBufferDescription;
+using HardwareBuffer = ::android::hardware::graphics::common::V1_2::HardwareBuffer;
+using HardwareBufferDescription =
+        ::android::hardware::graphics::common::V1_2::HardwareBufferDescription;
 
 // Does not clone the handle. The returned HardwareBuffer should not outlive the
 // input GraphicBuffer. Note that HardwareBuffer does not carry the generation
 // number, so this function needs another output argument.
-bool b2h(sp<GraphicBuffer> const& from, HardwareBuffer* to,
-         uint32_t* toGenerationNumber = nullptr);
+bool b2h(sp<GraphicBuffer> const& from, HardwareBuffer* to, uint32_t* toGenerationNumber = nullptr);
 // Clones the handle and creates a new GraphicBuffer from the cloned handle.
 // Note that the generation number of the GraphicBuffer has to be set manually
 // afterwards because HardwareBuffer does not have such information.
 bool h2b(HardwareBuffer const& from, sp<GraphicBuffer>* to);
 
-}  // namespace utils
-}  // namespace V2_0
-}  // namespace bufferqueue
-}  // namespace graphics
-}  // namespace hardware
-}  // namespace android
+}  // namespace android::codec2::bufferqueue_utils
 
 #endif  // CODEC2_VNDK_TYPES_H
-
