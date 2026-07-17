@@ -18,6 +18,7 @@
 //#define LOG_NDEBUG 0
 
 #include <algorithm>
+#include <cmath>
 
 #include <com_android_internal_camera_flags.h>
 
