@@ -20,9 +20,9 @@
 
 #include <cutils/log.h>
 
-#include <inttypes.h>
-#include <math.h>
-#include <stdint.h>
+#include <cinttypes>
+#include <cmath>
+#include <cstdint>
 #include <string>
 #include <vector>
 
