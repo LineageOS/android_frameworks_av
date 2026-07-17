@@ -1251,12 +1251,20 @@ C2Acquirable<C2ReadView> _C2Block1DImpl::mapReadView(
     void *base = nullptr;
     c2_status_t error = C2_OK;
     C2MemoryUsage usage{C2MemoryUsage::CPU_READ, 0};
-    if (android::C2HandleIon::IsUsed()) {
+    if (!mAllocation) {
+        error = C2_BAD_VALUE;
+    } else if (android::C2HandleIon::IsUsed() &&
+               android::C2AllocatorIon::CheckHandle(mAllocation->handle())) {
         error = android::MapIonAllocation(
                 mAllocation, offset, len, usage, nullptr, &base, mappingTag);
-    } else {
+    } else if (android::C2DmaBufAllocator::CheckHandle(mAllocation->handle())) {
         error = android::MapDmaBufAllocation(
                 mAllocation, offset, len, usage, nullptr, &base, mappingTag);
+    } else if (mappingTag == 0) {
+        error = mAllocation->map(
+                offset, len, usage, nullptr, &base);
+    } else {
+        error = C2_BAD_VALUE;
     }
     // TODO: wait on fence
     if (error == C2_OK) {
@@ -1282,12 +1290,20 @@ C2Acquirable<C2WriteView> _C2Block1DImpl::mapWriteView(
     void *base = nullptr;
     c2_status_t error = C2_OK;
     C2MemoryUsage usage{C2MemoryUsage::CPU_READ, C2MemoryUsage::CPU_WRITE};
-    if (android::C2HandleIon::IsUsed()) {
+    if (!mAllocation) {
+        error = C2_BAD_VALUE;
+    } else if (android::C2HandleIon::IsUsed() &&
+               android::C2AllocatorIon::CheckHandle(mAllocation->handle())) {
         error = android::MapIonAllocation(
                 mAllocation, offset, len, usage, nullptr, &base, mappingTag);
-    } else {
+    } else if (android::C2DmaBufAllocator::CheckHandle(mAllocation->handle())) {
         error = android::MapDmaBufAllocation(
                 mAllocation, offset, len, usage, nullptr, &base, mappingTag);
+    } else if (mappingTag == 0) {
+        error = mAllocation->map(
+                offset, len, usage, nullptr, &base);
+    } else {
+        error = C2_BAD_VALUE;
     }
     // TODO: wait on fence
     if (error == C2_OK) {
