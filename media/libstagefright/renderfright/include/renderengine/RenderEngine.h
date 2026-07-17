@@ -203,7 +203,6 @@ struct RenderEngineCreationArgs {
     bool useColorManagement;
     bool enableProtectedContext;
     bool precacheToneMapperShaderOnly;
-    bool supportsBackgroundBlur;
     RenderEngine::ContextPriority contextPriority;
     RenderEngine::RenderEngineType renderEngineType;
     bool realtime;
@@ -214,19 +213,16 @@ private:
     // must be created by Builder via constructor with full argument list
     RenderEngineCreationArgs(int _pixelFormat, uint32_t _imageCacheSize, bool _useColorManagement,
                              bool _enableProtectedContext, bool _precacheToneMapperShaderOnly,
-                             bool _supportsBackgroundBlur,
                              RenderEngine::ContextPriority _contextPriority,
-                             RenderEngine::RenderEngineType _renderEngineType,
-                             bool _realtime)
-          : pixelFormat(_pixelFormat),
-            imageCacheSize(_imageCacheSize),
-            useColorManagement(_useColorManagement),
-            enableProtectedContext(_enableProtectedContext),
-            precacheToneMapperShaderOnly(_precacheToneMapperShaderOnly),
-            supportsBackgroundBlur(_supportsBackgroundBlur),
-            contextPriority(_contextPriority),
-            renderEngineType(_renderEngineType),
-            realtime(_realtime) {}
+                             RenderEngine::RenderEngineType _renderEngineType, bool _realtime)
+        : pixelFormat(_pixelFormat),
+          imageCacheSize(_imageCacheSize),
+          useColorManagement(_useColorManagement),
+          enableProtectedContext(_enableProtectedContext),
+          precacheToneMapperShaderOnly(_precacheToneMapperShaderOnly),
+          contextPriority(_contextPriority),
+          renderEngineType(_renderEngineType),
+          realtime(_realtime) {}
     RenderEngineCreationArgs() = delete;
 };
 
@@ -253,10 +249,6 @@ struct RenderEngineCreationArgs::Builder {
         this->precacheToneMapperShaderOnly = precacheToneMapperShaderOnly;
         return *this;
     }
-    Builder& setSupportsBackgroundBlur(bool supportsBackgroundBlur) {
-        this->supportsBackgroundBlur = supportsBackgroundBlur;
-        return *this;
-    }
     Builder& setContextPriority(RenderEngine::ContextPriority contextPriority) {
         this->contextPriority = contextPriority;
         return *this;
@@ -272,8 +264,7 @@ struct RenderEngineCreationArgs::Builder {
     RenderEngineCreationArgs build() const {
         return RenderEngineCreationArgs(pixelFormat, imageCacheSize, useColorManagement,
                                         enableProtectedContext, precacheToneMapperShaderOnly,
-                                        supportsBackgroundBlur, contextPriority, renderEngineType,
-                                        realtime);
+                                        contextPriority, renderEngineType, realtime);
     }
 
 private:
@@ -283,7 +274,6 @@ private:
     bool useColorManagement = true;
     bool enableProtectedContext = false;
     bool precacheToneMapperShaderOnly = false;
-    bool supportsBackgroundBlur = false;
     RenderEngine::ContextPriority contextPriority = RenderEngine::ContextPriority::MEDIUM;
     RenderEngine::RenderEngineType renderEngineType = RenderEngine::RenderEngineType::GLES;
     bool realtime = true;
