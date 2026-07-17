@@ -50,29 +50,6 @@ cc_library_shared {
     ],
 }
 
-cc_library_shared {
-    name: "libvisualizeraidl",
-    srcs: [
-        "aidl/Visualizer.cpp",
-        "aidl/VisualizerContext.cpp",
-    ],
-    defaults: [
-        "aidlaudioeffectservice_defaults",
-        "visualizer_defaults",
-    ],
-    cflags: [
-        "-Wthread-safety",
-    ],
-    shared_libs: [
-        "libcutils",
-    ],
-    relative_install_path: "soundfx",
-    visibility: [
-        "//hardware/interfaces/audio/aidl/default:__subpackages__",
-        "//vendor:__subpackages__",
-    ],
-}
-
 cc_test {
     name: "effect_visualizer_tests",
     srcs: [
