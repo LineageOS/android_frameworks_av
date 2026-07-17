@@ -17,11 +17,10 @@ package com.android.test.playbackpower;
 
 import android.os.SystemClock;
 import android.util.Log;
-import com.android.test.powerdrain.WorkloadResponder.WorkloadOutcomeReceiver;
-import com.android.test.powerdrain.WorkloadResponder.Workload.TestFailedException;
 import java.io.File;
 import java.io.FileWriter;
 import java.io.IOException;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import org.json.JSONException;
@@ -90,7 +89,7 @@ import org.json.JSONObject;
         logEvent(timeMs, "battery_cycle_count", cycleCount);
     }
 
-    public void logSuccess(String message, WorkloadOutcomeReceiver<String> outcomeReceiver) {
+    public CompletableFuture<String> logSuccess(String message) {
         Log.i(mLogTag, "Succeeded " + message);
         if (mInitialChargeCounter != UNSET) {
             logEvent(mChargeCounterTimeMs, "charge_counter_end", mChargeCounter);
@@ -108,13 +107,17 @@ import org.json.JSONObject;
                             elapsedTimeSec % 60));
         }
         logEvent("success_summary", message);
-        logFinalStatusAndWriteResultAsync("success", outcomeReceiver);
+        CompletableFuture<String> future = new CompletableFuture<>();
+        logFinalStatusAndWriteResultAsync("success", future);
+        return future;
     }
 
-    public void logFailure(String errorMessage) {
+    public CompletableFuture<String> logFailure(String errorMessage) {
         Log.e(mLogTag, "Failed: " + errorMessage);
         logEvent(SystemClock.elapsedRealtime(), "error", errorMessage);
-        logFinalStatusAndWriteResultAsync("failure", null);
+        CompletableFuture<String> future = new CompletableFuture<>();
+        logFinalStatusAndWriteResultAsync("failure", future);
+        return future;
     }
 
     private void logEvent(String name) {
@@ -139,7 +142,7 @@ import org.json.JSONObject;
     }
 
     private void logFinalStatusAndWriteResultAsync(
-            String status, WorkloadOutcomeReceiver<String> outcomeReceiver) {
+            String status, CompletableFuture<String> future) {
         try {
             mResult.put("status", status);
         } catch (JSONException e) {
@@ -151,9 +154,7 @@ import org.json.JSONObject;
         } catch (JSONException e) {
             String errorMessage = "Failed to serialize results";
             Log.e(mLogTag, errorMessage, e);
-            if (outcomeReceiver != null) {
-                outcomeReceiver.onError(new TestFailedException(errorMessage));
-            }
+            future.completeExceptionally(e);
             return;
         }
 
@@ -163,15 +164,11 @@ import org.json.JSONObject;
                 writer.write(resultString);
                 String path = mResultFile.getAbsolutePath();
                 Log.i(mLogTag, "Wrote results to " + path);
-                if (outcomeReceiver != null) {
-                    outcomeReceiver.onResult(path);
-                }
+                future.complete(path);
             } catch (IOException e) {
                 String errorMessage = "Failed to write result file";
                 Log.e(mLogTag, errorMessage, e);
-                if (outcomeReceiver != null) {
-                    outcomeReceiver.onError(new TestFailedException(errorMessage));
-                }
+                future.completeExceptionally(e);
             }
         });
     }
