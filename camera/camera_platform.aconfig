@@ -259,16 +259,6 @@ flag {
 }
 
 flag {
-    namespace: "camera_platform"
-    name: "camera_warm_up"
-    description: "Send hint to camera HAL to warm up pipelines"
-    bug: "382543313"
-    metadata {
-        purpose: PURPOSE_FEATURE
-    }
-}
-
-flag {
      namespace: "camera_platform"
      name: "camera_device_type_api"
      is_exported: true
