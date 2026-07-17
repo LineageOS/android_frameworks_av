@@ -68,26 +68,3 @@ cc_library_shared {
         "-fvisibility=hidden",
     ],
 }
-
-cc_library_shared {
-    name: "libhapticgeneratoraidl",
-
-    srcs: [
-        "aidl/EffectHapticGenerator.cpp",
-        "aidl/HapticGeneratorContext.cpp",
-    ],
-
-    defaults: [
-        "aidlaudioeffectservice_defaults",
-        "hapticgeneratordefaults",
-    ],
-
-    cflags: [
-        "-Wthread-safety",
-    ],
-
-    visibility: [
-        "//hardware/interfaces/audio/aidl/default:__subpackages__",
-        "//vendor:__subpackages__",
-    ],
-}
