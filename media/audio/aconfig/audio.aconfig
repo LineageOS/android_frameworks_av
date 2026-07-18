@@ -93,6 +93,16 @@ flag {
 }
 
 flag {
+    name: "drop_ext_volume_on_mode_switch"
+    namespace: "media_audio"
+    description: "Drop external volume commands during audio mode switch to prevent volume jumps"
+    bug: "526820049"
+    metadata {
+        purpose: PURPOSE_BUGFIX
+    }
+}
+
+flag {
     name: "equal_sco_ha_vc_index_range"
     namespace: "media_audio"
     description:
