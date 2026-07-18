@@ -15,10 +15,10 @@
  */
 package com.android.test.playbackpower;
 
-import android.content.res.Resources;
-import android.content.res.XmlResourceParser;
 import android.os.SystemClock;
 import android.util.Log;
+import com.android.test.powerdrain.WorkloadResponder.WorkloadOutcomeReceiver;
+import com.android.test.powerdrain.WorkloadResponder.Workload.TestFailedException;
 import java.io.File;
 import java.io.FileWriter;
 import java.io.IOException;
@@ -26,8 +26,6 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import org.json.JSONException;
 import org.json.JSONObject;
-import org.xmlpull.v1.XmlPullParser;
-import org.xmlpull.v1.XmlPullParserException;
 
 /**
  * Logs and saves test results for power tests.
@@ -58,49 +56,6 @@ import org.xmlpull.v1.XmlPullParserException;
 
     public void logStarted() {
         logEvent("started");
-        // This is something we'll just do once.  The timestamp doesn't matter.
-        logEvent("battery_nominal_capacity", getNominalBatteryCapacity());
-    }
-
-    private int getNominalBatteryCapacity() {
-        int capacity = -1;
-
-        int resId = Resources.getSystem().getIdentifier("power_profile", "xml", "android");
-        if (resId == 0) {
-            Log.e(mLogTag, "Could not find power_profile.xml resource.");
-            return capacity;
-        }
-
-        XmlResourceParser parser = Resources.getSystem().getXml(resId);
-        String currentName = null;
-
-        try {
-            for (int eventType = parser.getEventType();
-                 eventType != XmlPullParser.END_DOCUMENT;
-                 eventType = parser.next()) {
-                if (eventType == XmlPullParser.START_TAG) {
-                    if ("item".equals(parser.getName())) {
-                        currentName = parser.getAttributeValue(null, "name");
-                    }
-                } else if (eventType == XmlPullParser.TEXT) {
-                    if ("battery.capacity".equals(currentName)) {
-                        try {
-                            capacity = Integer.parseInt(parser.getText());
-                        } catch (NumberFormatException e) {
-                            Log.e(mLogTag, "Could not parse battery.capacity value: "
-                                  + e.toString());
-                        }
-                        break;
-                    }
-                }
-            }
-        } catch (XmlPullParserException | IOException e) {
-            Log.e(mLogTag, "Failed to parse power_profile.xml", e);
-        } finally {
-            parser.close();
-        }
-
-        return capacity;
     }
 
     public void logChargeCounter(long timeMs, long chargeCounter) {
@@ -135,7 +90,7 @@ import org.xmlpull.v1.XmlPullParserException;
         logEvent(timeMs, "battery_cycle_count", cycleCount);
     }
 
-    public void logSuccess(String message) {
+    public void logSuccess(String message, WorkloadOutcomeReceiver<String> outcomeReceiver) {
         Log.i(mLogTag, "Succeeded " + message);
         if (mInitialChargeCounter != UNSET) {
             logEvent(mChargeCounterTimeMs, "charge_counter_end", mChargeCounter);
@@ -153,13 +108,13 @@ import org.xmlpull.v1.XmlPullParserException;
                             elapsedTimeSec % 60));
         }
         logEvent("success_summary", message);
-        logFinalStatusAndWriteResultAsync("success");
+        logFinalStatusAndWriteResultAsync("success", outcomeReceiver);
     }
 
     public void logFailure(String errorMessage) {
         Log.e(mLogTag, "Failed: " + errorMessage);
         logEvent(SystemClock.elapsedRealtime(), "error", errorMessage);
-        logFinalStatusAndWriteResultAsync("failure");
+        logFinalStatusAndWriteResultAsync("failure", null);
     }
 
     private void logEvent(String name) {
@@ -183,7 +138,8 @@ import org.xmlpull.v1.XmlPullParserException;
         }
     }
 
-    private void logFinalStatusAndWriteResultAsync(String status) {
+    private void logFinalStatusAndWriteResultAsync(
+            String status, WorkloadOutcomeReceiver<String> outcomeReceiver) {
         try {
             mResult.put("status", status);
         } catch (JSONException e) {
@@ -193,7 +149,11 @@ import org.xmlpull.v1.XmlPullParserException;
         try {
             resultString = mResult.toString(2);
         } catch (JSONException e) {
-            Log.e(mLogTag, "Failed to serialize results", e);
+            String errorMessage = "Failed to serialize results";
+            Log.e(mLogTag, errorMessage, e);
+            if (outcomeReceiver != null) {
+                outcomeReceiver.onError(new TestFailedException(errorMessage));
+            }
             return;
         }
 
@@ -201,9 +161,17 @@ import org.xmlpull.v1.XmlPullParserException;
         mBackgroundExecutor.execute(() -> {
             try (FileWriter writer = new FileWriter(mResultFile)) {
                 writer.write(resultString);
-                Log.i(mLogTag, "Wrote results to " + mResultFile.getAbsolutePath());
+                String path = mResultFile.getAbsolutePath();
+                Log.i(mLogTag, "Wrote results to " + path);
+                if (outcomeReceiver != null) {
+                    outcomeReceiver.onResult(path);
+                }
             } catch (IOException e) {
-                Log.e(mLogTag, "Failed to write result file", e);
+                String errorMessage = "Failed to write result file";
+                Log.e(mLogTag, errorMessage, e);
+                if (outcomeReceiver != null) {
+                    outcomeReceiver.onError(new TestFailedException(errorMessage));
+                }
             }
         });
     }

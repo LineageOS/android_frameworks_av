@@ -33,5 +33,6 @@ android_app {
         "androidx.media3.media3-exoplayer",
         "androidx.media3.media3-exoplayer-dash",
         "androidx.media3.media3-ui",
+        "power_drain_workload_responder",
     ],
 }
