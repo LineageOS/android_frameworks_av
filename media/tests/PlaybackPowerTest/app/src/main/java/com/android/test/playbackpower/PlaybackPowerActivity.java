@@ -348,6 +348,14 @@ public final class PlaybackPowerActivity extends Activity implements WorkloadRes
         mPlayer.play();
         mTestResultLogger.logStarted();
 
+        if (mWorkloadResponder != null) {
+            // Our workload responder doesn't want a scheduled end of playback.
+            // Furthermore, our implemented workload responder workflow doesn't
+            // use app-collected battery stats.  So we keep the app run
+            // simpler by skipping that logic as well.
+            return;
+        }
+
         // Repeatedly sample and log the coulomb counter level on the main thread.
         mSampleBatteryRunnable = () -> {
             long timeMs = SystemClock.elapsedRealtime();
@@ -358,13 +366,6 @@ public final class PlaybackPowerActivity extends Activity implements WorkloadRes
             mHandler.postDelayed(mSampleBatteryRunnable, BATTERY_SAMPLE_INTERVAL_SEC * 1000L);
         };
         mHandler.post(mSampleBatteryRunnable);
-
-        // TODO: Move this before setting up the coulomb counter sampler once
-        //     we've transitioned host-side to full Perfetto.
-        if (mWorkloadResponder != null) {
-            // The workload responder doesn't use the timeout.
-            return;
-        }
 
         // Schedule the end of the test playback.
         long durationMs = getIntent().getIntExtra(EXTRA_DURATION_SEC, DEFAULT_DURATION_SEC) * 1000L;
