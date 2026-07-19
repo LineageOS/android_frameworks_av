@@ -48,10 +48,12 @@ import com.android.test.powerdrain.WorkloadResponder;
 import com.android.test.powerdrain.WorkloadResponder.WorkloadOutcomeReceiver;
 import com.android.test.powerdrain.WorkloadResponder.Workload.TestFailedException;
 import java.io.File;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
 import java.util.UUID;
 
 /** Activity with a video player that can be used to measure playback power. */
-public final class PlaybackPowerActivity extends Activity implements WorkloadResponder.Workload {
+public final class PlaybackPowerActivity extends Activity {
 
     private static final String TAG = "PlaybackPowerApp";
 
@@ -96,9 +98,7 @@ public final class PlaybackPowerActivity extends Activity implements WorkloadRes
     private TestResultLogger mTestResultLogger;
     private boolean mLoggedBatteryCycleCount;
 
-    private WorkloadResponder mWorkloadResponder;
-    private WorkloadOutcomeReceiver<Void> mWorkloadInitOutcome;
-    private WorkloadOutcomeReceiver<String> mWorkloadMetricsOutcome;
+    private WorkloadImpl mWorkloadImpl;
     private String mFirstFailureMessage;
 
     private int mOriginalVolume = -1;
@@ -223,9 +223,8 @@ public final class PlaybackPowerActivity extends Activity implements WorkloadRes
 
             @Override
             public void onPlaybackStateChanged(@Player.State int playbackState) {
-                if ((playbackState == Player.STATE_READY) && (mWorkloadInitOutcome != null)) {
-                    mWorkloadInitOutcome.onResult(null);
-                    mWorkloadInitOutcome = null;
+                if (mWorkloadImpl != null) {
+                    mWorkloadImpl.onPlaybackStateChanged(playbackState);
                 }
             }
         });
@@ -285,14 +284,14 @@ public final class PlaybackPowerActivity extends Activity implements WorkloadRes
     }
 
     private void startWorkloadResponder() {
-        mWorkloadResponder = new WorkloadResponder(/* context= */ this, /* workload= */ this);
-        mWorkloadResponder.start();
+        mWorkloadImpl = new WorkloadImpl(/* context= */ this);
+        mWorkloadImpl.startResponder();
     }
 
     private void stopWorkloadResponder() {
-        if (mWorkloadResponder != null) {
-            mWorkloadResponder.stop();
-            mWorkloadResponder = null;
+        if (mWorkloadImpl != null) {
+            mWorkloadImpl.stopResponder();
+            mWorkloadImpl = null;
         }
     }
 
@@ -348,7 +347,7 @@ public final class PlaybackPowerActivity extends Activity implements WorkloadRes
         mPlayer.play();
         mTestResultLogger.logStarted();
 
-        if (mWorkloadResponder != null) {
+        if (mWorkloadImpl != null) {
             // Our workload responder doesn't want a scheduled end of playback.
             // Furthermore, our implemented workload responder workflow doesn't
             // use app-collected battery stats.  So we keep the app run
@@ -385,8 +384,11 @@ public final class PlaybackPowerActivity extends Activity implements WorkloadRes
                 playbackStats.totalRebufferCount,
                 playbackStats.getTotalRebufferTimeMs() / 1000.0,
                 playbackStats.nonFatalErrorCount);
-        mTestResultLogger.logSuccess(summaryMessage, mWorkloadMetricsOutcome);
-        mWorkloadMetricsOutcome = null;
+        CompletableFuture<String> loggingFuture =
+                mTestResultLogger.logSuccess(summaryMessage);
+        if (mWorkloadImpl != null) {
+            mWorkloadImpl.handleLoggingCompletion(loggingFuture);
+        }
         stopTestPlayback();
     }
 
@@ -394,16 +396,12 @@ public final class PlaybackPowerActivity extends Activity implements WorkloadRes
         if (mFirstFailureMessage == null) {
             mFirstFailureMessage = errorMessage;
         }
-        if (mWorkloadInitOutcome != null) {
-            mWorkloadInitOutcome.onError(new TestFailedException(errorMessage));
-            mWorkloadInitOutcome = null;
-        }
-        if (mWorkloadMetricsOutcome != null) {
-            mWorkloadMetricsOutcome.onError(new TestFailedException(errorMessage));
-            mWorkloadMetricsOutcome = null;
+        if (mWorkloadImpl != null) {
+            mWorkloadImpl.handleFailure(errorMessage);
         }
         // Show a toast with the error for now, to make it easier to debug issues eg. with USB.
         Toast.makeText(this, errorMessage, Toast.LENGTH_LONG).show();
+        // We ignore the CompletableFuture here.
         mTestResultLogger.logFailure(errorMessage);
         stopTestPlayback();
     }
@@ -439,57 +437,105 @@ public final class PlaybackPowerActivity extends Activity implements WorkloadRes
     }
 
     /**
-     * Implementation of {@link WorkloadResponder.Workload#init}.
+     * Implementation of {@link WorkloadResponder.Workload} interface.
      */
-    @Override
-    public void init(Intent intent, WorkloadOutcomeReceiver<Void> outcomeReceiver) {
-        // We've already kicked off all the initialization at this point.
-        // If we happen to already have an error, or are ready at this instant,
-        // we handle it.
-        if (mFirstFailureMessage != null) {
-            outcomeReceiver.onError(new TestFailedException(mFirstFailureMessage));
-            return;
-        }
-        if (mPlayer.getPlaybackState() == Player.STATE_READY) {
-            outcomeReceiver.onResult(null);
-            return;
-        }
-        // If successful, this will get updated by the Player.Listener.
-        // Note that callback also happens on the main/UI thread, so we
-        // don't need to worry about a race here.
-        mWorkloadInitOutcome = outcomeReceiver;
-    }
+    private final class WorkloadImpl implements WorkloadResponder.Workload {
+        private WorkloadResponder mResponder;
+        private WorkloadOutcomeReceiver<Void> mInitOutcome;
+        private WorkloadOutcomeReceiver<String> mMetricsOutcome;
 
-    /**
-     * Implementation of {@link WorkloadResponder.Workload#start}.
-     */
-    @Override
-    public void start(WorkloadOutcomeReceiver<String> outcomeReceiver) {
-        if (mFirstFailureMessage != null) {
-            outcomeReceiver.onError(new TestFailedException(mFirstFailureMessage));
-            return;
+        private WorkloadImpl(Context context) {
+            mResponder = new WorkloadResponder(context, /* workload= */ this);
         }
-        mWorkloadMetricsOutcome = outcomeReceiver;
-        startTestPlayback();
-    }
 
-    /**
-     * Implementation of {@link WorkloadResponder.Workload#stop}.
-     */
-    @Override
-    public void stop() {
-        // We don't need check mFirstFailureMessage, because mWorkloadMetricsOutcome
-        // would have already been told of the failure.
-        handleSuccess();
-    }
+        @Override
+        public void init(Intent intent, WorkloadOutcomeReceiver<Void> outcomeReceiver) {
+            // We've already kicked off all the initialization at this point.
+            // If we happen to already have an error, or are ready at this
+            // instant, we handle it.
+            if (mFirstFailureMessage != null) {
+                outcomeReceiver.onError(new TestFailedException(mFirstFailureMessage));
+                return;
+            }
+            if (mPlayer.getPlaybackState() == Player.STATE_READY) {
+                outcomeReceiver.onResult(null);
+                return;
+            }
+            // If successful, this will get updated by the Player.Listener.
+            // Note that callback also happens on the main/UI thread, so we
+            // don't need to worry about a race here.
+            mInitOutcome = outcomeReceiver;
+        }
 
-    /**
-     * Implementation of {@link WorkloadResponder.Workload#cleanup}.
-     */
-    @Override
-    public void cleanup() {
-        if (mIsTestPlaybackRunning) {
-            stopTestPlayback();
+        @Override
+        public void start(WorkloadOutcomeReceiver<String> outcomeReceiver) {
+            if (mFirstFailureMessage != null) {
+                outcomeReceiver.onError(new TestFailedException(mFirstFailureMessage));
+                return;
+            }
+            mMetricsOutcome = outcomeReceiver;
+            startTestPlayback();
+        }
+
+        @Override
+        public void stop() {
+            // We don't need check mFirstFailureMessage, because mMetricsOutcome
+            // would have already been told of the failure.
+            handleSuccess();
+        }
+
+        @Override
+        public void cleanup() {
+            if (mIsTestPlaybackRunning) {
+                stopTestPlayback();
+            }
+        }
+
+        private void onPlaybackStateChanged(@Player.State int playbackState) {
+            if ((playbackState == Player.STATE_READY) && (mInitOutcome != null)) {
+                mInitOutcome.onResult(null);
+                mInitOutcome = null;
+            }
+        }
+
+        private void handleFailure(String errorMessage) {
+            if (mInitOutcome != null) {
+                mInitOutcome.onError(new TestFailedException(errorMessage));
+                mInitOutcome = null;
+            }
+            if (mMetricsOutcome != null) {
+                mMetricsOutcome.onError(new TestFailedException(errorMessage));
+                mMetricsOutcome = null;
+            }
+        }
+
+        private void handleLoggingCompletion(CompletableFuture<String> loggingFuture) {
+            if (mMetricsOutcome == null) {
+                // This is not at all expected, but at least don't crash.
+                return;
+            }
+            WorkloadOutcomeReceiver<String> outcome = mMetricsOutcome;
+            mMetricsOutcome = null;
+
+            loggingFuture.whenComplete((path, ex) -> {
+                if (ex != null) {
+                    Throwable cause = (ex instanceof CompletionException)
+                            ? ex.getCause()
+                            : ex;
+                    outcome.onError(new TestFailedException(
+                            "Failed to write metrics: " + cause.getMessage()));
+                } else {
+                    outcome.onResult(path);
+                }
+            });
+        }
+
+        private void startResponder() {
+            mResponder.start();
+        }
+
+        private void stopResponder() {
+            mResponder.stop();
         }
     }
 }
