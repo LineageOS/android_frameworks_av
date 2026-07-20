@@ -94,3 +94,15 @@ cc_test {
     defaults: ["libaudioprocessing_test_defaults"],
     srcs: ["mixerops_tests.cpp"],
 }
+
+//
+// AudioMixer unit test
+//
+cc_test {
+    name: "AudioMixer_tests",
+    defaults: ["libaudioprocessing_test_defaults"],
+    srcs: ["AudioMixer_tests.cpp"],
+    // TODO(b/538143489): Refactor the test to avoid needing root
+    require_root: true,
+    test_suites: ["general-tests"],
+}

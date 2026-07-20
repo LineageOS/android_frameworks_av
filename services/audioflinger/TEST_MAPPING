@@ -1,6 +1,9 @@
 {
   "presubmit": [
     {
+      "name": "AfThreads_tests"
+    },
+    {
       "name": "CtsNativeMediaAAudioTestCases",
       "options" : [
         {

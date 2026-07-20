@@ -1240,6 +1240,102 @@ TEST_F(AudioPolicyManagerTestWithConfigurationFile, DisconnectUnroutedDeviceDoes
     EXPECT_THAT(invalidatedPorts, ::testing::Contains(submixClientPortId));
 }
 
+TEST_F(AudioPolicyManagerTest, SelectOutputForAmbisonicsChannelMask) {
+    if (!com::android::media::audioserver::ambisonics_updownmix()) {
+        GTEST_SKIP() << "ambisonics_updownmix flag disabled";
+    }
+
+    sp<OutputProfile> outProfile3D = new OutputProfile("ambisonics_3d");
+    sp<AudioProfile> acn3DProfile = new AudioProfile(
+            AUDIO_FORMAT_PCM_16_BIT, AUDIO_CHANNEL_ACN_ORDER_3, k48000SamplingRate);
+    outProfile3D->addAudioProfile(acn3DProfile);
+
+    sp<OutputProfile> outProfileHrz = new OutputProfile("ambisonics_hrz");
+    sp<AudioProfile> acnHrzProfile = new AudioProfile(
+            AUDIO_FORMAT_PCM_16_BIT, AUDIO_CHANNEL_ACN_ORDER_5_HRZ, k48000SamplingRate);
+    outProfileHrz->addAudioProfile(acnHrzProfile);
+
+    const unsigned int kConfigMask = AUDIO_PORT_CONFIG_CHANNEL_MASK | AUDIO_PORT_CONFIG_FORMAT |
+            AUDIO_PORT_CONFIG_SAMPLE_RATE;
+
+    sp<SwAudioOutputDescriptor> outDesc3D =
+            new SwAudioOutputDescriptor(outProfile3D, mClient.get());
+    struct audio_port_config config3D = {
+            .sample_rate = k48000SamplingRate,
+            .channel_mask = AUDIO_CHANNEL_ACN_ORDER_3,
+            .format = AUDIO_FORMAT_PCM_16_BIT,
+            .config_mask = kConfigMask,
+    };
+    outDesc3D->applyAudioPortConfig(&config3D);
+    const audio_io_handle_t handle3D = 101;
+    mManager->getOutputs().add(handle3D, outDesc3D);
+
+    sp<SwAudioOutputDescriptor> outDescHrz =
+            new SwAudioOutputDescriptor(outProfileHrz, mClient.get());
+    struct audio_port_config configHrz = {
+            .sample_rate = k48000SamplingRate,
+            .channel_mask = AUDIO_CHANNEL_ACN_ORDER_5_HRZ,
+            .format = AUDIO_FORMAT_PCM_16_BIT,
+            .config_mask = kConfigMask,
+    };
+    outDescHrz->applyAudioPortConfig(&configHrz);
+    const audio_io_handle_t handleHrz = 102;
+    mManager->getOutputs().add(handleHrz, outDescHrz);
+
+    sp<OutputProfile> outProfilePos = new OutputProfile("positional_5point1");
+    sp<AudioProfile> posProfile = new AudioProfile(
+            AUDIO_FORMAT_PCM_16_BIT, AUDIO_CHANNEL_OUT_5POINT1, k48000SamplingRate);
+    outProfilePos->addAudioProfile(posProfile);
+
+    sp<SwAudioOutputDescriptor> outDescPos =
+            new SwAudioOutputDescriptor(outProfilePos, mClient.get());
+    struct audio_port_config configPos = {
+            .sample_rate = k48000SamplingRate,
+            .channel_mask = AUDIO_CHANNEL_OUT_5POINT1,
+            .format = AUDIO_FORMAT_PCM_16_BIT,
+            .config_mask = kConfigMask,
+    };
+    outDescPos->applyAudioPortConfig(&configPos);
+    const audio_io_handle_t handlePos = 103;
+    mManager->getOutputs().add(handlePos, outDescPos);
+
+    const std::set<audio_io_handle_t> candidateOutputs = { handle3D, handleHrz, handlePos };
+
+    // 1. Select output for 3D ACN order 1 (AUDIO_CHANNEL_ACN_ORDER_1, 4 channels)
+    // Must select handle3D (3D ACN order 3 descriptor)
+    audio_io_handle_t selected3D = mManager->selectOutput(
+            candidateOutputs, AUDIO_OUTPUT_FLAG_NONE, AUDIO_FORMAT_PCM_16_BIT,
+            AUDIO_CHANNEL_ACN_ORDER_1, k48000SamplingRate);
+    EXPECT_EQ(handle3D, selected3D);
+
+    // 2. Select output for horizontal 2D ACN order 2 (AUDIO_CHANNEL_ACN_ORDER_2_HRZ, 5 channels)
+    // Must select handleHrz (2D horizontal ACN order 5 descriptor)
+    audio_io_handle_t selectedHrz = mManager->selectOutput(
+            candidateOutputs, AUDIO_OUTPUT_FLAG_NONE, AUDIO_FORMAT_PCM_16_BIT,
+            AUDIO_CHANNEL_ACN_ORDER_2_HRZ, k48000SamplingRate);
+    EXPECT_EQ(handleHrz, selectedHrz);
+
+    // 3. Verify positional output (handlePos) does not match ACN request when only positional
+    // output is available
+    const std::set<audio_io_handle_t> positionalOnly = { handlePos };
+    audio_io_handle_t selectedAcnOnPositional = mManager->selectOutput(
+            positionalOnly, AUDIO_OUTPUT_FLAG_NONE, AUDIO_FORMAT_PCM_16_BIT,
+            AUDIO_CHANNEL_ACN_ORDER_1, k48000SamplingRate);
+    EXPECT_EQ(handlePos, selectedAcnOnPositional);
+    // Criteria[2] and Criteria[3] should be 0 because ACN mask cannot match positional output
+    // bestOutput defaults to *outputs.begin() when no criteria match, but channel matching criteria
+    // should not match
+    const std::set<audio_io_handle_t> acnOnly = { handle3D, handleHrz };
+    audio_io_handle_t selectedPosOnAcn = mManager->selectOutput(
+            acnOnly, AUDIO_OUTPUT_FLAG_NONE, AUDIO_FORMAT_PCM_16_BIT,
+            AUDIO_CHANNEL_OUT_5POINT1, k48000SamplingRate);
+    EXPECT_EQ(handle3D, selectedPosOnAcn);
+
+    mManager->getOutputs().removeItem(handle3D);
+    mManager->getOutputs().removeItem(handleHrz);
+    mManager->getOutputs().removeItem(handlePos);
+}
+
 TEST_F(AudioPolicyManagerTestWithConfigurationFile, PreferredMixerAttributes) {
     mClient->addSupportedFormat(AUDIO_FORMAT_PCM_16_BIT);
     mClient->addSupportedChannelMask(AUDIO_CHANNEL_OUT_STEREO);

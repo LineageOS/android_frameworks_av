@@ -1,6 +1,9 @@
 {
   "presubmit": [
     {
+      "name": "AudioMixer_tests"
+    },
+    {
       "name": "CtsNativeMediaAAudioTestCases",
       "options" : [
         {

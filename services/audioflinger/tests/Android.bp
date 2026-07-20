@@ -1,0 +1,27 @@
+package {
+    default_team: "trendy_team_android_media_audio_framework",
+    default_applicable_licenses: ["frameworks_av_services_audioflinger_license"],
+}
+
+cc_test {
+    name: "AfThreads_tests",
+
+    srcs: [
+        "Threads_tests.cpp",
+    ],
+
+    defaults: [
+        "libaudioflinger_dependencies",
+    ],
+
+    static_libs: [
+        "libaudioflinger",
+        "libgmock",
+    ],
+
+    header_libs: [
+        "libaudioflinger_headers",
+    ],
+
+    test_suites: ["general-tests"],
+}
