@@ -977,6 +977,13 @@ class OnBufferReleasedListener : public ::android::SurfaceListener{
 private:
     uint32_t mGeneration;
     std::weak_ptr<BufferChannelBase> mBufferChannel;
+#if COM_ANDROID_GRAPHICS_LIBGUI_FLAGS(WB_MEDIA_MIGRATION)
+    // TODO(b/540051443) Investigate the root cause of the onBufferDetached
+    // calls slowing down the PCMark video benchmark.
+    std::mutex mBatchLock;
+    std::vector<uint64_t> mPendingDetachedIds;
+    static constexpr size_t kBatchThreshold = 16;
+#endif
 
     void notifyBufferReleased() {
         auto p = mBufferChannel.lock();
@@ -992,12 +999,14 @@ private:
         }
     }
 
+#if not COM_ANDROID_GRAPHICS_LIBGUI_FLAGS(WB_MEDIA_MIGRATION)
     void notifyBufferDetached(uint64_t bufferId) {
         auto p = mBufferChannel.lock();
         if (p) {
             p->onBufferDetachedFromOutputSurface(mGeneration, bufferId);
         }
     }
+#endif
 
     void notifyBuffersRemoved(const std::vector<uint64_t>& bufferIds) {
         auto p = mBufferChannel.lock();
@@ -1006,26 +1015,49 @@ private:
         }
     }
 
+#if COM_ANDROID_GRAPHICS_LIBGUI_FLAGS(WB_MEDIA_MIGRATION)
+    void flushPendingDetaches() {
+        std::vector<uint64_t> batchToFlush;
+        {
+            std::lock_guard<std::mutex> lock(mBatchLock);
+            if (mPendingDetachedIds.empty()) {
+                return;
+            }
+            batchToFlush = std::move(mPendingDetachedIds);
+            mPendingDetachedIds.clear();
+        }
+        notifyBuffersRemoved(batchToFlush);
+    }
+#endif
+
 public:
     explicit OnBufferReleasedListener(
             uint32_t generation,
             const std::shared_ptr<BufferChannelBase> &bufferChannel)
             : mGeneration(generation), mBufferChannel(bufferChannel) {}
 
-    virtual ~OnBufferReleasedListener() = default;
+    virtual ~OnBufferReleasedListener() {
+#if COM_ANDROID_GRAPHICS_LIBGUI_FLAGS(WB_MEDIA_MIGRATION)
+        flushPendingDetaches();
+#endif
+    }
 
     void onBufferReleased() override {
         notifyBufferReleased();
+#if COM_ANDROID_GRAPHICS_LIBGUI_FLAGS(WB_MEDIA_MIGRATION)
+        flushPendingDetaches();
+#endif
     }
 
     void onBuffersDiscarded(const std::vector<sp<GraphicBuffer>>& buffers) override {
 #if COM_ANDROID_GRAPHICS_LIBGUI_FLAGS(WB_MEDIA_MIGRATION)
-        std::vector<uint64_t> bufferIds;
-        bufferIds.reserve(buffers.size());
-        for (const auto& buffer : buffers) {
-            bufferIds.push_back(buffer->getId());
+        {
+            std::lock_guard<std::mutex> lock(mBatchLock);
+            for (const auto &buffer : buffers) {
+                mPendingDetachedIds.push_back(buffer->getId());
+            }
         }
-        notifyBuffersRemoved(bufferIds);
+        flushPendingDetaches();
 #else
         (void)buffers;
 #endif
@@ -1033,7 +1065,18 @@ public:
 
     void onBufferDetached(uint64_t bufferId) override {
 #if COM_ANDROID_GRAPHICS_LIBGUI_FLAGS(WB_MEDIA_MIGRATION)
-        notifyBufferDetached(bufferId);
+        std::vector<uint64_t> batchToFlush;
+        {
+            std::lock_guard<std::mutex> lock(mBatchLock);
+            mPendingDetachedIds.push_back(bufferId);
+            if (mPendingDetachedIds.size() >= kBatchThreshold) {
+                batchToFlush = std::move(mPendingDetachedIds);
+                mPendingDetachedIds.clear();
+            }
+        }
+        if (!batchToFlush.empty()) {
+            notifyBuffersRemoved(batchToFlush);
+        }
 #else
         (void)bufferId;
         notifyBufferReleased();
