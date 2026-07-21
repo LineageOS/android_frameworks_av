@@ -157,6 +157,10 @@ cc_library_host_static {
         "VendorTagDescriptor.cpp",
     ],
 
+    cflags: [
+        "-DHOST_BUILD=1"
+    ],
+
     shared_libs: [
         "libbase",
         "libcamera_metadata",
