@@ -177,6 +177,10 @@ public final class PlaybackPowerActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        // We start WorkloadResponder in onResume(), so onPause() would be the
+        // symmetrical place to stop it.  But especially in an error case, we
+        // want to keep this communication channel open after onPause() so the
+        // error can be communicated back.  Thus we don't stop it until here.
         stopWorkloadResponder();
         super.onDestroy();
     }
