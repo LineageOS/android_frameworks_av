@@ -24,9 +24,24 @@ Codec2 exposes a Hardware Abstraction Layer (HAL) for System-on-Chip (SoC) vendo
 ---
 
 
-## 2. Deep Dive: The Tripped State & Format Adaptation
+## 2. Deep Dive: Component State Machine & Dynamic Format Adaptation
 
-The standard state machine (Stopped -> Running -> Flushed) handles clean, static streams. However, modern media often changes resolution or color spaces mid-stream. Codec2 handles this without a hard teardown via the **Tripped State**.
+### Component Lifecycle State Machine:
+
+<pre class="mermaid">
+stateDiagram-v2
+    [*] --> UNLOADED
+    UNLOADED --> LOADED: createComponent()
+    LOADED --> RUNNING: start()
+    RUNNING --> FLUSHED: flush()
+    FLUSHED --> RUNNING: resume / queue()
+    RUNNING --> TRIPPED: Bitstream format/resolution change
+    TRIPPED --> RUNNING: reconfigure() & resume
+    RUNNING --> ERROR: flagError()
+    ERROR --> UNLOADED: release() / reset()
+    RUNNING --> STOPPED: stop()
+    STOPPED --> UNLOADED: release()
+</pre>
 
 ### Dynamic Resolution Change Flow:
 

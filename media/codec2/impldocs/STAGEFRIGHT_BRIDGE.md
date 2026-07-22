@@ -1,6 +1,6 @@
 # The Stagefright Bridge (`CCodec`)
 
-`CCodec` is the massive translation layer (plugin) inside `libstagefright` that bridges the legacy, synchronous Java `MediaCodec` APIs with the modern, asynchronous Codec2 framework.
+`CCodec` (located in `frameworks/av/media/codec2/sfplugin/CCodec.cpp`) is the translation layer inside `libstagefright` that bridges legacy, message-oriented Java `MediaCodec` framework APIs with the modern, functional, transaction-oriented Codec2 framework.
 
 ---
 
@@ -9,18 +9,33 @@
 `MediaCodec` expects a state-oriented, push-pull architecture where it explicitly requests input and output buffers. Codec2, however, expects a functional, transactional pipeline (`C2Work`).
 
 `CCodec` resolves this mismatch using two primary classes:
-*   **`CCodec`**: Handles the top-level API translations, lifecycle states, format mapping, and thread management.
-*   **`CCodecBufferChannel`**: Manages the actual payload queues, graphic surface synchronization, and memory block allocations.
+*   **`CCodec`**: Handles top-level API translations, lifecycle states, format mapping, and thread management.
+*   **`CCodecBufferChannel`**: Manages actual payload queues, graphic surface synchronization, memory block allocations, and pipeline throttling.
 
 ---
 
-## 2. Configuration Mapping (`CCodecConfig`)
+## 2. Configuration Mapping & Format Dictionary Translators
 
-Android applications configure codecs using `MediaFormat`, which is a string-based dictionary (e.g., `KEY_WIDTH`, `KEY_BIT_RATE`).
+Android applications configure codecs using `MediaFormat`, which is a string-based dictionary (e.g. `KEY_WIDTH`, `KEY_BIT_RATE`, `KEY_COLOR_TRANSFER`).
 
-1.  **Translation Phase**: `CCodecConfig` intercepts the `MediaFormat` keys and translates them into strongly-typed Codec2 parameters (`C2Param`).
-2.  **Reflection**: It relies heavily on the `C2ParamReflector` to match string keys to standard `C2Config` indices.
+<pre class="mermaid">
+graph LR
+    App[MediaFormat Dictionary] -->|String Key Query| Config[CCodecConfig]
+    Config -->|Call Mapper Functions| Mapper[Codec2Mapper]
+    Mapper -->|Convert Enum / Bitmask| Param[C2Param Struct]
+    Param -->|config_cs| Comp[C2ComponentInterface]
+</pre>
+
+### A. Format Conversion via `CCodecConfig`:
+1.  **Translation Phase**: `CCodecConfig` intercepts `MediaFormat` keys and translates them into strongly-typed Codec2 parameters (`C2Param`).
+2.  **Reflection**: It relies heavily on `C2ParamReflector` to match string keys to standard `C2Config` indices.
 3.  **Application**: It packages these parameters and pushes them down to the `C2ComponentInterface` via `config()`.
+
+### B. Standard Format Mapping via `Codec2Mapper`:
+`Codec2Mapper` (`frameworks/av/media/codec2/sfplugin/Codec2Mapper.cpp`) handles explicit type conversion for complex enumerated types:
+*   **Profile / Level Conversions**: Translates SDK profiles (e.g. `AVCProfileHigh`, `HEVCProfileMain10`) to `C2Config::profile_t` enum values.
+*   **Color Aspects**: Maps `MediaFormat` keys (`COLOR_STANDARD_BT709`, `COLOR_TRANSFER_HLG`) to `C2ColorAspectsStruct`.
+*   **Audio Packaging & DRC**: Maps AAC packaging types (`AACPackagingADTS` vs `AACPackagingRAW`) and DRC compression curves.
 
 ---
 
@@ -41,17 +56,26 @@ graph TD
 
 ---
 
-## 4. Native Codec2 InputSurface
+## 4. Graphic Buffer Node Translation Adapters (`C2NodeImpl`, `C2OMXNode`, `C2AidlNode`)
+
+When recording video or encoding camera streams, graphics buffers are pushed into an input surface. `CCodec` uses node adapters (`frameworks/av/media/codec2/sfplugin/C2NodeImpl.cpp`) to handle buffer transfer notifications between `GraphicBufferSource` and Codec2 components:
+
+*   **`C2NodeImpl` / `C2OMXNode`**: Legacy HIDL node adapter that receives graphic buffer empty/fill calls from `GraphicBufferSource` over legacy IOMX interfaces and translates them into `C2Work` submissions.
+*   **`C2AidlNode`**: Modern AIDL node adapter interfacing with `AidlGraphicBufferSource`. It handles native buffer ownership handshakes directly over stable NDK binder interfaces.
+
+---
+
+## 5. Native Codec2 InputSurface
 
 In legacy designs, `CCodec` relied on `C2OMXNode` wrappers and `IGraphicBufferSource` interfaces which introduced unwanted IPC latency. The modern framework eliminates this by utilizing direct HAL interfaces (supported only on **C2AIDL**):
 *   **`IInputSurface`** & **`IInputSurfaceConnection`**
 *   **`IInputSink`**
 
-This allows the Camera Server or other producers to queue input frames directly into the codec process, supporting both persistent and non-persistent surfaces securely without the middleman overhead. Note that `IInputSurface` and related native interfaces are exclusively supported under the modern C2AIDL HAL backend.
+This allows the Camera Server or other producers to queue input frames directly into the codec process, supporting both persistent and non-persistent surfaces securely without middleman overhead.
 
 ---
 
-## 5. Buffer Lifecycle in MediaCodec
+## 6. Buffer Lifecycle in MediaCodec
 
 To support the transition from the legacy `MediaCodecBuffer` to the modern `Codec2Buffer` hierarchy, `CCodec` manages the following lifecycle structures internally:
 *   **Buffer Handlers**: Input buffers are categorized into subclasses like `SlotInputBuffers`, `LinearInputBuffers`, and `GraphicInputBuffers` based on payload.

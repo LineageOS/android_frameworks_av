@@ -53,3 +53,17 @@ sequenceDiagram
 1.  **Queueing**: The client bundles one or more `C2Work` packages and calls `component->queue_nb()`. This is strictly non-blocking.
 2.  **Processing**: The driver's internal worker thread consumes the input buffers, generates the output buffers, and writes the results directly into the `C2Work` structure's output fields.
 3.  **Completion (`onWorkDone`)**: The component fires an `onWorkDone` callback. To avoid overwhelming the Binder IPC channels during high-framerate playback (e.g., 120fps video), modern HALs batch these completion callbacks, returning arrays of completed works in a single unified message.
+
+---
+
+## 3. Work Result Flags & Error Reporting (`result`)
+
+Every completed `C2Work` package carries explicit execution status status flags in `work->result`:
+
+*   **`C2_OK`**: The work item was processed successfully and output buffers contain valid data.
+*   **`C2_BAD_VALUE`**: Input payload bitstream was corrupted or contains invalid parameters.
+*   **`C2_CORRUPTED`**: Hardware acceleration engine crashed or encountered unrecoverable decoding faults.
+*   **`C2_NOT_FOUND`**: Reference frame key missing in stream buffer.
+*   **`C2FrameData::FLAG_INCOMPLETE`**: Indicates partial work package completion (e.g. multi-slice bitstream decoding).
+*   **`C2FrameData::FLAG_END_OF_STREAM`**: End-Of-Stream marker attached to the final work output payload.
+
