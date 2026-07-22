@@ -526,6 +526,13 @@ void Camera3StreamSplitter::onFrameAvailable(const BufferItem& /*item*/) {
             /*waitForFence*/ false);
     if (res != NO_ERROR) {
         SP_LOGE("%s: Acquiring buffer from input failed (%d)", __FUNCTION__, res);
+        if (res == INVALID_OPERATION) {
+            // If 'acquireBuffer' returns INVALID_OPERATION, then we reached the
+            // maximum amount of acquired buffers and we need to handle the scenario
+            // a bit differently. However 'INVALID_OPERATION' is also stored in a lot
+            // of unrelated error cases so we need to make this error unique.
+            res = BAD_INDEX;
+        }
         mOnFrameAvailableRes.store(res);
         return;
     }
@@ -553,6 +560,7 @@ void Camera3StreamSplitter::onFrameAvailable(const BufferItem& /*item*/) {
 
     // Attach and queue the buffer to each of the outputs
     BufferTracker& tracker = *(mBuffers[bufferId]);
+    tracker.markAcquired();
 
     SP_LOGV("%s: BufferTracker for buffer %" PRId64 ", number of requests %zu",
            __FUNCTION__, bufferItem.mGraphicBuffer->getId(), tracker.requestedSurfaces().size());
@@ -612,6 +620,10 @@ void Camera3StreamSplitter::decrementBufRefCountLocked(uint64_t id, size_t surfa
     bool detach = (detachBuffer != mDetachedBuffers.end());
     if (detach) {
         mDetachedBuffers.erase(detachBuffer);
+    } else if (!tracker_ptr->isAcquired()) {
+        // If buffer was never acquired, then no need to release it.
+        ALOGI("%s: Buffer %" PRIu64 " was not acquired", __FUNCTION__, id);
+        return;
     }
     // Temporarily unlock mutex to avoid circular lock:
     // 1. This function holds splitter lock, calls releaseBuffer which triggers
@@ -641,6 +653,11 @@ void Camera3StreamSplitter::decrementBufRefCountLocked(uint64_t id, size_t surfa
             SP_LOGE("%s: releaseBuffer returns %d", __FUNCTION__, res);
         }
     } else {
+        if (mOnFrameAvailableRes.load() == BAD_INDEX) {
+            // In case we didn't have any successful acquire,
+            // resume streaming to input
+            mOnFrameAvailableRes.store(INVALID_OPERATION);
+        }
         if (mAcquiredInputBuffers == 0) {
             ALOGW("%s: Acquired input buffer count already at zero!", __FUNCTION__);
         } else {
