@@ -861,7 +861,7 @@ std::optional<int32_t> getJpegQuality(const AidlCameraMetadata& cameraMetadata) 
     return std::nullopt;
   }
 
-  return *entry.data.i32;
+  return entry.data.u8[0];
 }
 
 int32_t getJpegOrientation(const AidlCameraMetadata& cameraMetadata) {
@@ -902,7 +902,7 @@ std::optional<int32_t> getJpegThumbnailQuality(
     return std::nullopt;
   }
 
-  return *entry.data.i32;
+  return entry.data.u8[0];
 }
 
 std::vector<Resolution> getJpegAvailableThumbnailSizes(
@@ -979,9 +979,10 @@ std::optional<GpsCoordinates> getGpsCoordinates(
   static constexpr float kGpsProviderStringLength = 32;
   if (find_camera_metadata_ro_entry(
           metadata, ANDROID_JPEG_GPS_PROCESSING_METHOD, &entry) == OK) {
-    coordinates.provider.assign(
-        reinterpret_cast<const char*>(entry.data.u8),
-        std::min(entry.count, static_cast<size_t>(kGpsProviderStringLength)));
+    const char* providerStr = reinterpret_cast<const char*>(entry.data.u8);
+    size_t maxLen =
+        std::min(entry.count, static_cast<size_t>(kGpsProviderStringLength));
+    coordinates.provider.assign(providerStr, strnlen(providerStr, maxLen));
   }
 
   return coordinates;

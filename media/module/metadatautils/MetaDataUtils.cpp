@@ -16,6 +16,8 @@
 
 //#define LOG_NDEBUG 0
 #define LOG_TAG "MetaDataUtils"
+#include <vector>
+
 #include <utils/Log.h>
 
 #include <media/stagefright/foundation/avc_utils.h>

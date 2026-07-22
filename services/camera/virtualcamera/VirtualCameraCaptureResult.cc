@@ -48,29 +48,20 @@ std::unique_ptr<CameraMetadata> createCaptureResultMetadata(
   builder
       .setAberrationCorrectionMode(ANDROID_COLOR_CORRECTION_ABERRATION_MODE_OFF)
       .setDeviceType(ANDROID_INFO_DEVICE_TYPE_EXTERNAL)
-      .setControlAeAvailableAntibandingModes(
-          {ANDROID_CONTROL_AE_ANTIBANDING_MODE_OFF})
       .setControlAeAntibandingMode(ANDROID_CONTROL_AE_ANTIBANDING_MODE_OFF)
       .setControlAeExposureCompensation(0)
-      .setControlAeLockAvailable(false)
       .setControlAeLock(ANDROID_CONTROL_AE_LOCK_OFF)
       .setControlAeMode(ANDROID_CONTROL_AE_MODE_ON)
       .setControlAePrecaptureTrigger(
-          // Limited devices are expected to have precapture ae enabled and
-          // respond to cancellation request. Since we don't actuall support
-          // AE at all, let's just respect the cancellation expectation in
-          // case it's requested
-          requestSettings.aePrecaptureTrigger ==
-                  ANDROID_CONTROL_AE_PRECAPTURE_TRIGGER_CANCEL
-              ? ANDROID_CONTROL_AE_PRECAPTURE_TRIGGER_CANCEL
-              : ANDROID_CONTROL_AE_PRECAPTURE_TRIGGER_IDLE)
-      .setControlAeState(ANDROID_CONTROL_AE_STATE_INACTIVE)
+          requestSettings.aePrecaptureTrigger.value_or(
+              ANDROID_CONTROL_AE_PRECAPTURE_TRIGGER_IDLE))
+      .setControlAeState(ANDROID_CONTROL_AE_STATE_CONVERGED)
       .setControlAfMode(ANDROID_CONTROL_AF_MODE_OFF)
       .setControlAfTrigger(ANDROID_CONTROL_AF_TRIGGER_IDLE)
-      .setControlAfState(ANDROID_CONTROL_AF_STATE_INACTIVE)
+      .setControlAfState(ANDROID_CONTROL_AF_STATE_FOCUSED_LOCKED)
       .setControlAwbMode(ANDROID_CONTROL_AWB_MODE_AUTO)
       .setControlAwbLock(ANDROID_CONTROL_AWB_LOCK_OFF)
-      .setControlAwbState(ANDROID_CONTROL_AWB_STATE_INACTIVE)
+      .setControlAwbState(ANDROID_CONTROL_AWB_STATE_CONVERGED)
       .setControlCaptureIntent(requestSettings.captureIntent)
       .setControlEffectMode(ANDROID_CONTROL_EFFECT_MODE_OFF)
       .setControlMode(ANDROID_CONTROL_MODE_AUTO)

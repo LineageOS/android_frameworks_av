@@ -613,6 +613,9 @@ binder_status_t VirtualCameraService::enableTestCameraCmd(
                                                   .height = kVgaHeight,
                                                   Format::RGBA_8888,
                                                   .maxFps = kMaxFps});
+  // Enable per-frame camera metadata to allow the test camera to process and
+  // deliver capture result metadata, which is required by CTS compliance tests.
+  configuration.perFrameCameraMetadataEnabled = true;
   configuration.lensFacing = lensFacing.value_or(LensFacing::EXTERNAL);
   configuration.sensorOrientation =
       sensorOrientation.value_or(SensorOrientation::ORIENTATION_0);
