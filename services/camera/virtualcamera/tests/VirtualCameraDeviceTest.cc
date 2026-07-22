@@ -61,6 +61,7 @@ using ::aidl::android::hardware::camera::device::StreamBufferRet;
 using ::aidl::android::hardware::camera::device::StreamConfiguration;
 using ::aidl::android::hardware::camera::device::StreamType;
 using ::aidl::android::hardware::graphics::common::PixelFormat;
+using ::testing::Contains;
 using ::testing::ElementsAre;
 using ::testing::UnorderedElementsAreArray;
 using metadata_stream_t =
@@ -459,6 +460,25 @@ TEST_F(VirtualCameraDeviceTest, openSessionSucceedsAfterPreviousClosed) {
 
   EXPECT_TRUE(status.isOk());
   EXPECT_NE(session2, nullptr);
+}
+
+TEST_F(VirtualCameraDeviceTest, availableRequestAndResultKeysContainGpsCoordinates) {
+  CameraMetadata metadata;
+  ASSERT_TRUE(mCamera->getCameraCharacteristics(&metadata).isOk());
+
+  const camera_metadata_t* const raw =
+      reinterpret_cast<const camera_metadata_t*>(metadata.metadata.data());
+  camera_metadata_ro_entry_t entry;
+
+  ASSERT_EQ(NO_ERROR, find_camera_metadata_ro_entry(
+                          raw, ANDROID_REQUEST_AVAILABLE_REQUEST_KEYS, &entry));
+  std::vector<int32_t> requestKeys(entry.data.i32, entry.data.i32 + entry.count);
+  EXPECT_THAT(requestKeys, Contains(ANDROID_JPEG_GPS_COORDINATES));
+
+  ASSERT_EQ(NO_ERROR, find_camera_metadata_ro_entry(
+                          raw, ANDROID_REQUEST_AVAILABLE_RESULT_KEYS, &entry));
+  std::vector<int32_t> resultKeys(entry.data.i32, entry.data.i32 + entry.count);
+  EXPECT_THAT(resultKeys, Contains(ANDROID_JPEG_GPS_COORDINATES));
 }
 
 }  // namespace
