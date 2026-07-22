@@ -30,6 +30,9 @@ cc_defaults {
         "media_permission-aidl-cpp",
     ],
     fuzz_config: {
+        cc: [
+            "android-fwk-video@google.com",
+        ],
         componentid: 42195,
         hotlists: ["4593311"],
         description: "The fuzzer targets the APIs of libstagefright",
