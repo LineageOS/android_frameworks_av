@@ -48,23 +48,6 @@ class Camera3OutputStreamTest : public testing::Test {
     std::tuple<sp<BufferItemConsumer>, sp<Surface>> createConsumerAndSurface() {
         return BufferItemConsumer::create(AHARDWAREBUFFER_USAGE_CAMERA_READ);
     }
-
-    sp<Camera3OutputStream> createOutputStream(sp<Surface> consumer, int id = 0) {
-        return sp<Camera3OutputStream>::make(
-                id, consumer, kWidth, kHeight, kFormat, kDataSpace,
-                CAMERA_STREAM_ROTATION_0, /*timestampOffset*/ 0,
-                /*physicalCameraId*/ "", /*sensorPixelModesUsed*/ std::unordered_set<int32_t>{},
-                IPCTransport::AIDL);
-    }
-
-    status_t configureStream(sp<Camera3OutputStream>& stream) {
-        if (stream->startConfiguration() == nullptr) {
-            return UNKNOWN_ERROR;
-        }
-        stream->setTransform(0);
-        stream->asHalStream()->max_buffers = kMaxBuffers;
-        return stream->finishConfiguration();
-    }
 };
 
 TEST_F_WITH_FLAGS(Camera3OutputStreamTest,
