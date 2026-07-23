@@ -210,6 +210,14 @@ status_t Camera3SharedOutputStream::queueBufferToConsumer(sp<ANativeWindow>& con
             ANativeWindowBuffer* buffer, int anwReleaseFence,
             const std::vector<size_t>& uniqueSurfaceIds) {
     status_t res = OK;
+    res = mStreamSplitter->getOnFrameAvailableResult();
+    if (res == BAD_INDEX) {
+        ALOGE("%s: getOnFrameAvailable returns %d dropping camera buffer", __FUNCTION__, res);
+        consumer->cancelBuffer(consumer.get(), buffer, anwReleaseFence);
+        notifyBufferReleased(buffer);
+        return res;
+    }
+
     if (mUseHalBufManager) {
         if (uniqueSurfaceIds.size() == 0) {
             ALOGE("%s: uniqueSurfaceIds must not be empty!", __FUNCTION__);

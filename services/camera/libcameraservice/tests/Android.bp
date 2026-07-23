@@ -114,6 +114,7 @@ cc_test {
 
     // Only include sources that can't be run host-side here
     srcs: [
+        "Camera3OutputStreamTest.cpp",
         "Camera3StreamSplitterTest.cpp",
         "HeicCompositeStreamTest.cpp",
         "CameraPermissionsTest.cpp",

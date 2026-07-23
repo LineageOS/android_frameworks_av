@@ -182,6 +182,9 @@ private:
 
         const std::vector<size_t> requestedSurfaces() const { return mRequestedSurfaces; }
 
+        bool isAcquired() { return mAcquired; }
+        void markAcquired() { mAcquired = true; }
+
     private:
         // Disallow copying
         BufferTracker(const BufferTracker& other);
@@ -195,6 +198,9 @@ private:
         // which output is the buffer sent to.
         std::vector<size_t> mRequestedSurfaces;
         size_t mReferenceCount;
+
+        // Keep track whether the buffer was acquired successfully from input queue
+        bool mAcquired = false;
     };
 
     // Must be accessed through RefBase

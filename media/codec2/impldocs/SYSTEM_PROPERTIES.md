@@ -65,5 +65,5 @@ There are several explicit and logical dependencies among the listed system prop
 
 ### D. The Parameter Validation Conflict
 *   **Properties:** `debug.stagefright.ccodec_strict_type` AND `debug.stagefright.ccodec_lax_type`
-*   **Dependency:** These two are logical opposites governing how strictly `CCodecConfig` parses configuration parameters from the app.
+*   **Dependency:** These two are logical opposites controlling how strictly `CCodecConfig` parses configuration parameters from the app.
 *   **Why:** While the code reads both, enabling both simultaneously creates conflicting behavior where the framework tries to aggressively reject mismatched parameter sizes (`strict`) while simultaneously allowing fallback mappings (`lax`). They should never be set to `true` at the same time.
