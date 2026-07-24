@@ -179,8 +179,19 @@ CameraProviderManager::AidlServiceInteractionProxyImpl::tryGetService(
     std::shared_ptr<ICameraProvider> interface = ICameraProvider::fromBinder(
                     ndk::SpAIBinder(AServiceManager_checkService(serviceName.c_str())));
     if (interface == nullptr) {
-        ALOGD("%s: AIDL Camera provider HAL '%s' is not actually available", __FUNCTION__,
-              serviceName.c_str());
+        if (kEnableLazyHal) {
+            ALOGD("%s: AIDL Camera provider HAL '%s' is not yet available", __FUNCTION__,
+                  serviceName.c_str());
+            std::thread([serviceName]() {
+                    // IServiceManager doesn't provide a method for asynchronously
+                    // starting a lazy service. Call waitForService on a throwaway
+                    // thread, which will eventually trigger onServiceRegistration.
+                    ::ndk::SpAIBinder(AServiceManager_waitForService(serviceName.c_str()));
+            }).detach();
+        } else {
+            ALOGD("%s: AIDL Camera provider HAL '%s' is not actually available", __FUNCTION__,
+                  serviceName.c_str());
+        }
         return nullptr;
     }
 
