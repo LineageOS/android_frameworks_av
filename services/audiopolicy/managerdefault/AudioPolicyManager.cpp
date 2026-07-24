@@ -2451,11 +2451,24 @@ audio_io_handle_t AudioPolicyManager::selectOutput(const std::set<audio_io_handl
         // channel mask and channel count match
         uint32_t outputChannelCount = audio_channel_count_from_out_mask(
                 outputDesc->getChannelMask());
-        if (channelMask != AUDIO_CHANNEL_NONE && channelCount > 2 &&
-            channelCount <= outputChannelCount) {
-            if ((audio_channel_mask_get_representation(channelMask) ==
-                    audio_channel_mask_get_representation(outputDesc->getChannelMask())) &&
-                    ((channelMask & outputDesc->getChannelMask()) == channelMask)) {
+        const bool isAcnChannelMask = com::android::media::audioserver::ambisonics_updownmix() &&
+                                      audio_is_acn_channel_mask(channelMask);
+        const bool isOutputAcnChannelMask =
+                com::android::media::audioserver::ambisonics_updownmix() &&
+                audio_is_acn_channel_mask(outputDesc->getChannelMask());
+        if (isAcnChannelMask == isOutputAcnChannelMask &&
+            channelMask != AUDIO_CHANNEL_NONE && (isAcnChannelMask || channelCount > 2) &&
+            (isAcnChannelMask || channelCount <= outputChannelCount)) {
+            bool channelMaskMatches = false;
+            if (isAcnChannelMask) {
+                channelMaskMatches = (audio_acn_mask_is_horizontal(channelMask) ==
+                        audio_acn_mask_is_horizontal(outputDesc->getChannelMask()));
+            } else {
+                channelMaskMatches = (audio_channel_mask_get_representation(channelMask) ==
+                        audio_channel_mask_get_representation(outputDesc->getChannelMask())) &&
+                        ((channelMask & outputDesc->getChannelMask()) == channelMask);
+            }
+            if (channelMaskMatches) {
                 currentMatchCriteria[2] = outputChannelCount;
             }
             currentMatchCriteria[3] = outputChannelCount;

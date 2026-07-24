@@ -325,6 +325,16 @@ bool IAfThreadBase::isValidPcmSinkChannelMask(audio_channel_mask_t channelMask) 
             }
         }
         return false;
+    case AUDIO_CHANNEL_REPRESENTATION_ACN:
+        if (com::android::media::audioserver::ambisonics_updownmix()) {
+            if (audio_acn_channel_mask_is_supported(channelMask)) {
+                const uint32_t channelCount = audio_channel_count_from_out_mask(channelMask);
+                if (channelCount >= FCC_1 && channelCount <= FCC_LIMIT) {
+                    return true;
+                }
+            }
+        }
+        return false;
     default:
         return false;
     }

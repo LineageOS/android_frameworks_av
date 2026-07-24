@@ -32,6 +32,7 @@
 
 #include <audio_utils/primitives.h>
 #include <audio_utils/format.h>
+#include <com_android_media_audioserver.h>
 #include <media/AudioMixer.h>
 
 #include "AudioMixerOps.h"
@@ -191,22 +192,39 @@ status_t AudioMixer::Track::prepareForDownmix()
         // mDownmixerBufferProvider reset below.
     }
 
+    const auto inRepr = audio_channel_mask_get_representation(channelMask);
+    const auto outRepr = audio_channel_mask_get_representation(mMixerChannelMask);
+
+    const bool isPositionalMatch = (inRepr == AUDIO_CHANNEL_REPRESENTATION_POSITION &&
+                                    outRepr == AUDIO_CHANNEL_REPRESENTATION_POSITION);
+    const bool isAcnMatch = (com::android::media::audioserver::ambisonics_updownmix() &&
+                             inRepr == AUDIO_CHANNEL_REPRESENTATION_ACN &&
+                             outRepr == AUDIO_CHANNEL_REPRESENTATION_ACN);
+
     // See if we should use our built-in non-effect downmixer.
-    if (mMixerInFormat == AUDIO_FORMAT_PCM_FLOAT
-            && ChannelMixBufferProvider::isOutputChannelMaskSupported(mMixerChannelMask)
-            && audio_channel_mask_get_representation(channelMask)
-                    == AUDIO_CHANNEL_REPRESENTATION_POSITION) {
+    if (ChannelMixBufferProvider::isOutputChannelMaskSupported(mMixerChannelMask) &&
+        (isPositionalMatch || isAcnMatch)) {
+        // ChannelMix operates on float PCM. Enforce float format and request
+        // reformatting via mDownmixRequiresFormat if track input is not float.
         mDownmixerBufferProvider.reset(new ChannelMixBufferProvider(channelMask,
-                mMixerChannelMask, mMixerInFormat, kCopyBufferFrameCount));
+                mMixerChannelMask, AUDIO_FORMAT_PCM_FLOAT, kCopyBufferFrameCount));
         if (static_cast<ChannelMixBufferProvider *>(mDownmixerBufferProvider.get())
                 ->isValid()) {
-            mDownmixRequiresFormat = mMixerInFormat;
+            mDownmixRequiresFormat = AUDIO_FORMAT_PCM_FLOAT;
             reconfigureBufferProviders();
             ALOGD("%s: Fallback using ChannelMix", __func__);
             return NO_ERROR;
         } else {
+            mDownmixerBufferProvider.reset();
             ALOGD("%s: ChannelMix not supported for channel mask %#x", __func__, channelMask);
         }
+    }
+
+    if (inRepr == AUDIO_CHANNEL_REPRESENTATION_ACN
+            || outRepr == AUDIO_CHANNEL_REPRESENTATION_ACN) {
+        ALOGW("%s: Cannot remix Ambisonics channel mask %#x to %#x",
+                __func__, channelMask, mMixerChannelMask);
+        return INVALID_OPERATION;
     }
 
     // Effect downmixer does not accept the channel conversion.  Let's use our remixer.

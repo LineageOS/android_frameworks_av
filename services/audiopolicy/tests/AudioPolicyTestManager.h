@@ -48,6 +48,8 @@ class AudioPolicyTestManager : public AudioPolicyManager {
     using AudioPolicyManager::handleDeviceConfigChange;
     using AudioPolicyManager::getInputProfile;
     using AudioPolicyManager::getOutputsForDevices;
+    using AudioPolicyManager::selectOutput;
+    SwAudioOutputCollection &getOutputs() { return mOutputs; }
     uint32_t getAudioPortGeneration() const { return mAudioPortGeneration; }
     HwModuleCollection getHwModules() const { return mHwModules; }
     bool sawFromCacheTriggered() const { return mSawFromCache; }
