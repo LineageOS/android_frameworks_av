@@ -156,6 +156,7 @@ public:
 
     static const char* threadTypeToString(type_t type);
     static std::string formatToString(audio_format_t format);  // compliant for MediaMetrics
+    __attribute__((visibility("default")))
     static bool isValidPcmSinkChannelMask(audio_channel_mask_t channelMask);
     static bool isValidPcmSinkFormat(audio_format_t format);
     static bool invalidateOnDirectFreeze();

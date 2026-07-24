@@ -10,12 +10,15 @@ package {
 cc_defaults {
     name: "libaudioprocessing_defaults_common",
     export_include_dirs: ["include"],
+    // go/keep-sorted start
     shared_libs: [
+        "com.android.media.audioserver-aconfig-cc",
         "libaudioutils",
         "libcutils",
         "liblog",
         "libutils",
     ],
+    // go/keep-sorted end
 
     cflags: [
         // uncomment to disable NEON on architectures that actually do support NEON, for benchmarking
