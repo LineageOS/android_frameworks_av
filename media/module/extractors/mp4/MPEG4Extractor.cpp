@@ -37,8 +37,6 @@
 #include "MPEG4Extractor.h"
 #include "SampleTable.h"
 #include "ItemTable.h"
-
-#include <com_android_media_extractor_flags.h>
 #include <media/esds/ESDS.h>
 #include <ID3.h>
 #include <media/stagefright/DataSourceBase.h>
@@ -451,8 +449,7 @@ static const char *FourCC2MIME(uint32_t fourcc) {
             return MEDIA_MIMETYPE_AUDIO_DTS_UHD_P2;
         case FOURCC("iamf"):
             // Enable IAMF codec support from Android Baklava
-            if (!(isAtLeastRelease(36, "Baklava") &&
-                  com::android::media::extractor::flags::extractor_mp4_enable_iamf())) {
+            if (!isAtLeastRelease(36, "Baklava")) {
                 ALOGV("IAMF support not enabled");
                 return "application/octet-stream";
             }
@@ -2047,8 +2044,7 @@ status_t MPEG4Extractor::parseChunk(off64_t *offset, int depth) {
 
             if (chunk_type == FOURCC("iamf")) {
                 // Enable IAMF codec support from Android Baklava
-                if (!(isAtLeastRelease(36, "Baklava") &&
-                      com::android::media::extractor::flags::extractor_mp4_enable_iamf())) {
+                if (!isAtLeastRelease(36, "Baklava")) {
                     ALOGV("IAMF support not enabled");
                     *offset += chunk_size;
                     break;
