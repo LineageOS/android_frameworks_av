@@ -20,6 +20,7 @@
 #include <com_android_media_audioserver.h>
 #include <gtest/gtest.h>
 #include <media/AudioMixer.h>
+#include <media/BufferProviders.h>
 // go/keep-sorted end
 
 namespace android {
@@ -31,7 +32,8 @@ TEST(AudioMixerTest, AmbisonicsChannelMixSupport) {
 
     constexpr size_t kFrameCount = 1024;
     constexpr uint32_t kSampleRate = 48000;
-    AudioMixer mixer(kFrameCount, kSampleRate);
+    AudioMixer mixer(kFrameCount, kSampleRate, /*testOnly*/ true);
+    ASSERT_FALSE(DownmixerBufferProvider::isMultichannelCapable());
 
     constexpr int kTrackName = 1;
     constexpr int kSessionId = 100;

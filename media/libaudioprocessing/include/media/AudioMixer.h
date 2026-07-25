@@ -56,9 +56,11 @@ public:
                                   // parameter 'value' is a pointer to the new playback rate.
     };
 
-    AudioMixer(size_t frameCount, uint32_t sampleRate)
+    AudioMixer(size_t frameCount, uint32_t sampleRate, bool testOnly = false)
             : AudioMixerBase(frameCount, sampleRate) {
-        pthread_once(&sOnceControl, &sInitRoutine);
+        if (!testOnly) {
+            pthread_once(&sOnceControl, &sInitRoutine);
+        }
     }
 
     bool isValidChannelMask(audio_channel_mask_t channelMask) const override;
