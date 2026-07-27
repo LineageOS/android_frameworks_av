@@ -589,7 +589,7 @@ status_t Camera3OutputStream::returnBufferCheckedLocked(
 
     *releaseFenceOut = releaseFence;
 
-    if (wrongSurfaceId) {
+    if (wrongSurfaceId || (mConsumer == nullptr)) {
         return UNKNOWN_TRANSACTION;
     }
 
