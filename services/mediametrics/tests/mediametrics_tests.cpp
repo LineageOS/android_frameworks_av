@@ -1400,3 +1400,53 @@ TEST(mediametrics_tests, HeatMap) {
     heatMap.clear();
     ASSERT_EQ((size_t)0, heatMap.size());
 }
+
+TEST(mediametrics_tests, audio_analytics_volume_index) {
+  std::shared_ptr<mediametrics::StatsdLog> statsdLog =
+          std::make_shared<mediametrics::StatsdLog>(10);
+  android::mediametrics::AudioAnalytics audioAnalytics{statsdLog};
+
+  // 1. Test invalid keys/properties (early exits)
+  auto invalidItem1 = std::make_shared<mediametrics::Item>("audio.volume.STREAM_MUSIC.index"); // Missing device
+  (*invalidItem1).set("index", (int32_t)10).set("maxIndex", (int32_t)100);
+  ASSERT_EQ(NO_ERROR, audioAnalytics.submit(invalidItem1, true));
+
+  auto invalidItem2 = std::make_shared<mediametrics::Item>("audio.volume.STREAM_MUSIC.speaker.index");
+  (*invalidItem2).set("index", (int32_t)10); // Missing maxIndex
+  ASSERT_EQ(NO_ERROR, audioAnalytics.submit(invalidItem2, true));
+
+  // Wait a bit to ensure nothing was logged
+  sleep(2);
+  ASSERT_EQ(std::string::npos, statsdLog->dumpToString().find(
+      "mediametrics_audio_volume_index_changed"));
+
+  // 2. Test debouncing (rapid consecutive changes)
+  auto item1 = std::make_shared<mediametrics::Item>("audio.volume.STREAM_MUSIC.speaker.index");
+  (*item1).set("index", (int32_t)10).set("maxIndex", (int32_t)100);
+  ASSERT_EQ(NO_ERROR, audioAnalytics.submit(item1, true));
+
+  auto item2 = std::make_shared<mediametrics::Item>("audio.volume.STREAM_MUSIC.speaker.index");
+  (*item2).set("index", (int32_t)15).set("maxIndex", (int32_t)100);
+  ASSERT_EQ(NO_ERROR, audioAnalytics.submit(item2, true));
+
+  auto item3 = std::make_shared<mediametrics::Item>("audio.volume.STREAM_MUSIC.speaker.index");
+  (*item3).set("index", (int32_t)20).set("maxIndex", (int32_t)100);
+  ASSERT_EQ(NO_ERROR, audioAnalytics.submit(item3, true));
+
+  // Wait for the TimedAction debouncer to fire
+  sleep(2);
+
+  std::string dumpStr = statsdLog->dumpToString();
+
+  // We should ONLY see the final index (20), because the first two were debounced
+  ASSERT_NE(std::string::npos, dumpStr.find("mediametrics_audio_volume_index_changed"));
+  ASSERT_NE(std::string::npos, dumpStr.find("stream_type:STREAM_MUSIC"));
+  ASSERT_NE(std::string::npos, dumpStr.find("device:speaker"));
+  ASSERT_NE(std::string::npos, dumpStr.find("index:20"));
+  ASSERT_NE(std::string::npos, dumpStr.find("max_index:100"));
+
+  // We should NOT see the intermediate indices (10 and 15)
+  ASSERT_EQ(std::string::npos, dumpStr.find("index:10 "));
+  ASSERT_EQ(std::string::npos, dumpStr.find("index:15 "));
+}
+

@@ -518,6 +518,15 @@ AudioAnalytics::AudioAnalytics(const std::shared_ptr<StatsdLog>& statsdLog)
                 mAudioPowerUsage.checkCreatePatch(item);
             }));
 
+    // Handle volume index changes from AudioService
+    mActions.addAction(
+        "audio.volume.*.index",
+        std::monostate{}, /* match any event value */
+        std::make_shared<AnalyticsActions::Function>(
+            [this](const std::shared_ptr<const android::mediametrics::Item> &item){
+                mAudioPowerUsage.checkVolumeIndex(item);
+            }));
+
     // Handle Spatializer - these keys are prefixed by "audio.spatializer."
     mActions.addAction(
         AMEDIAMETRICS_KEY_PREFIX_AUDIO_SPATIALIZER "*." AMEDIAMETRICS_PROP_EVENT,
