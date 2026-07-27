@@ -45,7 +45,25 @@
 #include "android-base/strings.h"
 
 namespace android {
+
+// Event log ID for security vulnerability events.
+// 0x534e4554 is the hexadecimal representation of ASCII 'SNET' (SafetyNet)
 static const int SN_EVENT_LOG_ID = 0x534e4554;
+
+static bool isSafeMtpObjectName(const char* name, const char* bugId) {
+    if (name == nullptr || name[0] == '\0' ||
+        (strcmp(name, ".") == 0) || (strcmp(name, "..") == 0) || (strchr(name, '/') != NULL)) {
+        char errMsg[300];
+
+        snprintf(errMsg, sizeof(errMsg), "Invalid name: %s", name ? name : "");
+        ALOGE("%s (b/%s)", errMsg, bugId);
+        android_errorWriteWithInfoLog(SN_EVENT_LOG_ID, bugId, -1, errMsg,
+                                      strlen(errMsg));
+
+        return false;
+    }
+    return true;
+}
 
 static const MtpOperationCode kSupportedOperationCodes[] = {
     MTP_OPERATION_GET_DEVICE_INFO,
@@ -999,15 +1017,7 @@ MtpResponseCode MtpServer::doSendObjectInfo() {
     if (!parseDateTime(modified, modifiedTime))
         modifiedTime = 0;
 
-    if ((strcmp(name, ".") == 0) || (strcmp(name, "..") == 0) ||
-        (strchr(name, '/') != NULL)) {
-        char errMsg[80];
-
-        snprintf(errMsg, sizeof(errMsg), "Invalid name: %s", (const char *) name);
-        ALOGE("%s (b/130656917)", errMsg);
-        android_errorWriteWithInfoLog(SN_EVENT_LOG_ID, "130656917", -1, errMsg,
-                                      strlen(errMsg));
-
+    if (!isSafeMtpObjectName(name, "130656917")) {
         return MTP_RESPONSE_INVALID_PARAMETER;
     }
     if (path[path.size() - 1] != '/')
@@ -1093,6 +1103,10 @@ MtpResponseCode MtpServer::doMoveObject() {
             return MTP_RESPONSE_INVALID_PARENT_OBJECT;
     }
 
+    if (!isSafeMtpObjectName(info.mName, "496410118")) {
+        return MTP_RESPONSE_INVALID_PARAMETER;
+    }
+
     if (path[path.size() - 1] != '/')
         path.append("/");
     path.append(info.mName);
@@ -1174,6 +1188,10 @@ MtpResponseCode MtpServer::doCopyObject() {
     // check space first
     if ((uint64_t) fileLength > storage->getFreeSpace())
         return MTP_RESPONSE_STORAGE_FULL;
+
+    if (!isSafeMtpObjectName(info.mName, "496410118")) {
+        return MTP_RESPONSE_INVALID_PARAMETER;
+    }
 
     if (path[path.size() - 1] != '/')
         path.append("/");
