@@ -150,7 +150,7 @@ std::map<int, std::vector<camera_metadata_tag>> dynamic_api_level_to_keys{
           ANDROID_EXTENSION_NIGHT_MODE_INDICATOR,
         }  },
       {37, {
-          ANDROID_EXTENSION_SELFIE_SEGMENTATION_PATH_DATA,
+          ANDROID_EXTENSION_SUBJECT_SEGMENTATION_PATH_DATA,
           ANDROID_INFO_DEVICE_TYPE,
           ANDROID_LOGICAL_MULTI_CAMERA_ADDITIONAL_RESULTS,
         }  },
