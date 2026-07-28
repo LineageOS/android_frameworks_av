@@ -123,13 +123,16 @@ bool MtpFfsHandle::openEndpoints(bool ptp) {
 
 void MtpFfsHandle::advise(int fd) {
     for (unsigned i = 0; i < NUM_IO_BUFS; i++) {
-        if (posix_madvise(mIobuf[i].bufs.data(), MAX_FILE_CHUNK_SIZE,
-                POSIX_MADV_SEQUENTIAL | POSIX_MADV_WILLNEED) != 0)
-            PLOG(ERROR) << "Failed to madvise";
+        int rc = posix_madvise(mIobuf[i].bufs.data(), MAX_FILE_CHUNK_SIZE,
+                POSIX_MADV_SEQUENTIAL);
+        if (rc != 0) {
+            LOG(ERROR) << "Failed to madvise: " << strerror(rc);
+        }
     }
-    if (posix_fadvise(fd, 0, 0,
-                POSIX_FADV_SEQUENTIAL | POSIX_FADV_NOREUSE | POSIX_FADV_WILLNEED) != 0)
-        PLOG(ERROR) << "Failed to fadvise";
+    int rc = posix_fadvise(fd, 0, 0, POSIX_FADV_SEQUENTIAL);
+    if (rc != 0) {
+        LOG(ERROR) << "Failed to fadvise: " << strerror(rc);
+    }
 }
 
 bool MtpFfsHandle::writeDescriptors(bool ptp) {

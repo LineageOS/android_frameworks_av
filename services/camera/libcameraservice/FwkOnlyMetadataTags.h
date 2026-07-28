@@ -43,7 +43,7 @@ constexpr std::array kFwkOnlyMetadataKeys = {
  * before sending to clients. Should not filter keys that should be sent to clients.
  */
 constexpr std::array kFwkOnlyDynamicKeys = {
-        ANDROID_EXTENSION_SELFIE_SEGMENTATION_PATH_DATA,
+        ANDROID_EXTENSION_SUBJECT_SEGMENTATION_PATH_DATA,
 };
 
 } //namespace android

@@ -412,7 +412,14 @@ status_t AudioPolicyManager::setDeviceConnectionStateInt(const sp<DeviceDescript
                             && (!device_distinguishes_on_address(device->type())
                                     // always force when disconnecting (a non-duplicated device)
                                     || (state == AUDIO_POLICY_DEVICE_STATE_UNAVAILABLE
-                                            && desc->devices().contains(device))
+                                            && (desc->devices().contains(device)
+                                                // Always force for remote submix
+                                                // devices because they use dynamic
+                                                // addresses and are not listed in
+                                                // desc->devices(), but require strategy
+                                                // re-evaluation and track invalidation
+                                                // on disconnect.
+                                                || audio_is_remote_submix_device(device->type())))
                                     // always force when skipping ARC/EARC duplicate connect
                                     || skipCheckConnect);
                     if (desc->mPreferredAttrInfo != nullptr && newDevices != desc->devices()) {
