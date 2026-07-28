@@ -2300,6 +2300,56 @@ TEST_F(AudioPolicyManagerTestDynamicPolicy, UnregisterPolicyMixes) {
     ASSERT_EQ(INVALID_OPERATION, ret);
 }
 
+TEST_F(AudioPolicyManagerTestDynamicPolicy,
+       RemoteSubmixConnectAndDisconnectInvalidatesActiveTrack) {
+    audio_port_handle_t speakerPortId = AUDIO_PORT_HANDLE_NONE;
+    audio_io_handle_t mediaOutput = AUDIO_IO_HANDLE_NONE;
+    audio_attributes_t sMediaAttr = AUDIO_ATTRIBUTES_INITIALIZER;
+    sMediaAttr.usage = AUDIO_USAGE_MEDIA;
+    DeviceIdVector selectedDeviceIds = {};
+
+    ASSERT_NO_FATAL_FAILURE(getOutputForAttr(&selectedDeviceIds, AUDIO_FORMAT_PCM_16_BIT,
+                                             AUDIO_CHANNEL_OUT_STEREO, k48000SamplingRate,
+                                             AUDIO_OUTPUT_FLAG_NONE,
+                                             &mediaOutput, &speakerPortId, sMediaAttr));
+    bool muted{};
+    float volume{};
+    ASSERT_EQ(NO_ERROR, mManager->startOutput(speakerPortId, &volume, &muted));
+
+    mClient->resetInvalidateTracksCounter();
+
+    audio_config_t audioConfig = AUDIO_CONFIG_INITIALIZER;
+    audioConfig.channel_mask = AUDIO_CHANNEL_OUT_STEREO;
+    audioConfig.format = AUDIO_FORMAT_PCM_16_BIT;
+    audioConfig.sample_rate = k48000SamplingRate;
+
+    std::vector<AudioMixMatchCriterion> mixMatchCriteria = {
+        createUsageCriterion(AUDIO_USAGE_MEDIA)};
+
+    ASSERT_NO_FATAL_FAILURE(addPolicyMixAndStartInputForLoopback(
+            MIX_TYPE_PLAYERS, MIX_ROUTE_FLAG_LOOP_BACK, AUDIO_DEVICE_OUT_REMOTE_SUBMIX,
+            mMixAddress, audioConfig, mixMatchCriteria));
+
+    auto invalidatedPortsOnConnect = mClient->getInvalidatedTrackPortIds();
+    EXPECT_THAT(invalidatedPortsOnConnect, ::testing::Contains(speakerPortId));
+
+    audio_port_handle_t submixPortId = AUDIO_PORT_HANDLE_NONE;
+    audio_io_handle_t submixOutput = AUDIO_IO_HANDLE_NONE;
+    DeviceIdVector submixDeviceIds = {};
+    ASSERT_NO_FATAL_FAILURE(getOutputForAttr(&submixDeviceIds, AUDIO_FORMAT_PCM_16_BIT,
+                                             AUDIO_CHANNEL_OUT_STEREO, k48000SamplingRate,
+                                             AUDIO_OUTPUT_FLAG_NONE,
+                                             &submixOutput, &submixPortId, sMediaAttr));
+    ASSERT_EQ(NO_ERROR, mManager->startOutput(submixPortId, &volume, &muted));
+
+    mClient->resetInvalidateTracksCounter();
+
+    clearPolicyMix();
+
+    auto invalidatedPortsOnDisconnect = mClient->getInvalidatedTrackPortIds();
+    EXPECT_THAT(invalidatedPortsOnDisconnect, ::testing::Contains(submixPortId));
+}
+
 TEST_F(AudioPolicyManagerTestDynamicPolicy, RegisterPolicyWithConsistentMixSucceeds) {
     audio_config_t audioConfig = AUDIO_CONFIG_INITIALIZER;
     audioConfig.channel_mask = AUDIO_CHANNEL_OUT_STEREO;
