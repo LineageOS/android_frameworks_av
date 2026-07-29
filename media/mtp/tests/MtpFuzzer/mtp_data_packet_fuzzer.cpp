@@ -14,9 +14,9 @@
  * limitations under the License.
  */
 
-#include <MtpDataPacket.h>
-#include <MtpDevHandle.h>
+#include <MtpMockHandle.h>
 #include <MtpPacketFuzzerUtils.h>
+#include <MtpDataPacket.h>
 #include <functional>
 #include <fuzzer/FuzzedDataProvider.h>
 #include <utils/String16.h>
@@ -192,11 +192,11 @@ void MtpDataPacketFuzzer::process() {
                     }
                 },
                 [&]() {
-                    MtpDevHandle handle;
+                    MtpMockHandle handle;
                     handle.start(mFdp.ConsumeBool());
-                    std::string text = mFdp.ConsumeRandomLengthString(kMaxLength);
-                    char* data = const_cast<char*>(text.c_str());
-                    handle.read(static_cast<void*>(data), text.length());
+                    size_t size = mFdp.ConsumeIntegralInRange<size_t>(kMinSize, kMaxSize);
+                    std::vector<uint8_t> initData = mFdp.ConsumeBytes<uint8_t>(size);
+                    handle.write(initData.data(), initData.size());
                     if (mFdp.ConsumeBool()) {
                         mtpDataPacket.read(&handle);
                     } else if (mFdp.ConsumeBool()) {

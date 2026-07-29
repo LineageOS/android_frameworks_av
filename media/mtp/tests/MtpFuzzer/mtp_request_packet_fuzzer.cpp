@@ -14,16 +14,14 @@
  * limitations under the License.
  */
 
-#include <MtpDevHandle.h>
+#include <MtpMockHandle.h>
 #include <MtpPacketFuzzerUtils.h>
 #include <MtpRequestPacket.h>
-#include <fstream>
 #include <functional>
 #include <fuzzer/FuzzedDataProvider.h>
 
 using namespace android;
 
-std::string kMtpDevPath = "/dev/mtp_usb";
 constexpr int32_t kMaxBytes = 100000;
 
 class MtpRequestPacketFuzzer : MtpPacketFuzzerUtils {
@@ -37,7 +35,6 @@ class MtpRequestPacketFuzzer : MtpPacketFuzzerUtils {
 
   private:
     FuzzedDataProvider mFdp;
-    void makeFile(std::string s);
 };
 
 void MtpRequestPacketFuzzer::process() {
@@ -49,15 +46,13 @@ void MtpRequestPacketFuzzer::process() {
                 },
                 [&]() { mtpRequestPacket.reset(); },
                 [&]() {
-                    MtpDevHandle handle;
-                    makeFile(kMtpDevPath);
+                    MtpMockHandle handle;
                     handle.start(mFdp.ConsumeBool());
                     std::vector<uint8_t> data = mFdp.ConsumeBytes<uint8_t>(
                             mFdp.ConsumeIntegralInRange<size_t>(kMinSize, kMaxSize));
                     handle.write(data.data(), data.size());
                     mtpRequestPacket.read(&handle);
                     handle.close();
-                    remove(kMtpDevPath.c_str());
                 },
                 [&]() {
                     fillFilePath(&mFdp);
@@ -72,14 +67,6 @@ void MtpRequestPacketFuzzer::process() {
     }
 }
 
-void MtpRequestPacketFuzzer::makeFile(std::string s) {
-    std::ofstream out;
-    out.open(s, std::ios::binary | std::ofstream::trunc);
-    for (int32_t idx = 0; idx < mFdp.ConsumeIntegralInRange<int32_t>(kMinSize, kMaxSize); ++idx) {
-        out << mFdp.ConsumeRandomLengthString(kMaxBytes) << "\n";
-    }
-    out.close();
-}
 
 extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
     MtpRequestPacketFuzzer mtpRequestPacketFuzzer(data, size);

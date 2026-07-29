@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-#include <MtpDevHandle.h>
+#include <MtpMockHandle.h>
 #include <MtpDevice.h>
 #include <MtpDeviceInfo.h>
 #include <MtpObjectInfo.h>
@@ -190,7 +190,7 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
                  [&]() {
                      MtpObjectInfo objectinfo(fdp.ConsumeIntegral<uint32_t>() /* handle */);
                      MtpDataPacket mtpDataPacket;
-                     MtpDevHandle devHandle;
+                     MtpMockHandle devHandle;
                      std::vector<uint8_t> packet = fdp.ConsumeBytes<uint8_t>(kMaxBytes);
                      mtpDataPacket.writeData(&devHandle, packet.data(), packet.size());
                      objectinfo.read(mtpDataPacket);
@@ -199,7 +199,7 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
                  [&]() {
                      MtpStorageInfo storageInfo(fdp.ConsumeIntegral<uint32_t>() /* id */);
                      MtpDataPacket mtpDataPacket;
-                     MtpDevHandle devHandle;
+                     MtpMockHandle devHandle;
                      std::vector<uint8_t> packet = fdp.ConsumeBytes<uint8_t>(kMaxBytes);
                      mtpDataPacket.writeData(&devHandle, packet.data(), packet.size());
                      storageInfo.read(mtpDataPacket);

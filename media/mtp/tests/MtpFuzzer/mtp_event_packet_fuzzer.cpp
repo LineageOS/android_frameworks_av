@@ -14,9 +14,8 @@
  * limitations under the License.
  */
 
-#include <MtpDevHandle.h>
-#include <MtpEventPacket.h>
 #include <MtpPacketFuzzerUtils.h>
+#include <MtpEventPacket.h>
 #include <functional>
 #include <fuzzer/FuzzedDataProvider.h>
 

@@ -17,11 +17,20 @@
 #ifndef _MTP_MOCK_HANDLE_H
 #define _MTP_MOCK_HANDLE_H
 
+#include <stdint.h>
+#include <stddef.h>
+#include <sys/types.h>
 #include <vector>
+#include <string.h>
+#include <algorithm>
+
+#include <utils/Log.h>
+#include "IMtpHandle.h"
 
 typedef std::vector<uint8_t> packet_t;
 
 namespace android {
+
 class MtpMockHandle : public IMtpHandle {
 private:
     size_t mPacketNumber;
@@ -30,65 +39,62 @@ private:
 
 public:
     MtpMockHandle() : mPacketNumber(0), mPacketOffset(0) {}
+    ~MtpMockHandle() override {}
 
     void add_packet(packet_t pkt) { mPackets.push_back(pkt); }
 
-    // Return number of bytes read/written, or -1 and errno is set
-    int read(void *data, size_t len) {
+    int read(void* data, size_t len) override {
+        ALOGD("MockHandle %s: len=%zu\n", __func__, len);
+        if (len == 0 || data == nullptr) return 0;
         if (mPacketNumber >= mPackets.size()) {
             return 0;
-        } else {
-            int readAmt = 0;
-            packet_t pkt = mPackets[mPacketNumber];
-
-            ALOGD("%s: sz %zu, pkt %zu+%zu/%zu\n", __func__, len, mPacketNumber, mPacketOffset,
-                  pkt.size());
-
-            // packet is bigger than what the caller can handle,
-            if (pkt.size() - mPacketOffset > len) {
-                memcpy(data, pkt.data() + mPacketOffset, len);
-
-                mPacketOffset += len;
-                readAmt = len;
-                // packet is equal or smaller than the caller buffer
-            } else {
-                memcpy(data, pkt.data() + mPacketOffset, pkt.size() - mPacketOffset);
-
-                mPacketNumber++;
-                mPacketOffset = 0;
-                readAmt = pkt.size() - mPacketOffset;
-            }
-
-            return readAmt;
         }
+        packet_t& pkt = mPackets[mPacketNumber];
+        size_t remaining = pkt.size() - mPacketOffset;
+        size_t readAmt = std::min(len, remaining);
+        if (readAmt > 0) {
+            memcpy(data, pkt.data() + mPacketOffset, readAmt);
+        }
+        mPacketOffset += readAmt;
+
+        if (mPacketOffset >= pkt.size()) {
+            mPacketNumber++;
+            mPacketOffset = 0;
+        }
+
+        return readAmt;
     }
-    int write(const void *data, size_t len) {
+
+    int write(const void* data, size_t len) override {
         ALOGD("MockHandle %s: len=%zu\n", __func__, len);
-        // fake the write
+        if (len == 0 || data == nullptr) return 0;
+        const uint8_t* byteData = reinterpret_cast<const uint8_t*>(data);
+        mPackets.emplace_back(byteData, byteData + len);
         return len;
     }
 
-    // Return 0 if send/receive is successful, or -1 and errno is set
-    int receiveFile(mtp_file_range mfr, bool zero_packet) {
+    int receiveFile(mtp_file_range /* mfr */, bool /* zero_packet */) override {
         ALOGD("MockHandle %s\n", __func__);
-        return 0;
+        return 0; // Success
     }
-    int sendFile(mtp_file_range mfr) {
+
+    int sendFile(mtp_file_range /* mfr */) override {
         ALOGD("MockHandle %s\n", __func__);
-        return 0;
+        return 0; // Success
     }
-    int sendEvent(mtp_event me) {
+
+    int sendEvent(mtp_event me) override {
         ALOGD("MockHandle %s: len=%zu\n", __func__, me.length);
-        return 0;
+        return 0; // Success
     }
 
-    // Return 0 if operation is successful, or -1 else
-    int start(bool ptp) { return 0; }
+    int start(bool /* ptp */) override {
+        return 0; // Success
+    }
 
-    void close() {}
-
-    virtual ~MtpMockHandle() {}
+    void close() override {}
 };
-}; // namespace android
+
+} // namespace android
 
 #endif // _MTP_MOCK_HANDLE_H

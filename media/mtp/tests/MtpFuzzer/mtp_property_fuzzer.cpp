@@ -14,11 +14,12 @@
  * limitations under the License.
  */
 
-#include <MtpDataPacket.h>
-#include <MtpDevHandle.h>
+#include <MtpMockHandle.h>
 #include <MtpPacketFuzzerUtils.h>
+#include <MtpDataPacket.h>
 #include <MtpProperty.h>
 #include <functional>
+#include <memory>
 #include <fuzzer/FuzzedDataProvider.h>
 #include <utils/String16.h>
 
@@ -60,20 +61,32 @@ void MtpPropertyFuzzer::process() {
         auto invokeMtpPropertyFuzzer = mFdp.PickValueInArray<const std::function<void()>>({
                 [&]() {
                     MtpDataPacket mtpDataPacket;
+                    size_t size = mFdp.ConsumeIntegralInRange<size_t>(kMinSize, kMaxSize);
+                    std::vector<uint8_t> packetData = mFdp.ConsumeBytes<uint8_t>(size);
+                    for (uint8_t b : packetData) {
+                        mtpDataPacket.putUInt8(b);
+                    }
+                    mtpDataPacket.setOffset(MTP_CONTAINER_HEADER_SIZE);
+
                     if (mFdp.ConsumeBool()) {
                         mtpProperty->read(mtpDataPacket);
 
                     } else {
                         if (mFdp.ConsumeBool()) {
 #ifdef MTP_DEVICE
-                            android::IMtpHandle* h = new MtpDevHandle();
+                            std::unique_ptr<IMtpHandle> h =
+                                    std::make_unique<MtpMockHandle>();
                             h->start(mFdp.ConsumeBool());
-                            std::string text = mFdp.ConsumeRandomLengthString(kMaxLength);
-                            char* data = const_cast<char*>(text.c_str());
-                            h->read(static_cast<void*>(data), text.length());
-                            mtpDataPacket.write(h);
+                            size_t handleSize = mFdp.ConsumeIntegralInRange<size_t>(
+                                    kMinSize, kMaxSize);
+                            std::vector<uint8_t> handleData =
+                                    mFdp.ConsumeBytes<uint8_t>(handleSize);
+                            h->write(handleData.data(), handleData.size());
+                            size_t readLen = mFdp.ConsumeIntegralInRange<size_t>(0, kMaxLength);
+                            std::vector<uint8_t> readBuffer(readLen);
+                            h->read(readBuffer.data(), readBuffer.size());
+                            mtpDataPacket.write(h.get());
                             h->close();
-                            delete h;
 #endif
 
 #ifdef MTP_HOST
