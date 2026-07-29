@@ -41,7 +41,7 @@ SessionLibrary* SessionLibrary::get() {
 sp<Session> SessionLibrary::createSession() {
     Mutex::Autolock lock(mSessionsLock);
 
-    char sessionIdRaw[16];
+    char sessionIdRaw[16] = {0};
     snprintf(sessionIdRaw, sizeof(sessionIdRaw), "%u", mNextSessionId);
 
     mNextSessionId += 1;
