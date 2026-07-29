@@ -37,6 +37,7 @@
 #include "MtpDevHandle.h"
 #include "MtpFfsCompatHandle.h"
 #include "MtpFfsHandle.h"
+#include <android_hardware_usb_flags.h>
 #include "MtpObjectInfo.h"
 #include "MtpProperty.h"
 #include "MtpServer.h"
@@ -122,12 +123,16 @@ MtpServer::MtpServer(IMtpDatabase* database, int controlFd, bool ptp,
         mSendObjectFileSize(0),
         mSendObjectModifiedTime(0)
 {
-    bool ffs_ok = access(FFS_MTP_EP0, W_OK) == 0;
-    if (ffs_ok) {
+    bool useFfs = android::hardware::usb::flags::enable_mtp_legacy_dev_handle_removal() ||
+                  access(FFS_MTP_EP0, W_OK) == 0;
+    if (useFfs) {
         bool aio_compat = android::base::GetBoolProperty("sys.usb.ffs.aio_compat", false);
         mHandle = aio_compat ? new MtpFfsCompatHandle(controlFd) : new MtpFfsHandle(controlFd);
     } else {
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
         mHandle = new MtpDevHandle();
+#pragma clang diagnostic pop
     }
 }
 
