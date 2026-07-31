@@ -33,7 +33,7 @@
 
 #include "IMtpHandle.h"
 #include "MtpMockDatabase.h"
-#include "MtpMockHandle.h"
+#include <MtpMockHandle.h>
 #include "MtpObjectInfo.h"
 #include "MtpServer.h"
 #include "MtpStorage.h"

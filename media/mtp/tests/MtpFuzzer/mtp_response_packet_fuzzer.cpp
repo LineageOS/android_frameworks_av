@@ -14,7 +14,6 @@
  * limitations under the License.
  */
 
-#include <MtpDevHandle.h>
 #include <MtpPacketFuzzerUtils.h>
 #include <MtpResponsePacket.h>
 #include <functional>

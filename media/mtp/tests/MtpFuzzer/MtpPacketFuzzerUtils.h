@@ -19,6 +19,7 @@
 #include <linux/usbdevice_fs.h>
 #include <sys/mman.h>
 #include <usbhost/usbhost.h>
+#include <MtpMockHandle.h>
 #include <MtpTypes.h>
 
 using namespace android;
@@ -86,7 +87,7 @@ class MtpPacketFuzzerUtils {
 
     template <typename Object>
     void writeHandle(Object obj, FuzzedDataProvider* fdp) {
-        MtpDevHandle handle;
+        MtpMockHandle handle;
         std::vector<uint8_t> initData =
                 fdp->ConsumeBytes<uint8_t>(fdp->ConsumeIntegralInRange<size_t>(kMinSize, kMaxSize));
         handle.write(initData.data(), initData.size());

@@ -22,7 +22,7 @@
 
 namespace android {
 
-class MtpDevHandle : public IMtpHandle {
+class [[deprecated("Use FFS-based handles instead.")]] MtpDevHandle : public IMtpHandle {
 private:
     android::base::unique_fd mFd;
 
