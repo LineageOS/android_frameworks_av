@@ -32,6 +32,9 @@ cc_test {
         "shared-file-region-aidl-cpp",
         // go/keep-sorted end
     ],
+    test_suites: [
+        "general-tests",
+    ],
 }
 
 cc_test {
@@ -45,12 +48,18 @@ cc_test {
         "libutils",
         // go/keep-sorted end
     ],
+    test_suites: [
+        "general-tests",
+    ],
 }
 
 cc_test {
     name: "test_block_adapter",
     defaults: ["libaaudio_tests_defaults"],
     srcs: ["test_block_adapter.cpp"],
+    test_suites: [
+        "general-tests",
+    ],
 }
 
 cc_binary {
@@ -136,6 +145,9 @@ cc_test {
     name: "test_atomic_fifo",
     defaults: ["libaaudio_tests_defaults"],
     srcs: ["test_atomic_fifo.cpp"],
+    test_suites: [
+        "general-tests",
+    ],
 }
 
 cc_test {
@@ -150,6 +162,9 @@ cc_test {
         "libutils",
         // go/keep-sorted end
     ],
+    test_suites: [
+        "general-tests",
+    ],
 }
 
 cc_test {
@@ -162,6 +177,9 @@ cc_test {
         "libcutils",
         "libutils",
         // go/keep-sorted end
+    ],
+    test_suites: [
+        "general-tests",
     ],
 }
 
@@ -197,6 +215,9 @@ cc_test {
         "libaudioutils",
         "libcutils",
         "libutils",
+    ],
+    test_suites: [
+        "general-tests",
     ],
 }
 
@@ -239,6 +260,9 @@ cc_test {
     name: "test_resampler",
     defaults: ["libaaudio_tests_defaults"],
     srcs: ["test_resampler.cpp"],
+    test_suites: [
+        "general-tests",
+    ],
 }
 
 cc_binary {
