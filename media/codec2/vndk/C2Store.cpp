@@ -1294,7 +1294,6 @@ C2PlatformComponentStore::C2PlatformComponentStore()
     emplace("libcodec2_soft_h263enc.so");
     emplace("libcodec2_soft_hevcdec.so");
     emplace("libcodec2_soft_hevcenc.so");
-    emplace("libcodec2_soft_iamfdec.so");
     emplace("libcodec2_soft_mp3dec.so");
     emplace("libcodec2_soft_mpeg2dec.so");
     emplace("libcodec2_soft_mpeg4dec.so");
@@ -1309,6 +1308,12 @@ C2PlatformComponentStore::C2PlatformComponentStore()
     emplace("libcodec2_soft_vp9enc.so");
     emplace("libcodec2_soft_apvenc.so");
     emplace("libcodec2_soft_apvdec.so");
+
+    // Conditionally include such that builds who omit IAMF runtime libs avoid mediaswcodec
+    // crashes caused by dlopen failure. See b/512535808, b/534066655.
+#ifndef EXCLUDE_IAMF_DECODER
+    emplace("libcodec2_soft_iamfdec.so");
+#endif
 }
 
 // For testing only
