@@ -1,6 +1,30 @@
 {
   "presubmit": [
     {
+      "name": "test_aaudio_marshalling"
+    },
+    {
+      "name": "test_atomic_fifo"
+    },
+    {
+      "name": "test_block_adapter"
+    },
+    {
+      "name": "test_clock_model"
+    },
+    {
+      "name": "test_flowgraph"
+    },
+    {
+      "name": "test_histogram"
+    },
+    {
+      "name": "test_monotonic_counter"
+    },
+    {
+      "name": "test_resampler"
+    },
+    {
       "name": "CtsNativeMediaAAudioTestCases",
       "options" : [
         {
