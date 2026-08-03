@@ -322,7 +322,7 @@ Status ResourceManagerService::addResource(const ClientInfoParcel& clientInfo,
         updatedClientInfo.uid = callingUid;
     }
     ResourceInfos& infos = getResourceInfosForEdit(pid, mMap);
-    ResourceInfo& info = getResourceInfoForEdit(clientInfo, client, infos);
+    ResourceInfo& info = getResourceInfoForEdit(updatedClientInfo, client, infos);
     ResourceList resourceAdded;
 
     for (size_t i = 0; i < resources.size(); ++i) {
