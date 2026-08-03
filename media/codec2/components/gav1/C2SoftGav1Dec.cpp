@@ -18,17 +18,19 @@
 #define LOG_TAG "C2SoftGav1Dec"
 #include "C2SoftGav1Dec.h"
 
-#include <android-base/properties.h>
 #include <C2Debug.h>
 #include <C2PlatformSupport.h>
 #include <Codec2BufferUtils.h>
 #include <Codec2CommonUtils.h>
 #include <Codec2Mapper.h>
 #include <SimpleC2Interface.h>
+#include <android-base/properties.h>
 #include <libyuv.h>
 #include <log/log.h>
 #include <media/stagefright/foundation/AUtils.h>
 #include <media/stagefright/foundation/MediaDefs.h>
+
+#include <span>
 
 // libyuv version required for I410ToAB30Matrix and I210ToAB30Matrix.
 #if LIBYUV_VERSION >= 1780
@@ -39,6 +41,23 @@
 #endif
 
 namespace android {
+namespace {
+
+bool IsHDR10PlusItutT35Payload(const libgav1::ObuMetadataItutT35 &itut_t35) {
+    // Specified in https://aomediacodec.github.io/av1-hdr10plus/#hdr10plus-metadata
+    return  // itu_t_t35_country_code == 0xB5
+            itut_t35.country_code == 0xB5 &&
+            // Sufficient data to verify header
+            itut_t35.payload_size >= 5 &&
+            // itu_t_t35_terminal_provider_code == 0x003C
+            itut_t35.payload_bytes[0] == 0x00 && itut_t35.payload_bytes[1] == 0x3C &&
+            // itu_t_t35_terminal_provider_oriented_code == 0x0001
+            itut_t35.payload_bytes[2] == 0x00 && itut_t35.payload_bytes[3] == 0x01 &&
+            // application_identifier == 0x04
+            itut_t35.payload_bytes[4] == 0x04;
+}
+
+}  // namespace
 
 // Property used to control the number of threads used in the gav1 decoder.
 constexpr char kNumThreadsProperty[] = "debug.c2.gav1.numthreads";
@@ -687,34 +706,42 @@ void C2SoftGav1Dec::getHDRStaticParams(const libgav1::DecoderBuffer *buffer,
 
 void C2SoftGav1Dec::getHDR10PlusInfoData(const libgav1::DecoderBuffer *buffer,
                                          const std::unique_ptr<C2Work> &work) {
-  if (buffer->has_itut_t35) {
-    std::vector<uint8_t> payload;
-    size_t payloadSize = buffer->itut_t35.payload_size;
-    if (payloadSize > 0) {
-      payload.push_back(buffer->itut_t35.country_code);
-      if (buffer->itut_t35.country_code == 0xFF) {
-        payload.push_back(buffer->itut_t35.country_code_extension_byte);
-      }
-      payload.insert(payload.end(), buffer->itut_t35.payload_bytes,
-                     buffer->itut_t35.payload_bytes + buffer->itut_t35.payload_size);
+    if (buffer->itut_t35_count == 0) {
+        return;
     }
+    // SAFETY: The best we can do is trust the count provided by libgav1.
+    for (const auto &itut_t35 :
+         std::span(buffer->itut_t35, static_cast<size_t>(buffer->itut_t35_count))) {
+        if (!IsHDR10PlusItutT35Payload(itut_t35)) {
+            continue;
+        }
+        std::vector<uint8_t> payload;
+        size_t payloadSize = itut_t35.payload_size;
+        if (payloadSize > 0) {
+            payload.push_back(itut_t35.country_code);
+            if (itut_t35.country_code == 0xFF) {
+                payload.push_back(itut_t35.country_code_extension_byte);
+            }
+            payload.insert(payload.end(), itut_t35.payload_bytes,
+                           itut_t35.payload_bytes + itut_t35.payload_size);
+        }
 
-    std::unique_ptr<C2StreamHdr10PlusInfo::output> hdr10PlusInfo =
-            C2StreamHdr10PlusInfo::output::AllocUnique(payload.size());
-    if (!hdr10PlusInfo) {
-      ALOGE("Hdr10PlusInfo allocation failed");
-      mSignalledError = true;
-      work->result = C2_NO_MEMORY;
-      return;
-    }
-    memcpy(hdr10PlusInfo->m.value, payload.data(), payload.size());
+        std::unique_ptr<C2StreamHdr10PlusInfo::output> hdr10PlusInfo =
+                C2StreamHdr10PlusInfo::output::AllocUnique(payload.size());
+        if (!hdr10PlusInfo) {
+            ALOGE("Hdr10PlusInfo allocation failed");
+            mSignalledError = true;
+            work->result = C2_NO_MEMORY;
+            return;
+        }
+        memcpy(hdr10PlusInfo->m.value, payload.data(), payload.size());
 
-    // config if hdr10Plus info has changed
-    if (nullptr == mHdr10PlusInfo || !(*hdr10PlusInfo == *mHdr10PlusInfo)) {
-      mHdr10PlusInfo = std::move(hdr10PlusInfo);
-      work->worklets.front()->output.configUpdate.push_back(std::move(mHdr10PlusInfo));
+        // config if hdr10Plus info has changed
+        if (nullptr == mHdr10PlusInfo || !(*hdr10PlusInfo == *mHdr10PlusInfo)) {
+            mHdr10PlusInfo = std::move(hdr10PlusInfo);
+            work->worklets.front()->output.configUpdate.push_back(std::move(mHdr10PlusInfo));
+        }
     }
-  }
 }
 
 void C2SoftGav1Dec::getVuiParams(const libgav1::DecoderBuffer *buffer) {
