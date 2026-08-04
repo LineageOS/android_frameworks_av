@@ -532,6 +532,11 @@ Bool PVAllocVideoData(VideoDecControls *decCtrl, int width, int height, int nLay
 
     /* always start from base layer */
     video->currLayer = 0;
+    if (status == PV_TRUE)
+    {
+        video->allocatedWidth = video->width;
+        video->allocatedHeight = video->height;
+    }
     return status;
 }
 

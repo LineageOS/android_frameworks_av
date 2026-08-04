@@ -1479,6 +1479,14 @@ PV_STATUS DecodeShortHeader(VideoDecData *video, Vop *currVop)
         }
     }
 
+    /* Reject resolution changes that exceed the initial allocated dimensions to prevent
+       out-of-bounds writes on pre-allocated buffers.                                 */
+    if (video->width > video->allocatedWidth || video->height > video->allocatedHeight)
+    {
+        status = PV_FAIL;
+        goto return_point;
+    }
+
     /* Recalculate number of macroblocks per row & col since */
     /*  the frame size can change.           04/23/2001.   */
     video->nMBinGOB = video->nMBPerRow = video->width / MB_SIZE;
