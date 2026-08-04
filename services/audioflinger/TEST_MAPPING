@@ -1,6 +1,9 @@
 {
   "presubmit": [
     {
+      "name": "AfPatchPanel_tests"
+    },
+    {
       "name": "AfThreads_tests"
     },
     {
