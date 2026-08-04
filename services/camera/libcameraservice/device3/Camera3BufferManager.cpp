@@ -250,22 +250,20 @@ status_t Camera3BufferManager::checkAndFreeBufferOnOtherStreamsLocked(
         // Need to unlock because the stream may also be calling
         // into the buffer manager in parallel to signal buffer
         // release, or acquire a new buffer.
-        //
-        // Because mLock is released before calling detachBuffer, to avoid
-        // race condition with other threads, decrease attachedBufferCount
-        // first, and if the detached buffer is null, recover
-        // attachedBufferCount.
-        size_t& otherAttachedBufferCount =
-                streamSet.attachedBufferCountMap.editValueFor(firstOtherStreamId);
+        bool bufferFreed = false;
         {
-            otherAttachedBufferCount--;
             mLock.unlock();
             sp<GraphicBuffer> buffer;
             stream->detachBuffer(&buffer, /*fenceFd*/ nullptr);
             mLock.lock();
-            if (buffer.get() == nullptr) {
-                otherAttachedBufferCount++;
+            if (buffer.get() != nullptr) {
+                bufferFreed = true;
             }
+        }
+        if (bufferFreed) {
+            size_t& otherAttachedBufferCount =
+                    streamSet.attachedBufferCountMap.editValueFor(firstOtherStreamId);
+            otherAttachedBufferCount--;
         }
     }
 
@@ -449,7 +447,8 @@ status_t Camera3BufferManager::onBuffersRemoved(int streamId, int streamSetId,
     ATRACE_CALL();
     Mutex::Autolock l(mLock);
 
-    ALOGV("Stream %d set %d(%d): Buffer removed", streamId, streamSetId, isMultiRes);
+    ALOGV("Stream %d set %d(%d), released %d: Buffer removed",
+            streamId, streamSetId, isMultiRes, released);
 
     StreamSetKey streamSetKey = {streamSetId, isMultiRes};
     if (!checkIfStreamRegisteredLocked(streamId, streamSetKey)){

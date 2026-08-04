@@ -16,24 +16,29 @@
 
 //#define LOG_NDEBUG 0
 #define LOG_TAG "C2DmaBufAllocator"
+#define ATRACE_TAG  ATRACE_TAG_VIDEO
 
 #include <BufferAllocator/BufferAllocator.h>
+#include <android-base/no_destructor.h>
 #include <C2BlockInternal.h>
 #include <C2Buffer.h>
 #include <C2Debug.h>
 #include <C2DmaBufAllocator.h>
 #include <C2ErrnoUtils.h>
+#include <C2LinearBufferMapperRegistry.h>
 
 #include <linux/ion.h>
 #include <sys/mman.h>
 #include <unistd.h>  // getpagesize, size_t, close, dup
 #include <utils/Log.h>
+#include <utils/Trace.h>
 
+#include <chrono>
 #include <list>
 
 #include <android-base/properties.h>
 #include <media/stagefright/foundation/Mutexed.h>
-#include <C2LinearBufferMapperRegistry.h>
+#include <C2PlatformFeatures.h>
 
 namespace android {
 
@@ -42,6 +47,19 @@ namespace {
 
     // max padding after ion/dmabuf allocations in bytes
     constexpr uint32_t MAX_PADDING = 0x8000; // 32KB
+
+    typedef std::chrono::steady_clock::time_point TimePoint;
+    static TimePoint now() {
+        return std::chrono::steady_clock::now();
+    }
+
+    // Defer initialization of BufferAllocator to first use to avoid file I/O
+    // (opening /dev/ion or /dev/dma_heap) during library load, which affects
+    // startup latency of processes that link but do not use this library.
+    static BufferAllocator& getBufferAllocator() {
+        static android::base::NoDestructor<BufferAllocator> sBufferAllocator;
+        return *sBufferAllocator;
+    }
 }
 
 /* =========================== BUFFER HANDLE =========================== */
@@ -101,6 +119,7 @@ class C2DmaBufAllocation : public C2LinearAllocation {
     virtual id_t getAllocatorId() const override;
     virtual bool equals(const std::shared_ptr<C2LinearAllocation>& other) const override;
 
+
     /**
       * Constructs an allocation via a new allocation.
       *
@@ -111,7 +130,7 @@ class C2DmaBufAllocation : public C2LinearAllocation {
       * @param flags     flags
       * @param id        allocator id
       */
-    C2DmaBufAllocation(BufferAllocator& alloc, size_t allocSize, size_t capacity,
+    C2DmaBufAllocation(size_t allocSize, size_t capacity,
                        C2String heap_name, unsigned flags, C2Allocator::id_t id);
 
     /**
@@ -125,6 +144,11 @@ class C2DmaBufAllocation : public C2LinearAllocation {
 
     c2_status_t status() const;
 
+    friend c2_status_t MapDmaBufAllocation(
+            const std::shared_ptr<C2LinearAllocation> &allocation,
+            size_t offset, size_t size, C2MemoryUsage usage, C2Fence* fence, void** addr,
+            uint32_t mappingTag);
+
    protected:
     virtual c2_status_t mapInternal(size_t mapSize, size_t mapOffset, size_t alignmentBytes,
                                     int prot, int flags, void** base, void** addr,
@@ -137,6 +161,9 @@ class C2DmaBufAllocation : public C2LinearAllocation {
         void* addr;
         size_t alignmentBytes;
         size_t size;
+        size_t offset;
+        C2MemoryUsage usage;
+        int refCount;
         C2LinearUnmapFn unmapFn;
         uint32_t mappingTag;
     };
@@ -145,7 +172,7 @@ class C2DmaBufAllocation : public C2LinearAllocation {
    private:
     c2_status_t map(size_t offset, size_t size, C2MemoryUsage usage, C2Fence* fence,
                     void** addr /* nonnull */, C2LinearMapFn mapFn,
-                    C2LinearUnmapFn unmapFn, uint32_t mappingTag);
+                    C2LinearUnmapFn unmapFn, uint32_t mappingTag = 0);
 
     friend class C2DmaBufAllocator;
     friend c2_status_t MapDmaBufAllocation(
@@ -171,24 +198,78 @@ bool C2HandleBuf::IsValid(const C2Handle* const o) {
 
 c2_status_t C2DmaBufAllocation::map(size_t offset, size_t size, C2MemoryUsage usage, C2Fence* fence,
                                     void** addr) {
-    return map(offset, size, usage, fence, addr, ::mmap, ::munmap, 0);
+    return map(offset, size, usage, fence, addr, ::mmap, ::munmap);
 }
 
 c2_status_t C2DmaBufAllocation::map(size_t offset, size_t size, C2MemoryUsage usage, C2Fence* fence,
                                     void** addr, C2LinearMapFn mapFn,
                                     C2LinearUnmapFn unmapFn, uint32_t mappingTag) {
+    ScopedTrace trace(ATRACE_TAG, "C2Alloc::C2DmaBufAllocation::map");
     static const size_t kPageSize = getpagesize();
+    static const int kMaxMappings = 8;
     (void)fence;  // TODO: wait for fence
     *addr = nullptr;
-    if (!mMappings.lock()->empty()) {
-        ALOGV("multiple map");
-        // TODO: technically we should return DUPLICATE here, but our block views
-        // don't actually unmap, so we end up remapping the buffer multiple times.
-        //
-        // return C2_DUPLICATE;
-    }
+
     if (size == 0) {
         return C2_BAD_VALUE;
+    }
+
+    size_t allocationCapacity = capacity();
+    if (offset > allocationCapacity || size > allocationCapacity - offset) {
+        return C2_BAD_VALUE;
+    }
+
+    Mutexed<std::list<Mapping>>::Locked mappings(mMappings);
+    bool cachingEnabled = C2PlatformFeatures::IsLinearMappingReuseEnabled();
+
+    if (cachingEnabled) {
+        for (std::list<Mapping>::iterator it = mappings->begin(); it != mappings->end(); ++it) {
+            if (it->mappingTag == mappingTag &&
+                    it->offset <= offset && (offset - it->offset <= it->size) &&
+                    (it->size - (offset - it->offset) >= size) &&
+                    (it->usage.expected & usage.expected) == usage.expected) {
+                it->refCount++;
+                mappings->splice(mappings->begin(), *mappings, it);
+                *addr = (uint8_t*)it->addr + (offset - it->offset);
+                ALOGV("reusing dma-buf map: addr=%p size=%zu offset=%zu usage=%llx",
+                        *addr, size, offset, (long long)usage.expected);
+                return C2_OK;
+            }
+        }
+    }
+
+    constexpr size_t kHardCapMappings = 16;
+
+    if (cachingEnabled) {
+        // Use a while loop to continuously evict oldest mappings until cache size
+        // drops back to kMaxMappings, handling cases where the cache temporarily
+        // exceeded limits due to concurrent mapping usage.
+        while (mappings->size() >= kMaxMappings) {
+            std::list<Mapping>::iterator oldest = mappings->end();
+            for (std::list<Mapping>::reverse_iterator it = mappings->rbegin();
+                    it != mappings->rend(); ++it) {
+                if (it->refCount == 0) {
+                    oldest = std::next(it).base();
+                    break;
+                }
+            }
+            if (oldest != mappings->end()) {
+                ALOGV("evicting dma-buf map: addr=%p size=%zu",
+                        oldest->addr, oldest->size);
+                C2LinearUnmapFn localUnmapFn = oldest->unmapFn;
+                if (!localUnmapFn) {
+                    localUnmapFn = ::munmap;
+                }
+                (void)localUnmapFn(oldest->addr, oldest->size);
+                mappings->erase(oldest);
+            } else {
+                break;
+            }
+        }
+
+        if (mappings->size() >= kHardCapMappings) {
+            ALOGW("C2DmaBufAllocation::map: too many active mappings and none can be evicted!");
+        }
     }
 
     int prot = PROT_NONE;
@@ -203,44 +284,74 @@ c2_status_t C2DmaBufAllocation::map(size_t offset, size_t size, C2MemoryUsage us
     size_t alignmentBytes = offset % kPageSize;
     size_t mapOffset = offset - alignmentBytes;
     size_t mapSize = size + alignmentBytes;
-    Mapping map = {nullptr, alignmentBytes, mapSize, unmapFn, mappingTag};
+    Mapping map =
+            {nullptr, alignmentBytes, mapSize, mapOffset, usage, 1, unmapFn, mappingTag};
 
     c2_status_t err =
             mapInternal(mapSize, mapOffset, alignmentBytes, prot, flags, &(map.addr), addr, mapFn);
     if (map.addr) {
-        mMappings.lock()->push_back(map);
+        mappings->push_front(map);
+        ALOGV("new dma-buf map: addr=%p size=%zu offset=%zu usage=%llx",
+              *addr, size, offset, (long long)usage.expected);
     }
     return err;
 }
 
 c2_status_t C2DmaBufAllocation::unmap(void* addr, size_t size, C2Fence* fence) {
+    ScopedTrace trace(ATRACE_TAG, "C2Alloc::C2DmaBufAllocation::unmap");
     Mutexed<std::list<Mapping>>::Locked mappings(mMappings);
-    if (mappings->empty()) {
-        ALOGD("tried to unmap unmapped buffer");
-        return C2_NOT_FOUND;
+    bool cachingEnabled = C2PlatformFeatures::IsLinearMappingReuseEnabled();
+    bool hasActiveMappings = false;
+    for (std::list<Mapping>::iterator it = mappings->begin(); it != mappings->end(); ++it) {
+        if (it->refCount > 0) {
+            hasActiveMappings = true;
+        }
+        if (cachingEnabled) {
+            // Caching Active: allow range-based checks for cache ref decrement.
+            uint8_t *map_base = (uint8_t *)it->addr;
+            uint8_t *map_end = map_base + it->size;
+            uint8_t *req_base = (uint8_t *)addr;
+            uint8_t *req_end = req_base + size;
+            if (req_end >= req_base && req_base >= map_base && req_end <= map_end) {
+                if (it->refCount <= 0) {
+                    continue;
+                }
+                it->refCount--;
+                mappings->splice(mappings->begin(), *mappings, it);
+                if (fence) {
+                    *fence = C2Fence();  // not using fences
+                }
+                ALOGV("dma-buf unmapped (refCount=%d): addr=%p size=%zu", it->refCount, addr, size);
+                return C2_OK;
+            }
+        } else {
+            // Caching Disabled: enforce Aligned Exact-Match to prevent unsafe munmap.
+            uint8_t *aligned_addr = (uint8_t *)it->addr + it->alignmentBytes;
+            size_t aligned_size = it->size - it->alignmentBytes;
+            if (addr == aligned_addr && size == aligned_size) {
+                C2LinearUnmapFn localUnmapFn = it->unmapFn;
+                if (!localUnmapFn) {
+                    localUnmapFn = ::munmap;
+                }
+                int err = localUnmapFn(it->addr, it->size);
+                if (err != 0) {
+                    ALOGD("unmap failed");
+                    return c2_map_errno<EINVAL>(errno);
+                }
+                if (fence) {
+                    *fence = C2Fence();
+                }
+                (void)mappings->erase(it);
+                ALOGV("successfully unmapped: %d", mHandle.bufferFd());
+                return C2_OK;
+            }
+        }
     }
-    for (auto it = mappings->begin(); it != mappings->end(); ++it) {
-        if (addr != (uint8_t*)it->addr + it->alignmentBytes ||
-            size + it->alignmentBytes != it->size) {
-            continue;
-        }
-        if (!it->unmapFn) {
-            it->unmapFn = ::munmap;
-        }
-        int err = it->unmapFn(it->addr, it->size);
-        if (err != 0) {
-            ALOGD("unmap failed");
-            return c2_map_errno<EINVAL>(errno);
-        }
-        if (fence) {
-            *fence = C2Fence();  // not using fences
-        }
-        (void)mappings->erase(it);
-        ALOGV("successfully unmapped: %d", mHandle.bufferFd());
-        return C2_OK;
+    ALOGW("unmap failed to find specified map: addr=%p size=%zu", addr, size);
+    if (!cachingEnabled) {
+        return C2_BAD_VALUE;
     }
-    ALOGD("unmap failed to find specified map");
-    return C2_BAD_VALUE;
+    return hasActiveMappings ? C2_BAD_VALUE : C2_NOT_FOUND;
 }
 
 c2_status_t C2DmaBufAllocation::status() const {
@@ -268,24 +379,33 @@ const C2Handle* C2DmaBufAllocation::handle() const {
 C2DmaBufAllocation::~C2DmaBufAllocation() {
     Mutexed<std::list<Mapping>>::Locked mappings(mMappings);
     if (!mappings->empty()) {
-        ALOGD("Dangling mappings!");
-        for (const Mapping& map : *mappings) {
-            int err = munmap(map.addr, map.size);
-            if (err) ALOGD("munmap failed");
+        for (const Mapping &map : *mappings) {
+            C2LinearUnmapFn localUnmapFn = map.unmapFn;
+            if (!localUnmapFn) {
+                localUnmapFn = ::munmap;
+            }
+            if (map.refCount != 0) {
+                ALOGD("Dangling mappings!");
+            }
+            int err = localUnmapFn(map.addr, map.size);
+            if (err != 0) {
+                ALOGD("munmap failed");
+            }
         }
+        mappings->clear();
     }
     if (mInit == C2_OK) {
         native_handle_close(&mHandle);
     }
 }
 
-C2DmaBufAllocation::C2DmaBufAllocation(BufferAllocator& alloc, size_t allocSize, size_t capacity,
+C2DmaBufAllocation::C2DmaBufAllocation(size_t allocSize, size_t capacity,
                                        C2String heap_name, unsigned flags, C2Allocator::id_t id)
     : C2LinearAllocation(capacity), mHandle(-1, 0) {
     int bufferFd = -1;
     int ret = 0;
 
-    bufferFd = alloc.Alloc(heap_name, allocSize, flags);
+    bufferFd = getBufferAllocator().Alloc(heap_name, allocSize, flags);
     if (bufferFd < 0) {
         ret = bufferFd;
     }
@@ -435,7 +555,7 @@ c2_status_t C2DmaBufAllocator::newLinearAllocation(
     size_t allocSize = (size_t)capacity + sPadding;
     // TODO: should we align allocation size to mBlockSize to reflect the true allocation size?
     std::shared_ptr<C2DmaBufAllocation> alloc = std::make_shared<C2DmaBufAllocation>(
-            mBufferAllocator, allocSize, allocSize - sPadding, heap_name, flags, getId());
+            allocSize, allocSize - sPadding, heap_name, flags, getId());
     ret = alloc->status();
     if (ret == C2_OK) {
         *allocation = alloc;
@@ -445,6 +565,7 @@ c2_status_t C2DmaBufAllocator::newLinearAllocation(
 
 c2_status_t C2DmaBufAllocator::priorLinearAllocation(
         const C2Handle* handle, std::shared_ptr<C2LinearAllocation>* allocation) {
+    ScopedTrace trace(ATRACE_TAG, "C2Alloc::C2DmaBufAllocation::priorLinearAllocation");
     *allocation = nullptr;
     if (mInit != C2_OK) {
         return mInit;

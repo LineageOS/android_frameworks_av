@@ -2611,6 +2611,129 @@ public:
 
         EXPECT_TRUE(toTestClient(client)->checkIfReclaimedAndReset());
     }
+
+    void testPidAndUidTrustValidation() {
+        pid_t callingPid = IPCThreadState::self()->getCallingPid();
+        uid_t callingUid = IPCThreadState::self()->getCallingUid();
+
+        std::vector<MediaResourceParcel> resources1;
+        resources1.push_back(MediaResource(MediaResource::Type::kSecureCodec, 1));
+        ClientInfoParcel client1Info{.pid = static_cast<int32_t>(kTestPid1),
+                                     .uid = static_cast<int32_t>(kTestUid1),
+                                     .id = getId(mTestClient1),
+                                     .name = "none"};
+
+        // ====================================================================
+        // Case 1: Trusted PID and UID (Default)
+        // ====================================================================
+        {
+            // 1.1 addResource with trusted (pid, uid)
+            mService->addResource(client1Info, mTestClient1, resources1);
+
+            const PidResourceInfosMap& map = mService->getResourceMap();
+            // Client should be registered under kTestPid1
+            auto it = map.find(kTestPid1);
+            ASSERT_NE(it, map.end());
+            const ResourceInfos& infos = it->second;
+            auto clientIt = infos.find(getId(mTestClient1));
+            ASSERT_NE(clientIt, infos.end());
+            EXPECT_EQ(kTestUid1, clientIt->second.uid);
+
+            // 1.2 updateResource with trusted pid (New RM)
+            if (mNewRM) {
+                std::vector<MediaResourceParcel> updatedResources;
+                updatedResources.push_back(MediaResource(MediaResource::Type::kSecureCodec, 2));
+                mService->updateResource(client1Info, updatedResources);
+
+                const PidResourceInfosMap& newMap = mService->getResourceMap();
+                auto newIt = newMap.find(kTestPid1);
+                ASSERT_NE(newIt, newMap.end());
+                auto updatedClientIt = newIt->second.find(getId(mTestClient1));
+                ASSERT_NE(updatedClientIt, newIt->second.end());
+                expectEqResourceInfo(updatedClientIt->second, kTestUid1, mTestClient1,
+                                     updatedResources);
+            }
+
+            // 1.3 updateClientImportance with trusted pid (New RM)
+            if (mNewRM) {
+                client1Info.importance = kLowestCodecImportance;
+                aidl::android::media::ClientConfigParcel clientConfig{
+                    .clientInfo = client1Info,
+                };
+                mService->notifyClientConfigChanged(clientConfig);
+
+                const PidResourceInfosMap& newMap = mService->getResourceMap();
+                auto newIt = newMap.find(kTestPid1);
+                ASSERT_NE(newIt, newMap.end());
+                auto updatedClientIt = newIt->second.find(getId(mTestClient1));
+                ASSERT_NE(updatedClientIt, newIt->second.end());
+                EXPECT_EQ(kLowestCodecImportance, updatedClientIt->second.importance);
+            }
+
+            // Clean up trusted client
+            mService->removeClient(client1Info);
+        }
+
+        // ====================================================================
+        // Case 2: Untrusted PID and UID
+        // ====================================================================
+        {
+            mProcessInfo->setPidUidUntrusted(kTestPid1, kTestUid1);
+            mProcessInfo->setPidUntrusted(kTestPid1);
+            client1Info.importance = 0;
+
+            // 2.1 addResource with untrusted (pid, uid)
+            mService->addResource(client1Info, mTestClient1, resources1);
+
+            const PidResourceInfosMap& map = mService->getResourceMap();
+            // kTestPid1 should NOT be in the map
+            EXPECT_EQ(map.find(kTestPid1), map.end());
+            // Instead, client should be registered under callingPid
+            auto it = map.find(callingPid);
+            ASSERT_NE(it, map.end());
+            const ResourceInfos& infos = it->second;
+            auto clientIt = infos.find(getId(mTestClient1));
+            ASSERT_NE(clientIt, infos.end());
+            EXPECT_EQ(callingUid, clientIt->second.uid);
+
+            // 2.2 updateResource with untrusted pid (New RM)
+            if (mNewRM) {
+                std::vector<MediaResourceParcel> updatedResources;
+                updatedResources.push_back(MediaResource(MediaResource::Type::kSecureCodec, 2));
+                mService->updateResource(client1Info, updatedResources);
+
+                const PidResourceInfosMap& newMap = mService->getResourceMap();
+                auto newIt = newMap.find(callingPid);
+                ASSERT_NE(newIt, newMap.end());
+                auto updatedClientIt = newIt->second.find(getId(mTestClient1));
+                ASSERT_NE(updatedClientIt, newIt->second.end());
+                expectEqResourceInfo(updatedClientIt->second, callingUid, mTestClient1,
+                                     updatedResources);
+            }
+
+            // 2.3 updateClientImportance with untrusted pid (New RM)
+            if (mNewRM) {
+                client1Info.importance = kLowestCodecImportance;
+                aidl::android::media::ClientConfigParcel clientConfig{
+                    .clientInfo = client1Info,
+                };
+                mService->notifyClientConfigChanged(clientConfig);
+
+                const PidResourceInfosMap& newMap = mService->getResourceMap();
+                auto newIt = newMap.find(callingPid);
+                ASSERT_NE(newIt, newMap.end());
+                auto updatedClientIt = newIt->second.find(getId(mTestClient1));
+                ASSERT_NE(updatedClientIt, newIt->second.end());
+                EXPECT_EQ(kLowestCodecImportance, updatedClientIt->second.importance);
+            }
+
+            // Clean up untrusted client (stored under callingPid)
+            ClientInfoParcel cleanupInfo = client1Info;
+            cleanupInfo.pid = callingPid;
+            cleanupInfo.uid = callingUid;
+            mService->removeClient(cleanupInfo);
+        }
+    }
 };
 
 class ResourceManagerServiceNewTest : public ResourceManagerServiceTest {
@@ -2706,6 +2829,10 @@ TEST_F(ResourceManagerServiceTest,
 
 TEST_F(ResourceManagerServiceTest, concurrentCodecs) {
     testConcurrentCodecs();
+}
+
+TEST_F(ResourceManagerServiceTest, pidAndUidTrustValidation) {
+    testPidAndUidTrustValidation();
 }
 
 /////// test cases for ResourceManagerServiceNew ////
@@ -2833,6 +2960,10 @@ TEST_F(ResourceManagerServiceNewTest, reclaimResourcesFromClientsPendingRemovalM
                      << " as reclaim_resources_pending_removal_coalesce_fix is disabled";
     }
     testReclaimResourcesFromClientsPendingRemoval_MixedTimeoutAndSuccess();
+}
+
+TEST_F(ResourceManagerServiceNewTest, pidAndUidTrustValidation) {
+    testPidAndUidTrustValidation();
 }
 
 } // namespace android

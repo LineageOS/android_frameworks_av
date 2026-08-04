@@ -16,6 +16,7 @@
 
 #include <gtest/gtest.h>
 #include <android/binder_process.h>
+#include <binder/IPCThreadState.h>
 #include <condition_variable>
 
 #include "ResourceManagerService.h"
@@ -48,12 +49,14 @@ struct TestProcessInfo : public ProcessInfoInterface {
         return true;
     }
 
-    virtual bool isPidTrusted(int /* pid */) {
-        return true;
+    virtual bool isPidTrusted(int pid) {
+        std::lock_guard<std::mutex> lock(mLock);
+        return mUntrustedPids.find(pid) == mUntrustedPids.end();
     }
 
-    virtual bool isPidUidTrusted(int /* pid */, int /* uid */) {
-        return true;
+    virtual bool isPidUidTrusted(int pid,  int uid) {
+        std::lock_guard<std::mutex> lock(mLock);
+        return mUntrustedPidUids.find({pid, uid}) == mUntrustedPidUids.end();
     }
 
     virtual bool overrideProcessInfo(
@@ -64,7 +67,20 @@ struct TestProcessInfo : public ProcessInfoInterface {
     virtual void removeProcessInfoOverride(int /* pid */) {
     }
 
+    void setPidUntrusted(int pid) {
+        std::lock_guard<std::mutex> lock(mLock);
+        mUntrustedPids.insert(pid);
+    }
+
+    void setPidUidUntrusted(int pid, int uid) {
+        std::lock_guard<std::mutex> lock(mLock);
+        mUntrustedPidUids.insert({pid, uid});
+    }
+
 private:
+    std::mutex mLock;
+    std::set<int> mUntrustedPids;
+    std::set<std::pair<int, int>> mUntrustedPidUids;
     DISALLOW_EVIL_CONSTRUCTORS(TestProcessInfo);
 };
 
@@ -267,10 +283,11 @@ public:
         // silently ignored.
         ABinderProcess_startThreadPool();
         mSystemCB = new TestSystemCallback();
+        mProcessInfo = new TestProcessInfo();
         if (mNewRM) {
-            mService = ResourceManagerService::CreateNew(new TestProcessInfo, mSystemCB);
+            mService = ResourceManagerService::CreateNew(mProcessInfo, mSystemCB);
         } else {
-            mService = ResourceManagerService::Create(new TestProcessInfo, mSystemCB);
+            mService = ResourceManagerService::Create(mProcessInfo, mSystemCB);
         }
         mTestClient1 = ::ndk::SharedRefBase::make<TestClient>(kTestPid1, kTestUid1, 0, mService);
         mTestClient2 = ::ndk::SharedRefBase::make<TestClient>(kTestPid2, kTestUid2, 0, mService);
@@ -283,6 +300,7 @@ public:
     }
 
     sp<TestSystemCallback> mSystemCB;
+    sp<TestProcessInfo> mProcessInfo;
     std::shared_ptr<ResourceManagerService> mService;
     std::shared_ptr<IResourceManagerClient> mTestClient1;
     std::shared_ptr<IResourceManagerClient> mTestClient2;

@@ -1018,7 +1018,8 @@ public:
         notifyBufferReleased();
     }
 
-    void onBuffersDiscarded(const std::vector<sp<GraphicBuffer>>& buffers) override {
+    void onBuffersDiscarded(const std::vector<sp<GraphicBuffer>> &buffers,
+                            const std::vector<uint64_t> & /*bufferIds*/) override {
 #if COM_ANDROID_GRAPHICS_LIBGUI_FLAGS(WB_MEDIA_MIGRATION)
         std::vector<uint64_t> bufferIds;
         bufferIds.reserve(buffers.size());

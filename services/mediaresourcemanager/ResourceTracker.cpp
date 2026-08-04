@@ -97,6 +97,7 @@ bool ResourceTracker::addResource(const ClientInfoParcel& clientInfo,
                                   const std::vector<MediaResourceParcel>& resources) {
     int32_t pid = clientInfo.pid;
     int32_t uid = clientInfo.uid;
+    ClientInfoParcel updatedClientInfo = clientInfo;
 
     if (!mProcessInfo->isPidUidTrusted(pid, uid)) {
         pid_t callingPid = IPCThreadState::self()->getCallingPid();
@@ -105,9 +106,11 @@ bool ResourceTracker::addResource(const ClientInfoParcel& clientInfo,
                 __func__, pid, uid, callingPid, callingUid);
         pid = callingPid;
         uid = callingUid;
+        updatedClientInfo.pid = callingPid;
+        updatedClientInfo.uid = callingUid;
     }
     ResourceInfos& infos = getResourceInfosForEdit(pid);
-    ResourceInfo& info = getResourceInfoForEdit(clientInfo, client, infos);
+    ResourceInfo& info = getResourceInfoForEdit(updatedClientInfo, client, infos);
     ResourceList resourceAdded;
 
     for (const MediaResourceParcel& res : resources) {
@@ -127,7 +130,7 @@ bool ResourceTracker::addResource(const ClientInfoParcel& clientInfo,
         resourceAdded.add(res);
     }
     if (info.deathNotifier == nullptr && client != nullptr) {
-        info.deathNotifier = DeathNotifier::Create(client, mService, clientInfo);
+        info.deathNotifier = DeathNotifier::Create(client, mService, updatedClientInfo);
     }
     if (mObserverService != nullptr && !resourceAdded.empty()) {
         mObserverService->onResourceAdded(uid, pid, resourceAdded);
@@ -139,7 +142,15 @@ bool ResourceTracker::addResource(const ClientInfoParcel& clientInfo,
 bool ResourceTracker::updateResource(
         const aidl::android::media::ClientInfoParcel& clientInfo,
         const std::vector<::aidl::android::media::MediaResourceParcel>& resources) {
-    ResourceInfos& infos = getResourceInfosForEdit(clientInfo.pid);
+    int32_t pid = clientInfo.pid;
+
+    if (!mProcessInfo->isPidTrusted(pid)) {
+        pid_t callingPid = IPCThreadState::self()->getCallingPid();
+        ALOGW("%s called with untrusted pid %d, using calling pid %d",
+                __func__, pid, callingPid);
+        pid = callingPid;
+    }
+    ResourceInfos& infos = getResourceInfosForEdit(pid);
 
     ResourceInfos::iterator found = infos.find(clientInfo.id);
     if (found == infos.end()) {
@@ -178,10 +189,10 @@ bool ResourceTracker::updateResource(
     }
     if (mObserverService != nullptr) {
         if (!resourceAdded.empty()) {
-            mObserverService->onResourceAdded(info.uid, clientInfo.pid, resourceAdded);
+            mObserverService->onResourceAdded(info.uid, pid, resourceAdded);
         }
         if (!resourceRemoved.empty()) {
-            mObserverService->onResourceRemoved(info.uid, clientInfo.pid, resourceRemoved);
+            mObserverService->onResourceRemoved(info.uid, pid, resourceRemoved);
         }
     }
 
@@ -190,7 +201,15 @@ bool ResourceTracker::updateResource(
 
 bool ResourceTracker::updateClientImportance(
         const aidl::android::media::ClientInfoParcel& clientInfo) {
-    ResourceInfos& infos = getResourceInfosForEdit(clientInfo.pid);
+    int32_t pid = clientInfo.pid;
+
+    if (!mProcessInfo->isPidTrusted(pid)) {
+        pid_t callingPid = IPCThreadState::self()->getCallingPid();
+        ALOGW("%s called with untrusted pid %d, using calling pid %d",
+                __func__, pid, callingPid);
+        pid = callingPid;
+    }
+    ResourceInfos& infos = getResourceInfosForEdit(pid);
 
     ResourceInfos::iterator found = infos.find(clientInfo.id);
     if (found == infos.end()) {

@@ -15,10 +15,16 @@
  */
 
 #include <gtest/gtest.h>
+#include <utils/Log.h>
+#include <android_media_codec.h>
 
+#include <C2AllocatorBlob.h>
 #include <C2AllocatorGralloc.h>
+#include <C2AllocatorIon.h>
+#include <C2DmaBufAllocator.h>
 #include <C2Buffer.h>
 #include <C2BufferPriv.h>
+#include <C2PlatformFeatures.h>
 #include <C2Config.h>
 #include <C2ParamDef.h>
 #include <C2PlatformSupport.h>
@@ -332,6 +338,10 @@ public:
         return std::make_shared<C2BasicGraphicBlockPool>(mGraphicAllocator);
     }
 
+protected:
+    std::shared_ptr<C2Allocator> mLinearAllocator;
+    std::shared_ptr<C2LinearAllocation> mLinearAllocation;
+
 private:
     void getLinearAllocator(std::shared_ptr<C2Allocator>* mLinearAllocator) {
         std::shared_ptr<C2AllocatorStore> store = android::GetCodec2PlatformAllocatorStore();
@@ -339,8 +349,6 @@ private:
     }
 
     C2BlockPool::local_id_t mBlockPoolId;
-    std::shared_ptr<C2Allocator> mLinearAllocator;
-    std::shared_ptr<C2LinearAllocation> mLinearAllocation;
     size_t mSize;
     void *mAddr;
     C2Rect mMappedRect;
@@ -350,7 +358,43 @@ private:
     std::shared_ptr<C2GraphicAllocation> mGraphicAllocation;
 };
 
-TEST_F(C2BufferTest, LinearAllocationTest) {
+enum AllocatorType {
+    TYPE_ION,
+    TYPE_DMABUF
+};
+
+class C2LinearBufferTest : public C2BufferTest,
+        public ::testing::WithParamInterface<AllocatorType> {
+public:
+    virtual void SetUp() override {
+        c2_status_t status = C2_OK;
+        std::string allocatorName;
+        switch (GetParam()) {
+        case TYPE_ION:
+            allocatorName = "ION";
+            mLinearAllocator = std::make_shared<C2AllocatorIon>(C2PlatformAllocatorStore::ION);
+            status = std::static_pointer_cast<C2AllocatorIon>(mLinearAllocator)->status();
+            break;
+        case TYPE_DMABUF:
+            allocatorName = "DMA-BUF";
+            mLinearAllocator = std::make_shared<C2DmaBufAllocator>(
+                        C2PlatformAllocatorStore::DMABUFHEAP);
+            status = std::static_pointer_cast<C2DmaBufAllocator>(mLinearAllocator)->status();
+            break;
+        default:
+            break;
+        }
+
+        ALOGI("Testing Linear Allocator Implementation: %s", allocatorName.c_str());
+
+        if (status != C2_OK) {
+            ALOGI("Skipping %s (not supported)", allocatorName.c_str());
+            GTEST_SKIP() << "Allocator implementation not supported on this kernel/device";
+        }
+    }
+};
+
+TEST_P(C2LinearBufferTest, LinearAllocationTest) {
     constexpr size_t kCapacity = 1024u * 1024u;
 
     allocateLinear(kCapacity);
@@ -373,7 +417,448 @@ TEST_F(C2BufferTest, LinearAllocationTest) {
     }
 }
 
-TEST_F(C2BufferTest, BlockPoolTest) {
+TEST_P(C2LinearBufferTest, MappingInvalidParametersTest) {
+    constexpr size_t kCapacity = 4096u;
+    allocateLinear(kCapacity);
+
+    void *addr = nullptr;
+
+    // Case 1: Size is 0
+    EXPECT_EQ(C2_BAD_VALUE, mLinearAllocation->map(
+            0u, 0u, { C2MemoryUsage::CPU_READ, 0 }, nullptr, &addr));
+
+    // Case 2: Offset is out of bounds
+    EXPECT_EQ(C2_BAD_VALUE, mLinearAllocation->map(
+            kCapacity + 1u, 100u, { C2MemoryUsage::CPU_READ, 0 }, nullptr, &addr));
+
+    // Case 3: Size is out of bounds (offset + size > capacity)
+    EXPECT_EQ(C2_BAD_VALUE, mLinearAllocation->map(
+            0u, kCapacity + 1u, { C2MemoryUsage::CPU_READ, 0 }, nullptr, &addr));
+
+    // Case 4: Offset + Size overflows size_t
+    EXPECT_EQ(C2_BAD_VALUE, mLinearAllocation->map(
+            SIZE_MAX - 50u, 100u, { C2MemoryUsage::CPU_READ, 0 }, nullptr, &addr));
+
+    // Case 5: Size overflows size_t
+    EXPECT_EQ(C2_BAD_VALUE, mLinearAllocation->map(
+            0u, SIZE_MAX, { C2MemoryUsage::CPU_READ, 0 }, nullptr, &addr));
+}
+
+TEST_P(C2LinearBufferTest, UnmappingInvalidParametersTest) {
+    constexpr size_t kCapacity = 4096u;
+    allocateLinear(kCapacity);
+
+    void *addr = nullptr;
+    ASSERT_EQ(C2_OK, mLinearAllocation->map(
+            0u, kCapacity, { C2MemoryUsage::CPU_READ, 0 }, nullptr, &addr));
+
+    // Case 1: Unmapping an address completely out of mapped ranges
+    void *badAddr = (uint8_t*)addr + 5000u;
+    EXPECT_EQ(C2_BAD_VALUE, mLinearAllocation->unmap(badAddr, 100u, nullptr));
+
+    // Case 2: Unmapping matching address base but with size mismatch
+    if (!C2PlatformFeatures::IsLinearMappingReuseEnabled()) {
+        EXPECT_EQ(C2_BAD_VALUE, mLinearAllocation->unmap(addr, kCapacity / 2, nullptr));
+    }
+
+    // Case 3: Unmapping an already unmapped range (Double Unmap)
+    ASSERT_EQ(C2_OK, mLinearAllocation->unmap(addr, kCapacity, nullptr));
+    if (C2PlatformFeatures::IsLinearMappingReuseEnabled()) {
+        EXPECT_EQ(C2_NOT_FOUND, mLinearAllocation->unmap(addr, kCapacity, nullptr));
+    } else {
+        EXPECT_EQ(C2_BAD_VALUE, mLinearAllocation->unmap(addr, kCapacity, nullptr));
+    }
+}
+
+TEST_P(C2LinearBufferTest, MappingReuseTest) {
+    if (!C2PlatformFeatures::IsLinearMappingReuseEnabled()) {
+        GTEST_SKIP() << "Linear mapping reuse is disabled by feature flag.";
+    }
+    constexpr size_t kCapacity = 1024u;
+    allocateLinear(kCapacity);
+
+    void *addr1 = nullptr;
+    void *addr2 = nullptr;
+
+    c2_status_t err = mLinearAllocation->map(
+            0u, kCapacity, { C2MemoryUsage::CPU_READ, C2MemoryUsage::CPU_WRITE },
+            nullptr, &addr1);
+    ASSERT_EQ(err, C2_OK);
+    ASSERT_NE(nullptr, addr1);
+
+    err = mLinearAllocation->map(
+            0u, kCapacity, { C2MemoryUsage::CPU_READ, C2MemoryUsage::CPU_WRITE },
+            nullptr, &addr2);
+    ASSERT_EQ(err, C2_OK);
+    ASSERT_NE(nullptr, addr2);
+
+    // Verify reuse
+    EXPECT_EQ(addr1, addr2);
+
+    // Unmap once
+    ASSERT_EQ(C2_OK, mLinearAllocation->unmap(addr1, kCapacity, nullptr));
+
+    // Map again, should still be the same address from cache
+    void *addr3 = nullptr;
+    err = mLinearAllocation->map(
+            0u, kCapacity, { C2MemoryUsage::CPU_READ, C2MemoryUsage::CPU_WRITE },
+            nullptr, &addr3);
+    ASSERT_EQ(err, C2_OK);
+    EXPECT_EQ(addr1, addr3);
+
+    // Cleanup
+    ASSERT_EQ(C2_OK, mLinearAllocation->unmap(addr2, kCapacity, nullptr));
+    ASSERT_EQ(C2_OK, mLinearAllocation->unmap(addr3, kCapacity, nullptr));
+}
+
+TEST_P(C2LinearBufferTest, SubRegionMappingReuseTest) {
+    if (!C2PlatformFeatures::IsLinearMappingReuseEnabled()) {
+        GTEST_SKIP() << "Linear mapping reuse is disabled by feature flag.";
+    }
+    constexpr size_t kCapacity = 4096u;
+    allocateLinear(kCapacity);
+
+    void *addrFull = nullptr;
+    void *addrSub = nullptr;
+
+    // Map the full buffer
+    c2_status_t err = mLinearAllocation->map(
+            0u, kCapacity, { C2MemoryUsage::CPU_READ, C2MemoryUsage::CPU_WRITE },
+            nullptr, &addrFull);
+    ASSERT_EQ(err, C2_OK);
+
+    // Map a sub-region
+    err = mLinearAllocation->map(
+            1024u, 1024u, { C2MemoryUsage::CPU_READ, C2MemoryUsage::CPU_WRITE },
+            nullptr, &addrSub);
+    ASSERT_EQ(err, C2_OK);
+
+    // Verify sub-region reuse (should be addrFull + 1024)
+    EXPECT_EQ((uint8_t*)addrFull + 1024u, addrSub);
+
+    // Cleanup
+    ASSERT_EQ(C2_OK, mLinearAllocation->unmap(addrSub, 1024u, nullptr));
+    ASSERT_EQ(C2_OK, mLinearAllocation->unmap(addrFull, kCapacity, nullptr));
+}
+
+TEST_P(C2LinearBufferTest, MappingLruEvictionTest) {
+    if (!C2PlatformFeatures::IsLinearMappingReuseEnabled()) {
+        GTEST_SKIP() << "Linear mapping reuse is disabled by feature flag.";
+    }
+    const size_t kPageSize = getpagesize();
+    const size_t kCapacity = 16 * kPageSize;
+    allocateLinear(kCapacity);
+
+    void *addrs[10];
+    // Map 9 different page-aligned regions (limit is 8)
+    for (int i = 0; i < 9; ++i) {
+        c2_status_t err = mLinearAllocation->map(
+                i * kPageSize, kPageSize, { C2MemoryUsage::CPU_READ, 0 },
+                nullptr, &addrs[i]);
+        ASSERT_EQ(err, C2_OK);
+        // Unmap immediately to make it eligible for eviction
+        ASSERT_EQ(C2_OK, mLinearAllocation->unmap(addrs[i], kPageSize, nullptr));
+    }
+
+    // Map a 10th region. This should trigger eviction of the 1st mapping.
+    void *addr10 = nullptr;
+    c2_status_t err = mLinearAllocation->map(
+            10 * kPageSize, kPageSize, { C2MemoryUsage::CPU_READ, 0 },
+            nullptr, &addr10);
+    ASSERT_EQ(err, C2_OK);
+
+    // Verification: Map the 1st region again. It should work correctly.
+    void *addr1_new = nullptr;
+    err = mLinearAllocation->map(
+            0u, kPageSize, { C2MemoryUsage::CPU_READ, 0 },
+            nullptr, &addr1_new);
+    ASSERT_EQ(err, C2_OK);
+
+    // Cleanup
+    ASSERT_EQ(C2_OK, mLinearAllocation->unmap(addr1_new, kPageSize, nullptr));
+    ASSERT_EQ(C2_OK, mLinearAllocation->unmap(addr10, kPageSize, nullptr));
+}
+
+TEST_P(C2LinearBufferTest, ActiveMappingsEvictionPreventionTest) {
+    if (!C2PlatformFeatures::IsLinearMappingReuseEnabled()) {
+        GTEST_SKIP() << "Linear mapping reuse is disabled by feature flag.";
+    }
+    const size_t kPageSize = getpagesize();
+    const size_t kCapacity = 12 * kPageSize;
+    allocateLinear(kCapacity);
+
+    // Map 9 disjoint regions WITHOUT unmapping them.
+    // The cache soft limit is 8, but since all are active (refCount > 0),
+    // none of them should be evicted.
+    std::vector<void*> addrs(9, nullptr);
+    for (int i = 0; i < 9; ++i) {
+        ASSERT_EQ(C2_OK, mLinearAllocation->map(
+                i * kPageSize, kPageSize, { C2MemoryUsage::CPU_READ, 0 },
+                nullptr, &addrs[i]));
+        ASSERT_NE(nullptr, addrs[i]);
+    }
+
+    // Map a 10th region.
+    void *addr10 = nullptr;
+    ASSERT_EQ(C2_OK, mLinearAllocation->map(
+            9 * kPageSize, kPageSize, { C2MemoryUsage::CPU_READ, 0 },
+            nullptr, &addr10));
+    ASSERT_NE(nullptr, addr10);
+
+    // Verify the first mapping is still valid and not evicted/unmapped.
+    void *addr1Sub = nullptr;
+    ASSERT_EQ(C2_OK, mLinearAllocation->map(
+            0u, 128u, { C2MemoryUsage::CPU_READ, 0 }, nullptr, &addr1Sub));
+    EXPECT_EQ(addrs[0], addr1Sub);
+
+    // Cleanup all mappings
+    ASSERT_EQ(C2_OK, mLinearAllocation->unmap(addr1Sub, 128u, nullptr));
+    for (int i = 0; i < 9; ++i) {
+        ASSERT_EQ(C2_OK, mLinearAllocation->unmap(addrs[i], kPageSize, nullptr));
+    }
+    ASSERT_EQ(C2_OK, mLinearAllocation->unmap(addr10, kPageSize, nullptr));
+}
+
+TEST_P(C2LinearBufferTest, AdjacentMappingsNoOverlapTest) {
+    if (!C2PlatformFeatures::IsLinearMappingReuseEnabled()) {
+        GTEST_SKIP() << "Linear mapping reuse is disabled by feature flag.";
+    }
+    constexpr size_t kCapacity = 4096u;
+    allocateLinear(kCapacity);
+
+    void *addr1 = nullptr;
+    void *addr2 = nullptr;
+
+    // Map first half [0, 2048]
+    ASSERT_EQ(C2_OK, mLinearAllocation->map(
+            0u, 2048u, { C2MemoryUsage::CPU_READ, 0 }, nullptr, &addr1));
+
+    // Map second half adjacent region [2048, 2048]
+    ASSERT_EQ(C2_OK, mLinearAllocation->map(
+            2048u, 2048u, { C2MemoryUsage::CPU_READ, 0 }, nullptr, &addr2));
+
+    // Verify they do not share pointers (no false cache hit)
+    EXPECT_NE((uint8_t*)addr1 + 2048u, addr2);
+
+    // Cleanup
+    ASSERT_EQ(C2_OK, mLinearAllocation->unmap(addr1, 2048u, nullptr));
+    ASSERT_EQ(C2_OK, mLinearAllocation->unmap(addr2, 2048u, nullptr));
+}
+
+TEST_P(C2LinearBufferTest, ComprehensiveSubRegionMappingTest) {
+    if (!C2PlatformFeatures::IsLinearMappingReuseEnabled()) {
+        GTEST_SKIP() << "Linear mapping reuse is disabled by feature flag.";
+    }
+    const size_t kPageSize = getpagesize();
+    const size_t kCapacity = 4 * kPageSize;
+    allocateLinear(kCapacity);
+
+    void *addr0_4096 = nullptr; // Mapping 0: 0-4096 (1 page)
+    ASSERT_EQ(C2_OK, mLinearAllocation->map(
+            0u, kPageSize, { C2MemoryUsage::CPU_READ, 0 }, nullptr, &addr0_4096));
+
+    // Case 1: Exact match
+    void *addr0_4096_exact = nullptr;
+    ASSERT_EQ(C2_OK, mLinearAllocation->map(
+            0u, kPageSize, { C2MemoryUsage::CPU_READ, 0 }, nullptr, &addr0_4096_exact));
+    EXPECT_EQ(addr0_4096, addr0_4096_exact);
+
+    // Case 2: Sub-region inside
+    void *addr128_128 = nullptr;
+    ASSERT_EQ(C2_OK, mLinearAllocation->map(
+            128u, 128u, { C2MemoryUsage::CPU_READ, 0 }, nullptr, &addr128_128));
+    EXPECT_EQ((uint8_t*)addr0_4096 + 128u, addr128_128);
+
+    // Case 3: Sub-region at the very end of mapping
+    void *addrEnd = nullptr;
+    ASSERT_EQ(C2_OK, mLinearAllocation->map(
+            kPageSize - 64u, 64u, { C2MemoryUsage::CPU_READ, 0 }, nullptr, &addrEnd));
+    EXPECT_EQ((uint8_t*)addr0_4096 + kPageSize - 64u, addrEnd);
+
+    // Case 4: Overlapping but NOT contained (Starts inside, ends outside)
+    // Existing is 0-4096. Requested is 2048-6144. Should trigger NEW mapping.
+    void *addrOverlap = nullptr;
+    ASSERT_EQ(C2_OK, mLinearAllocation->map(
+            kPageSize / 2, kPageSize, { C2MemoryUsage::CPU_READ, 0 }, nullptr, &addrOverlap));
+    EXPECT_NE((uint8_t*)addr0_4096 + kPageSize / 2, addrOverlap);
+
+    // Case 5: Different usage (should NOT reuse if requested usage is more)
+    void *addrWrite = nullptr;
+    ASSERT_EQ(C2_OK, mLinearAllocation->map(
+            0u, 128u, { C2MemoryUsage::CPU_READ, C2MemoryUsage::CPU_WRITE }, nullptr, &addrWrite));
+    EXPECT_NE(addr0_4096, addrWrite);
+
+    // Cleanup all
+    ASSERT_EQ(C2_OK, mLinearAllocation->unmap(addr0_4096, kPageSize, nullptr));
+    ASSERT_EQ(C2_OK, mLinearAllocation->unmap(addr0_4096_exact, kPageSize, nullptr));
+    ASSERT_EQ(C2_OK, mLinearAllocation->unmap(addr128_128, 128u, nullptr));
+    ASSERT_EQ(C2_OK, mLinearAllocation->unmap(addrEnd, 64u, nullptr));
+    ASSERT_EQ(C2_OK, mLinearAllocation->unmap(addrOverlap, kPageSize, nullptr));
+    ASSERT_EQ(C2_OK, mLinearAllocation->unmap(addrWrite, 128u, nullptr));
+}
+
+TEST_P(C2LinearBufferTest, SubRegionLowerOffsetUnmapTest) {
+    if (!C2PlatformFeatures::IsLinearMappingReuseEnabled()) {
+        GTEST_SKIP() << "Linear mapping reuse is disabled by feature flag.";
+    }
+    const size_t kPageSize = getpagesize();
+    const size_t kCapacity = 4 * kPageSize;
+    allocateLinear(kCapacity);
+
+    // Initial map: offset = kPageSize + 10 (4106), size = 1000
+    void *addr1 = nullptr;
+    ASSERT_EQ(C2_OK, mLinearAllocation->map(
+            kPageSize + 10u, 1000u, { C2MemoryUsage::CPU_READ, 0 }, nullptr, &addr1));
+
+    // Second sub-region map: lower offset on same page = kPageSize + 4 (4100), size = 500
+    void *addr2 = nullptr;
+    ASSERT_EQ(C2_OK, mLinearAllocation->map(
+            kPageSize + 4u, 500u, { C2MemoryUsage::CPU_READ, 0 }, nullptr, &addr2));
+
+    // Verify pointer is exactly 6 bytes before addr1
+    EXPECT_EQ((uint8_t*)addr1 - 6u, addr2);
+
+    // Unmap sub-region first. Must succeed cleanly.
+    ASSERT_EQ(C2_OK, mLinearAllocation->unmap(addr2, 500u, nullptr));
+    // Unmap initial region
+    ASSERT_EQ(C2_OK, mLinearAllocation->unmap(addr1, 1000u, nullptr));
+}
+
+TEST_P(C2LinearBufferTest, OutOfBoundsUnmapSafetyTest) {
+    if (!C2PlatformFeatures::IsLinearMappingReuseEnabled()) {
+        GTEST_SKIP() << "Linear mapping reuse is disabled by feature flag.";
+    }
+    const size_t kPageSize = getpagesize();
+    const size_t kCapacity = 4 * kPageSize;
+    allocateLinear(kCapacity);
+
+    void *addr = nullptr;
+    ASSERT_EQ(C2_OK, mLinearAllocation->map(
+            0u, kPageSize, { C2MemoryUsage::CPU_READ, 0 }, nullptr, &addr));
+
+    // Call unmap with pointer past map_end (addr + 2 * kPageSize)
+    void *oobAddr = (uint8_t*)addr + 2 * kPageSize;
+    EXPECT_EQ(C2_BAD_VALUE, mLinearAllocation->unmap(oobAddr, 1024u, nullptr));
+
+    // Verify initial mapping is still valid and refCount was not corrupted
+    ASSERT_EQ(C2_OK, mLinearAllocation->unmap(addr, kPageSize, nullptr));
+}
+
+TEST_P(C2LinearBufferTest, MappingOverloadTest) {
+    if (!C2PlatformFeatures::IsLinearMappingReuseEnabled()) {
+        GTEST_SKIP() << "Linear mapping reuse is disabled by feature flag.";
+    }
+    const size_t kPageSize = getpagesize();
+    // Large buffer to hold many disjoint mappings
+    const size_t kCapacity = 100 * kPageSize;
+    allocateLinear(kCapacity);
+
+    // Map 50 disjoint small regions.
+    // Our cache limit is 8. This will force a lot of evictions.
+    std::vector<void*> addrs;
+    for (int i = 0; i < 50; ++i) {
+        void* addr = nullptr;
+        ASSERT_EQ(C2_OK, mLinearAllocation->map(
+                i * kPageSize, 64u, { C2MemoryUsage::CPU_READ, 0 }, nullptr, &addr));
+        addrs.push_back(addr);
+        // Unmap immediately so it becomes evictable
+        ASSERT_EQ(C2_OK, mLinearAllocation->unmap(addr, 64u, nullptr));
+    }
+
+    // Verify we can still map the first one again (it should have been evicted and now re-mapped)
+    void* addrFirstAgain = nullptr;
+    ASSERT_EQ(C2_OK, mLinearAllocation->map(
+            0u, 64u, { C2MemoryUsage::CPU_READ, 0 }, nullptr, &addrFirstAgain));
+    ASSERT_NE(nullptr, addrFirstAgain);
+    ASSERT_EQ(C2_OK, mLinearAllocation->unmap(addrFirstAgain, 64u, nullptr));
+}
+
+TEST_P(C2LinearBufferTest, MappingPersistenceTest) {
+    if (!C2PlatformFeatures::IsLinearMappingReuseEnabled()) {
+        GTEST_SKIP() << "Linear mapping reuse is disabled by feature flag.";
+    }
+    const size_t kPageSize = getpagesize();
+    allocateLinear(kPageSize);
+
+    void* addr1 = nullptr;
+    void* addr2 = nullptr;
+
+    // 1. Map same region twice
+    ASSERT_EQ(C2_OK, mLinearAllocation->map(
+            0u, 128u, { C2MemoryUsage::CPU_READ, 0 }, nullptr, &addr1));
+    ASSERT_EQ(C2_OK, mLinearAllocation->map(
+            0u, 128u, { C2MemoryUsage::CPU_READ, 0 }, nullptr, &addr2));
+    EXPECT_EQ(addr1, addr2);
+
+    // 2. Unmap once. The mapping MUST remain valid because refCount is still 1.
+    ASSERT_EQ(C2_OK, mLinearAllocation->unmap(addr1, 128u, nullptr));
+
+    // 3. Map a different sub-region of the same mapping.
+    void* addr3 = nullptr;
+    ASSERT_EQ(C2_OK, mLinearAllocation->map(
+            64u, 32u, { C2MemoryUsage::CPU_READ, 0 }, nullptr, &addr3));
+    EXPECT_EQ((uint8_t*)addr1 + 64u, addr3);
+
+    // 4. Cleanup remaining
+    ASSERT_EQ(C2_OK, mLinearAllocation->unmap(addr2, 128u, nullptr));
+    ASSERT_EQ(C2_OK, mLinearAllocation->unmap(addr3, 32u, nullptr));
+}
+
+TEST_P(C2LinearBufferTest, MappingUsageCompatibilityTest) {
+    if (!C2PlatformFeatures::IsLinearMappingReuseEnabled()) {
+        GTEST_SKIP() << "Linear mapping reuse is disabled by feature flag.";
+    }
+    const size_t kPageSize = getpagesize();
+    const size_t kCapacity = 4 * kPageSize;
+    allocateLinear(kCapacity);
+
+    void *addrRead = nullptr;
+    void *addrReadWrite = nullptr;
+
+    // 1. Map region 0 for READ
+    ASSERT_EQ(C2_OK, mLinearAllocation->map(
+            0u, kPageSize, { C2MemoryUsage::CPU_READ, 0 }, nullptr, &addrRead));
+
+    // 2. Try to map same region for READ_WRITE.
+    // This MUST return a DIFFERENT pointer because the existing mapping only has PROT_READ.
+    ASSERT_EQ(C2_OK, mLinearAllocation->map(
+            0u, kPageSize, { C2MemoryUsage::CPU_READ, C2MemoryUsage::CPU_WRITE },
+            nullptr, &addrReadWrite));
+    EXPECT_NE(addrRead, addrReadWrite);
+
+    // 3. Map a sub-region for READ only.
+    // This SHOULD reuse the first compatible mapping (addrRead).
+    void *addrSubRead = nullptr;
+    ASSERT_EQ(C2_OK, mLinearAllocation->map(
+            128u, 128u, { C2MemoryUsage::CPU_READ, 0 }, nullptr, &addrSubRead));
+    EXPECT_EQ((uint8_t*)addrRead + 128u, addrSubRead);
+
+    // 4. Map a sub-region for READ_WRITE.
+    // This SHOULD reuse addrReadWrite because it's the only one with WRITE permission.
+    void *addrSubReadWrite = nullptr;
+    ASSERT_EQ(C2_OK, mLinearAllocation->map(
+            256u, 128u, { C2MemoryUsage::CPU_READ, C2MemoryUsage::CPU_WRITE },
+            nullptr, &addrSubReadWrite));
+    EXPECT_EQ((uint8_t*)addrReadWrite + 256u, addrSubReadWrite);
+
+    // 5. Map a different region for READ_WRITE.
+    // Use a page-aligned offset (kPageSize) to ensure it's a physically distinct mapping
+    // from the kernel's perspective.
+    void *addr2ReadWrite = nullptr;
+    ASSERT_EQ(C2_OK, mLinearAllocation->map(
+            kPageSize, kPageSize, { C2MemoryUsage::CPU_READ, C2MemoryUsage::CPU_WRITE },
+            nullptr, &addr2ReadWrite));
+    EXPECT_NE(addrReadWrite, addr2ReadWrite);
+
+    // Cleanup
+    ASSERT_EQ(C2_OK, mLinearAllocation->unmap(addrRead, kPageSize, nullptr));
+    ASSERT_EQ(C2_OK, mLinearAllocation->unmap(addrReadWrite, kPageSize, nullptr));
+    ASSERT_EQ(C2_OK, mLinearAllocation->unmap(addrSubRead, 128u, nullptr));
+    ASSERT_EQ(C2_OK, mLinearAllocation->unmap(addrSubReadWrite, 128u, nullptr));
+    ASSERT_EQ(C2_OK, mLinearAllocation->unmap(addr2ReadWrite, kPageSize, nullptr));
+}
+
+TEST_P(C2LinearBufferTest, BlockPoolTest) {
     constexpr size_t kCapacity = 1024u * 1024u;
 
     std::shared_ptr<C2BlockPool> blockPool(makeLinearBlockPool());
@@ -434,6 +919,17 @@ TEST_F(C2BufferTest, BlockPoolTest) {
         ASSERT_EQ((i + 333u + kCapacity / 3) % 100u, constData[i]) << " at i = " << i;
     }
 }
+
+INSTANTIATE_TEST_SUITE_P(
+        LinearAllocators, C2LinearBufferTest,
+        ::testing::Values(TYPE_ION, TYPE_DMABUF),
+        [](const ::testing::TestParamInfo<C2LinearBufferTest::ParamType>& info) {
+            switch (info.param) {
+                case TYPE_ION:    return "ION";
+                case TYPE_DMABUF: return "DMABUF";
+                default:          return "Unknown";
+            }
+        });
 
 void fillPlane(const C2Rect rect, const C2PlaneInfo info, uint8_t *addr, uint8_t value) {
     for (uint32_t row = 0; row < rect.height / info.rowSampling; ++row) {

@@ -39,6 +39,23 @@ cc_library_headers {
     ],
 }
 
+soong_config_module_type {
+    name: "libcodec2_vndk_defaults",
+    module_type: "cc_defaults",
+    config_namespace: "media_codec",
+    bool_variables: ["exclude_iamf_decoder"],
+    properties: ["cflags"],
+}
+
+libcodec2_vndk_defaults {
+    name: "libcodec2_vndk_conditional_defaults",
+    soong_config_variables: {
+        exclude_iamf_decoder: {
+            cflags: ["-DEXCLUDE_IAMF_DECODER"],
+        },
+    },
+}
+
 // !!!DO NOT DEPEND ON THIS SHARED LIBRARY DIRECTLY!!!
 // use libcodec2-impl-defaults instead
 cc_library {
@@ -55,6 +72,7 @@ cc_library {
     defaults: [
         "aconfig_lib_cc_static_link.defaults",
         "libcodec2_hal_selection",
+        "libcodec2_vndk_conditional_defaults",
     ],
 
     srcs: [
@@ -66,6 +84,7 @@ cc_library {
         "C2DmaBufAllocator.cpp",
         "C2Fence.cpp",
         "C2LinearBufferMapperRegistry.cpp",
+        "C2PlatformFeatures.cpp",
         "C2PlatformStorePluginLoader.cpp",
         "C2Store.cpp",
         "platform/C2BqBuffer.cpp",
