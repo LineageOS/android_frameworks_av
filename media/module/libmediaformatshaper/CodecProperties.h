@@ -23,8 +23,6 @@
 
 #include <inttypes.h>
 
-#include <utils/RefBase.h>
-
 namespace android {
 namespace mediaformatshaper {
 
@@ -32,6 +30,10 @@ class CodecProperties {
 
   public:
     CodecProperties(std::string name, std::string mediaType);
+    ~CodecProperties();
+
+    CodecProperties(const CodecProperties&) = delete;
+    CodecProperties& operator=(const CodecProperties&) = delete;
 
     // seed the codec with some preconfigured values
     // (e.g. mediaType-granularity defaults)
@@ -150,8 +152,6 @@ class CodecProperties {
 
     // debugging of what's in the mapping dictionary
     void showMappings();
-
-    // DISALLOW_EVIL_CONSTRUCTORS(CodecProperties);
 };
 
 extern CodecProperties *findCodec(const char *codecName, const char *mediaType);
