@@ -75,8 +75,8 @@ aaudio_result_t AudioStreamTrack::open(const AAudioStreamOpenRequest& openReques
     const aaudio_session_id_t requestedSessionId = openRequest.getSessionId();
     const audio_session_t sessionId = AAudioConvert_aaudioToAndroidSessionId(requestedSessionId);
 
-    audio_channel_mask_t channelMask =
-            AAudio_getChannelMaskForOpen(getChannelMask(), getSamplesPerFrame(), false /*isInput*/);
+    audio_channel_mask_t channelMask = AAudio_getChannelMaskForOpen(
+            getAAudioChannelMask(), getSamplesPerFrame(), false /*isInput*/);
 
     // Set flags based on selected parameters.
     audio_output_flags_t flags;
@@ -243,7 +243,7 @@ aaudio_result_t AudioStreamTrack::open(const AAudioStreamOpenRequest& openReques
     doSetVolume();
 
     // Get the actual values from the AudioTrack.
-    setChannelMask(AAudioConvert_androidToAAudioChannelMask(
+    setAAudioChannelMask(AAudioConvert_androidToAAudioChannelMask(
         mAudioTrack->channelMask(), false /*isInput*/,
         AAudio_isChannelIndexMask(getChannelMask())));
     setFormat(mAudioTrack->format());

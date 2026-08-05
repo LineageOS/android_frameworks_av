@@ -929,6 +929,177 @@ enum {
 };
 typedef uint32_t aaudio_channel_mask_t;
 
+/**
+ * Defines the ambisonic channel mask.
+ * Available since API level 38.
+ */
+typedef enum AAudio_ChannelAcnMask : uint32_t {
+    /**
+     * Ambisonics channel mask for order 0.
+     * Available since API level 38.
+     */
+    AAUDIO_CHANNEL_ACN_ORDER_0 = 1,
+    /**
+     * Ambisonics channel mask for order 1.
+     * Available since API level 38.
+     */
+    AAUDIO_CHANNEL_ACN_ORDER_1 = 4,
+    /**
+     * Ambisonics channel mask for order 2.
+     * Available since API level 38.
+     */
+    AAUDIO_CHANNEL_ACN_ORDER_2 = 9,
+    /**
+     * Ambisonics channel mask for order 3.
+     * Available since API level 38.
+     */
+    AAUDIO_CHANNEL_ACN_ORDER_3 = 16,
+    /**
+     * Ambisonics channel mask for order 4.
+     * Available since API level 38.
+     */
+    AAUDIO_CHANNEL_ACN_ORDER_4 = 25,
+    /**
+     * Ambisonics channel mask for order 5.
+     * Available since API level 38.
+     */
+    AAUDIO_CHANNEL_ACN_ORDER_5 = 36,
+    /**
+     * Ambisonics channel mask for order 6.
+     * Available since API level 38.
+     */
+    AAUDIO_CHANNEL_ACN_ORDER_6 = 49,
+    /**
+     * Ambisonics channel mask for order 7.
+     * Available since API level 38.
+     */
+    AAUDIO_CHANNEL_ACN_ORDER_7 = 64,
+    /**
+     * Ambisonics channel mask for order 8.
+     * Available since API level 38.
+     */
+    AAUDIO_CHANNEL_ACN_ORDER_8 = 81,
+    /**
+     * Ambisonics channel mask for order 9.
+     * Available since API level 38.
+     */
+    AAUDIO_CHANNEL_ACN_ORDER_9 = 100,
+    /**
+     * Ambisonics channel mask for order 10.
+     * Available since API level 38.
+     */
+    AAUDIO_CHANNEL_ACN_ORDER_10 = 121,
+    /**
+     * Ambisonics channel mask for order 11.
+     * Available since API level 38.
+     */
+    AAUDIO_CHANNEL_ACN_ORDER_11 = 144,
+    /**
+     * Ambisonics channel mask for order 12.
+     * Available since API level 38.
+     */
+    AAUDIO_CHANNEL_ACN_ORDER_12 = 169,
+    /**
+     * Ambisonics channel mask for order 13.
+     * Available since API level 38.
+     */
+    AAUDIO_CHANNEL_ACN_ORDER_13 = 196,
+    /**
+     * Ambisonics channel mask for order 14.
+     * Available since API level 38.
+     */
+    AAUDIO_CHANNEL_ACN_ORDER_14 = 225,
+
+    /**
+     * Ambisonics channel mask flag for the horizontal-only representation.
+     * Not a valid ACN channel mask on its own.
+     * Available since API level 38.
+     */
+    AAUDIO_CHANNEL_ACN_HORIZONTAL = 1 << 9,
+
+    /**
+     * Ambisonics channel count mask.
+     * Available since API level 38.
+     */
+    AAUDIO_CHANNEL_ACN_COUNT_MASK = (1 << 8) - 1,
+
+    /**
+     * Ambisonics horizontal-only channel mask for order 0.
+     * Available since API level 38.
+     */
+    AAUDIO_CHANNEL_ACN_ORDER_0_HRZ = AAUDIO_CHANNEL_ACN_HORIZONTAL | 1,
+    /**
+     * Ambisonics horizontal-only channel mask for order 1.
+     * Available since API level 38.
+     */
+    AAUDIO_CHANNEL_ACN_ORDER_1_HRZ = AAUDIO_CHANNEL_ACN_HORIZONTAL | 3,
+    /**
+     * Ambisonics horizontal-only channel mask for order 2.
+     * Available since API level 38.
+     */
+    AAUDIO_CHANNEL_ACN_ORDER_2_HRZ = AAUDIO_CHANNEL_ACN_HORIZONTAL | 5,
+    /**
+     * Ambisonics horizontal-only channel mask for order 3.
+     * Available since API level 38.
+     */
+    AAUDIO_CHANNEL_ACN_ORDER_3_HRZ = AAUDIO_CHANNEL_ACN_HORIZONTAL | 7,
+    /**
+     * Ambisonics horizontal-only channel mask for order 4.
+     * Available since API level 38.
+     */
+    AAUDIO_CHANNEL_ACN_ORDER_4_HRZ = AAUDIO_CHANNEL_ACN_HORIZONTAL | 9,
+    /**
+     * Ambisonics horizontal-only channel mask for order 5.
+     * Available since API level 38.
+     */
+    AAUDIO_CHANNEL_ACN_ORDER_5_HRZ = AAUDIO_CHANNEL_ACN_HORIZONTAL | 11,
+    /**
+     * Ambisonics horizontal-only channel mask for order 6.
+     * Available since API level 38.
+     */
+    AAUDIO_CHANNEL_ACN_ORDER_6_HRZ = AAUDIO_CHANNEL_ACN_HORIZONTAL | 13,
+    /**
+     * Ambisonics horizontal-only channel mask for order 7.
+     * Available since API level 38.
+     */
+    AAUDIO_CHANNEL_ACN_ORDER_7_HRZ = AAUDIO_CHANNEL_ACN_HORIZONTAL | 15,
+    /**
+     * Ambisonics horizontal-only channel mask for order 8.
+     * Available since API level 38.
+     */
+    AAUDIO_CHANNEL_ACN_ORDER_8_HRZ = AAUDIO_CHANNEL_ACN_HORIZONTAL | 17,
+    /**
+     * Ambisonics horizontal-only channel mask for order 9.
+     * Available since API level 38.
+     */
+    AAUDIO_CHANNEL_ACN_ORDER_9_HRZ = AAUDIO_CHANNEL_ACN_HORIZONTAL | 19,
+    /**
+     * Ambisonics horizontal-only channel mask for order 10.
+     * Available since API level 38.
+     */
+    AAUDIO_CHANNEL_ACN_ORDER_10_HRZ = AAUDIO_CHANNEL_ACN_HORIZONTAL | 21,
+    /**
+     * Ambisonics horizontal-only channel mask for order 11.
+     * Available since API level 38.
+     */
+    AAUDIO_CHANNEL_ACN_ORDER_11_HRZ = AAUDIO_CHANNEL_ACN_HORIZONTAL | 23,
+    /**
+     * Ambisonics horizontal-only channel mask for order 12.
+     * Available since API level 38.
+     */
+    AAUDIO_CHANNEL_ACN_ORDER_12_HRZ = AAUDIO_CHANNEL_ACN_HORIZONTAL | 25,
+    /**
+     * Ambisonics horizontal-only channel mask for order 13.
+     * Available since API level 38.
+     */
+    AAUDIO_CHANNEL_ACN_ORDER_13_HRZ = AAUDIO_CHANNEL_ACN_HORIZONTAL | 27,
+    /**
+     * Ambisonics horizontal-only channel mask for order 14.
+     * Available since API level 38.
+     */
+    AAUDIO_CHANNEL_ACN_ORDER_14_HRZ = AAUDIO_CHANNEL_ACN_HORIZONTAL | 29,
+} AAudio_ChannelAcnMask;
+
 // The values are copied from JAVA SDK device types defined in android/media/AudioDeviceInfo.java
 // When a new value is added, it should be added here and handled by the conversion at
 // AAudioConvert_aaudioToAndroidDeviceType.
@@ -1304,10 +1475,10 @@ AAUDIO_API void AAudioStreamBuilder_setSampleRate(AAudioStreamBuilder* _Nonnull 
  * If an exact value is specified then an opened stream will use that value.
  * If a stream cannot be opened with the specified value then the open will fail.
  *
- * As the channel count provided here may be different from the corresponding channel count
- * of channel mask used in {@link AAudioStreamBuilder_setChannelMask}, the last called function
- * will be respected if both this function and {@link AAudioStreamBuilder_setChannelMask} are
- * called.
+ * There are three methods, {@link AAudioStreamBuilder_setChannelCount},
+ * {@link AAudioStreamBuilder_setChannelMask} and {@link AAudioStreamBuilder_setChannelAcnMask},
+ * that will affect the audio channel mask. The last called function will be respected if more than
+ * one of these three methods is called.
  *
  * Note that if the channel count is two then it may get mixed to mono when the device only supports
  * one channel. If the channel count is greater than two but the device's supported channel count is
@@ -2015,11 +2186,10 @@ AAUDIO_API aaudio_result_t  AAudioStreamBuilder_delete(AAudioStreamBuilder* _Non
  * If an exact value is specified then an opened stream will use that value.
  * If a stream cannot be opened with the specified value then the open will fail.
  *
- * As the corresponding channel count of provided channel mask here may be different
- * from the channel count used in {@link AAudioStreamBuilder_setChannelCount} or
- * {@link AAudioStreamBuilder_setSamplesPerFrame}, the last called function will be
- * respected if this function and {@link AAudioStreamBuilder_setChannelCount} or
- * {@link AAudioStreamBuilder_setSamplesPerFrame} are called.
+ * There are three methods, {@link AAudioStreamBuilder_setChannelCount},
+ * {@link AAudioStreamBuilder_setChannelMask} and {@link AAudioStreamBuilder_setChannelAcnMask},
+ * that will affect the audio channel mask. The last called function will be respected if more than
+ * one of these three methods is called.
  *
  * Available since API level 32.
  *
@@ -2028,6 +2198,27 @@ AAUDIO_API aaudio_result_t  AAudioStreamBuilder_delete(AAudioStreamBuilder* _Non
  */
 AAUDIO_API void AAudioStreamBuilder_setChannelMask(AAudioStreamBuilder* _Nonnull builder,
         aaudio_channel_mask_t channelMask) __INTRODUCED_IN(32);
+
+/**
+ * Set audio ambisonic channel mask for the stream.
+ *
+ * The default, if you do not call this function, is {@link #AAUDIO_UNSPECIFIED}.
+ *
+ * If an exact value is specified then an opened stream will use that value.
+ * If a stream cannot be opened with the specified value then the open will fail.
+ *
+ * There are three methods, {@link AAudioStreamBuilder_setChannelCount},
+ * {@link AAudioStreamBuilder_setChannelMask} and {@link AAudioStreamBuilder_setChannelAcnMask},
+ * that will affect the audio channel mask. The last called function will be respected if more than
+ * one of these three methods is called.
+ *
+ * Available since API level 38.
+ *
+ * @param builder reference provided by AAudio_createStreamBuilder()
+ * @param channelMask Audio channel mask desired.
+ */
+AAUDIO_API void AAudioStreamBuilder_setChannelAcnMask(AAudioStreamBuilder* _Nonnull builder,
+        AAudio_ChannelAcnMask channelAcnMask) __INTRODUCED_IN(38);
 
 // ============================================================
 // Stream Control
@@ -2689,6 +2880,18 @@ AAUDIO_API bool AAudioStream_isPrivacySensitive(AAudioStream* _Nonnull stream)
  */
 AAUDIO_API aaudio_channel_mask_t AAudioStream_getChannelMask(AAudioStream* _Nonnull stream)
         __INTRODUCED_IN(32);
+
+/**
+ * Return the ambisonic channel mask for the stream. This will be the mask set using
+ * {@link #AAudioStreamBuilder_setChannelAcnMask}, or {@link #AAUDIO_UNSPECIFIED} otherwise.
+ *
+ * Available since API level 38.
+ *
+ * @param stream reference provided by AAudioStreamBuilder_openStream()
+ * @return actual ambisonic channel mask
+ */
+AAUDIO_API AAudio_ChannelAcnMask AAudioStream_getChannelAcnMask(AAudioStream* _Nonnull stream)
+        __INTRODUCED_IN(38);
 
 /**
  * Configures the delay and padding values for the current stream playing in offload mode.

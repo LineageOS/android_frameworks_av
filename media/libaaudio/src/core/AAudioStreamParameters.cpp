@@ -82,8 +82,10 @@ static aaudio_result_t isFormatValid(audio_format_t format) {
 }
 
 aaudio_result_t AAudioStreamParameters::validate() const {
-    if (mSamplesPerFrame != AAUDIO_UNSPECIFIED && (mSamplesPerFrame < CHANNEL_COUNT_MIN_AAUDIO ||
-                                                   mSamplesPerFrame > CHANNEL_COUNT_MAX_AAUDIO)) {
+    if (std::holds_alternative<aaudio_channel_mask_t>(mChannelMask) &&
+        mSamplesPerFrame != AAUDIO_UNSPECIFIED &&
+        (mSamplesPerFrame < CHANNEL_COUNT_MIN_AAUDIO ||
+                mSamplesPerFrame > CHANNEL_COUNT_MAX_AAUDIO)) {
         ALOGD("channelCount out of range = %d", mSamplesPerFrame);
         return AAUDIO_ERROR_OUT_OF_RANGE;
     }
@@ -232,10 +234,10 @@ aaudio_result_t AAudioStreamParameters::validate() const {
             if (mDirection != AAUDIO_DIRECTION_OUTPUT ||
                 mAudioFormat == AUDIO_FORMAT_DEFAULT ||
                 mSampleRate == 0 ||
-                mChannelMask == AAUDIO_UNSPECIFIED) {
+                getChannelMask() == AAUDIO_UNSPECIFIED) {
                 ALOGD("%s invalid configuration when performance mode is power saving offloaded, "
                       "direction=%d, format=%#x, sampleRate=%d, channelMask=%#x",
-                      __func__, mDirection, mAudioFormat, mSampleRate, mChannelMask);
+                      __func__, mDirection, mAudioFormat, mSampleRate, getChannelMask());
                 return AAUDIO_ERROR_ILLEGAL_ARGUMENT;
             }
             break;
@@ -248,12 +250,18 @@ aaudio_result_t AAudioStreamParameters::validate() const {
 }
 
 aaudio_result_t AAudioStreamParameters::validateChannelMask() const {
-    if (mChannelMask == AAUDIO_UNSPECIFIED) {
+    if (std::holds_alternative<AAudio_ChannelAcnMask>(mChannelMask)) {
+        return AAudio_isChannelAcnMask(mChannelMask) ? AAUDIO_OK
+                                                     : AAUDIO_ERROR_ILLEGAL_ARGUMENT;
+    }
+
+    const aaudio_channel_mask_t channelMask = getChannelMask();
+    if (channelMask == AAUDIO_UNSPECIFIED) {
         return AAUDIO_OK;
     }
 
-    if (mChannelMask & AAUDIO_CHANNEL_BIT_INDEX) {
-        switch (mChannelMask) {
+    if (channelMask & AAUDIO_CHANNEL_BIT_INDEX) {
+        switch (channelMask) {
             case AAUDIO_CHANNEL_INDEX_MASK_1:
             case AAUDIO_CHANNEL_INDEX_MASK_2:
             case AAUDIO_CHANNEL_INDEX_MASK_3:
@@ -280,13 +288,13 @@ aaudio_result_t AAudioStreamParameters::validateChannelMask() const {
             case AAUDIO_CHANNEL_INDEX_MASK_24:
                 return AAUDIO_OK;
             default:
-                ALOGD("Invalid channel index mask %#x", mChannelMask);
+                ALOGD("Invalid channel index mask %#x", channelMask);
                 return AAUDIO_ERROR_ILLEGAL_ARGUMENT;
         }
     }
 
     if (getDirection() == AAUDIO_DIRECTION_INPUT) {
-        switch (mChannelMask) {
+        switch (channelMask) {
             case AAUDIO_CHANNEL_MONO:
             case AAUDIO_CHANNEL_STEREO:
             case AAUDIO_CHANNEL_FRONT_BACK:
@@ -297,11 +305,11 @@ aaudio_result_t AAudioStreamParameters::validateChannelMask() const {
             case AAUDIO_CHANNEL_5POINT1:
                 return AAUDIO_OK;
             default:
-                ALOGD("Invalid channel mask %#x, IN", mChannelMask);
+                ALOGD("Invalid channel mask %#x, IN", channelMask);
                 return AAUDIO_ERROR_ILLEGAL_ARGUMENT;
         }
     } else {
-        switch (mChannelMask) {
+        switch (channelMask) {
             case AAUDIO_CHANNEL_MONO:
             case AAUDIO_CHANNEL_STEREO:
             case AAUDIO_CHANNEL_2POINT1:
@@ -329,7 +337,7 @@ aaudio_result_t AAudioStreamParameters::validateChannelMask() const {
             case AAUDIO_CHANNEL_9POINT1POINT6:
                 return AAUDIO_OK;
             default:
-                ALOGD("Invalid channel mask %#x. OUT", mChannelMask);
+                ALOGD("Invalid channel mask %#x. OUT", channelMask);
                 return AAUDIO_ERROR_ILLEGAL_ARGUMENT;
         }
     }
@@ -344,7 +352,8 @@ void AAudioStreamParameters::dump() const {
     ALOGD("mSessionId            = %6d", mSessionId);
     ALOGD("mSampleRate           = %6d", mSampleRate);
     ALOGD("mSamplesPerFrame      = %6d", mSamplesPerFrame);
-    ALOGD("mChannelMask          = %#x", mChannelMask);
+    ALOGD("mChannelMask          = %#x", getChannelMask());
+    ALOGD("mAcnMask              = %#x", getChannelAcnMask());
     ALOGD("mSharingMode          = %6d", (int)mSharingMode);
     ALOGD("mAudioFormat          = %6d", (int)mAudioFormat);
     ALOGD("mDirection            = %6d", mDirection);

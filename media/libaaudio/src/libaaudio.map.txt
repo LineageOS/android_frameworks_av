@@ -32,6 +32,7 @@ LIBAAUDIO {
     AAudioStreamBuilder_setPresentationEndCallback; #introduced=36
     AAudioStreamBuilder_setPartialDataCallback; # introduced=37
     AAudioStreamBuilder_setRoutingChangedCallback; # introduced=37
+    AAudioStreamBuilder_setChannelAcnMask; # introduced=38
     AAudioStreamBuilder_openStream;
     AAudioStreamBuilder_delete;
     AAudioStream_close;
@@ -84,6 +85,7 @@ LIBAAUDIO {
     AAudioStream_flushFromFrame; #introduced=37
     AAudioStream_setPlaybackParameters; #introduced=37
     AAudioStream_getPlaybackParameters; #introduced=37
+    AAudioStream_getChannelAcnMask; # introduced=38
 
     AAudioStreamBuilder_addTag; # systemapi
     AAudioStreamBuilder_clearTags; # systemapi

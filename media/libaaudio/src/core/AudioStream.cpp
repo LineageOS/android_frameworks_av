@@ -89,7 +89,7 @@ aaudio_result_t AudioStream::open(const AAudioStreamOpenRequest& openRequest)
     // Copy parameters from the Builder because the Builder may be deleted after this call.
     // TODO AudioStream should be a subclass of AudioStreamParameters
     mSamplesPerFrame = openRequest.getSamplesPerFrame();
-    mChannelMask = openRequest.getChannelMask();
+    setAAudioChannelMask(openRequest.getAAudioChannelMask());
     mSampleRate = openRequest.getSampleRate();
     mDeviceIds = openRequest.getDeviceIds();
     mFormat = openRequest.getFormat();
@@ -842,7 +842,7 @@ AAudio_FlushFromFrameSupport AudioStream::getFlushFromFrameSupport(
 
     const audio_config_base_t config = {
             .sample_rate = static_cast<uint32_t>(request.getSampleRate()),
-            .channel_mask = AAudio_getChannelMaskForOpen(request.getChannelMask(),
+            .channel_mask = AAudio_getChannelMaskForOpen(request.getAAudioChannelMask(),
                                                          request.getSamplesPerFrame(),
                                                          false /*isInput*/),
             .format = request.getFormat()
