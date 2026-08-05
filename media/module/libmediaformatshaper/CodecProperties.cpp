@@ -38,6 +38,19 @@ CodecProperties::CodecProperties(std::string name, std::string mediaType) {
     mMediaType = mediaType;
 }
 
+CodecProperties::~CodecProperties() {
+    while (mBppPoints != nullptr) {
+        struct bpp_point *next = mBppPoints->next;
+        free(mBppPoints);
+        mBppPoints = next;
+    }
+    while (mQpMaxPoints != nullptr) {
+        struct qpmax_point *next = mQpMaxPoints->next;
+        free(mQpMaxPoints);
+        mQpMaxPoints = next;
+    }
+}
+
 std::string CodecProperties::getName(){
     return mName;
 }

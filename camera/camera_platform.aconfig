@@ -376,6 +376,17 @@ flag {
 
 flag {
     namespace: "camera_platform"
+    name: "optional_extension_still_capture"
+    is_exported: true
+    description: "Enable optional camera extension still capture"
+    bug: "537900152"
+    metadata {
+        purpose: PURPOSE_BUGFIX
+    }
+}
+
+flag {
+    namespace: "camera_platform"
     name: "cache_injected_session_params"
     description: "Cache injected session parameters"
     bug: "447634260"
