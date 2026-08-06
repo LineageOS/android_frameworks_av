@@ -3075,8 +3075,214 @@ public:
         EXPECT_NE(map.find(kTestPid1), map.end());
         EXPECT_FALSE(toTestClient(mTestClient1)->checkIfReclaimedAndReset());
     }
-};
+    void testBinderDeath() {
+        // Add a resource for a client
+        std::vector<MediaResourceParcel> resources;
+        resources.push_back(createNonSecureVideoCodecResource());
+        ClientInfoParcel clientInfo{
+                .pid = static_cast<int32_t>(kTestPid1),
+                .uid = static_cast<int32_t>(kTestUid1),
+                .id = getId(mTestClient1),
+                .name = "none"};
+        mService->addResource(clientInfo, mTestClient1, resources);
 
+        // Verify that the resource is added and extract death notifier
+        std::shared_ptr<ClientLifecycleNotifier> deathNotifier = nullptr;
+        {
+            const PidResourceInfosMap &map = mService->getResourceMap();
+            auto it = map.find(kTestPid1);
+            ASSERT_NE(map.end(), it);
+            const auto &infos = it->second;
+            auto it2 = infos.find(getId(mTestClient1));
+            ASSERT_NE(infos.end(), it2);
+            deathNotifier = it2->second.deathNotifier;
+        }
+        ASSERT_NE(nullptr, deathNotifier);
+
+        // Simulate binder death by calling binderDied directly
+        deathNotifier->onBinderDied();
+
+        // Verify that the resource is removed
+        {
+            const PidResourceInfosMap &map = mService->getResourceMap();
+            auto it = map.find(kTestPid1);
+            if (it != map.end()) {
+                const auto &infos = it->second;
+                EXPECT_EQ(infos.end(), infos.find(getId(mTestClient1)));
+            }
+        }
+    }
+
+    void testReclaimPoliciesIdenticalPriority() {
+        if (!mNewRM) {
+            return;
+        }
+
+        mService->setReclaimPolicy(true /*process priority*/, true /*codec importance*/);
+
+        mService->overrideProcessInfo(mTestClient1, 101, 0, 20);
+        mService->overrideProcessInfo(mTestClient2, 102, 0, 20);
+        mService->overrideProcessInfo(mTestClient3, 103, 0, 10);
+
+        std::shared_ptr<IResourceManagerClient> clientA1 = createTestClient(101, kTestUid1, 10);
+        std::shared_ptr<IResourceManagerClient> clientB1 = createTestClient(102, kTestUid2, 50);
+        std::shared_ptr<IResourceManagerClient> clientC = createTestClient(103, kTestUid2, 0);
+
+        std::vector<ClientInfoParcel> clientInfos;
+        addNonSecureVideoCodecResource(clientA1, clientInfos);
+        addNonSecureVideoCodecResource(clientB1, clientInfos);
+
+        ClientInfoParcel requesterInfo{.pid = 103,
+                                       .uid = static_cast<int32_t>(kTestUid2),
+                                       .id = getId(clientC),
+                                       .name = "none",
+                                       .importance = 0};
+
+        EXPECT_TRUE(doReclaimResource(requesterInfo));
+
+        EXPECT_TRUE(toTestClient(clientA1)->checkIfReclaimedAndReset());
+        EXPECT_FALSE(toTestClient(clientB1)->checkIfReclaimedAndReset());
+
+        mService->removeProcessInfoOverride(101);
+        mService->removeProcessInfoOverride(102);
+        mService->removeProcessInfoOverride(103);
+    }
+
+    void testReclaimPoliciesBoundaryValues() {
+        if (!mNewRM) {
+            return;
+        }
+
+        std::shared_ptr<IResourceManagerClient> clientNegImp =
+                createTestClient(kLowPriorityPid, kTestUid1, -10);
+        std::vector<ClientInfoParcel> clientInfos;
+        addNonSecureVideoCodecResource(clientNegImp, clientInfos);
+
+        {
+            const auto& resourceMap = mService->getResourceMap();
+            auto it = resourceMap.find(kLowPriorityPid);
+            ASSERT_NE(resourceMap.end(), it);
+            const auto& infos = it->second;
+            auto it2 = infos.find(getId(clientNegImp));
+            ASSERT_NE(infos.end(), it2);
+            EXPECT_EQ(0, it2->second.importance);
+        }
+
+        std::shared_ptr<IResourceManagerClient> clientLargeImp =
+                createTestClient(kLowPriorityPid, kTestUid1, 10000);
+        clientInfos.clear();
+        addNonSecureVideoCodecResource(clientLargeImp, clientInfos);
+
+        {
+            const auto& resourceMap = mService->getResourceMap();
+            auto it = resourceMap.find(kLowPriorityPid);
+            ASSERT_NE(resourceMap.end(), it);
+            const auto& infos = it->second;
+            auto it2 = infos.find(getId(clientLargeImp));
+            ASSERT_NE(infos.end(), it2);
+            EXPECT_EQ(10000, it2->second.importance);
+        }
+        // CLEAN UP clients from importance tests to avoid interference with priority tests
+        ClientInfoParcel clientNegImpInfo{
+                .pid = kLowPriorityPid,
+                .uid = static_cast<int32_t>(kTestUid1),
+                .id = getId(clientNegImp),
+                .name = "none"};
+        mService->removeClient(clientNegImpInfo);
+
+        ClientInfoParcel clientLargeImpInfo{
+                .pid = kLowPriorityPid,
+                .uid = static_cast<int32_t>(kTestUid1),
+                .id = getId(clientLargeImp),
+                .name = "none"};
+        mService->removeClient(clientLargeImpInfo);
+
+        // Now start priority boundary tests
+        mService->overrideProcessInfo(mTestClient1, 101, 0, -1000);
+        mService->overrideProcessInfo(mTestClient2, 102, 0, 100);
+        mService->overrideProcessInfo(mTestClient3, 103, 0, 0);
+
+        std::shared_ptr<IResourceManagerClient> clientA = createTestClient(101, kTestUid1, 0);
+        std::shared_ptr<IResourceManagerClient> clientB = createTestClient(102, kTestUid2, 0);
+        std::shared_ptr<IResourceManagerClient> clientC = createTestClient(103, kTestUid2, 0);
+
+        clientInfos.clear();
+        addNonSecureVideoCodecResource(clientA, clientInfos);
+
+        ClientInfoParcel requesterInfo{.pid = 103,
+                                       .uid = static_cast<int32_t>(kTestUid2),
+                                       .id = getId(clientC),
+                                       .name = "none",
+                                       .importance = 0};
+
+        mService->setReclaimPolicy(true /*process priority*/, false /*codec importance*/);
+        EXPECT_FALSE(doReclaimResource(requesterInfo));
+        EXPECT_FALSE(toTestClient(clientA)->checkIfReclaimedAndReset());
+
+        clientInfos.clear();
+        addNonSecureVideoCodecResource(clientB, clientInfos);
+        EXPECT_TRUE(doReclaimResource(requesterInfo));
+        EXPECT_TRUE(toTestClient(clientB)->checkIfReclaimedAndReset());
+
+        // Clean up remaining clients
+        ClientInfoParcel clientAInfo{
+                .pid = 101,
+                .uid = static_cast<int32_t>(kTestUid1),
+                .id = getId(clientA),
+                .name = "none"};
+        mService->removeClient(clientAInfo);
+
+        mService->removeProcessInfoOverride(101);
+        mService->removeProcessInfoOverride(102);
+        mService->removeProcessInfoOverride(103);
+    }
+
+    void testReclaimPoliciesIdenticalSizeDifferentImportance() {
+        if (!mNewRM) {
+            return;
+        }
+
+        mService->setReclaimPolicy(false /*process priority*/, true /*codec importance*/);
+
+        // Same PID, different importances.
+        // Created in order of increasing address (likely) to ensure
+        // evaluation order: High -> Low -> Mid.
+        std::shared_ptr<IResourceManagerClient> clientHigh =
+                createTestClient(kTestPid1, kTestUid1, 10); // More important
+        std::shared_ptr<IResourceManagerClient> clientLow =
+                createTestClient(kTestPid1, kTestUid1, 50);  // Least important (target)
+        std::shared_ptr<IResourceManagerClient> clientMid =
+                createTestClient(kTestPid1, kTestUid1, 30);  // Mid importance
+        std::shared_ptr<IResourceManagerClient> requester =
+                createTestClient(kTestPid1, kTestUid1, 0);   // Most important (requester)
+
+        std::vector<ClientInfoParcel> clientInfos;
+        addNonSecureVideoCodecResource(clientHigh, clientInfos);
+        addNonSecureVideoCodecResource(clientLow, clientInfos);
+        addNonSecureVideoCodecResource(clientMid, clientInfos);
+
+        ClientInfoParcel requesterInfo{.pid = kTestPid1,
+                                       .uid = static_cast<int32_t>(kTestUid1),
+                                       .id = getId(requester),
+                                       .name = "none",
+                                       .importance = 0};
+
+        EXPECT_TRUE(doReclaimResource(requesterInfo));
+
+        // With correct tie-breaking, clientLow (50) MUST be reclaimed, others MUST NOT.
+        EXPECT_FALSE(toTestClient(clientHigh)->checkIfReclaimedAndReset());
+        EXPECT_TRUE(toTestClient(clientLow)->checkIfReclaimedAndReset());
+        EXPECT_FALSE(toTestClient(clientMid)->checkIfReclaimedAndReset());
+
+        // Clean up
+        mService->removeClient(requesterInfo);
+        ClientInfoParcel clientMidInfo{.pid = kTestPid1,
+                                       .uid = static_cast<int32_t>(kTestUid1),
+                                       .id = getId(clientMid),
+                                       .name = "none"};
+        mService->removeClient(clientMidInfo);
+    }
+};
 class ResourceManagerServiceNewTest : public ResourceManagerServiceTest {
 public:
     ResourceManagerServiceNewTest(bool newRM = true) : ResourceManagerServiceTest(newRM) {}
@@ -3187,8 +3393,23 @@ TEST_F(ResourceManagerServiceTest, onProcessFrozen) {
 TEST_F(ResourceManagerServiceTest, onProcessUnfrozen) {
     testOnProcessUnfrozen();
 }
+TEST_F(ResourceManagerServiceTest, binderDeath) {
+    testBinderDeath();
+}
 TEST_F(ResourceManagerServiceTest, pidAndUidTrustValidation) {
     testPidAndUidTrustValidation();
+}
+
+TEST_F(ResourceManagerServiceTest, reclaimPoliciesIdenticalPriority) {
+    testReclaimPoliciesIdenticalPriority();
+}
+
+TEST_F(ResourceManagerServiceTest, reclaimPoliciesBoundaryValues) {
+    testReclaimPoliciesBoundaryValues();
+}
+
+TEST_F(ResourceManagerServiceTest, reclaimPoliciesIdenticalSizeDifferentImportance) {
+    testReclaimPoliciesIdenticalSizeDifferentImportance();
 }
 
 /////// test cases for ResourceManagerServiceNew ////
@@ -3360,6 +3581,22 @@ TEST_F(ResourceManagerServiceNewTest, getClientInfoAndHandles) {
 
 TEST_F(ResourceManagerServiceNewTest, pidAndUidTrustValidation) {
     testPidAndUidTrustValidation();
+}
+
+TEST_F(ResourceManagerServiceNewTest, binderDeath) {
+    testBinderDeath();
+}
+
+TEST_F(ResourceManagerServiceNewTest, reclaimPoliciesIdenticalPriority) {
+    testReclaimPoliciesIdenticalPriority();
+}
+
+TEST_F(ResourceManagerServiceNewTest, reclaimPoliciesBoundaryValues) {
+    testReclaimPoliciesBoundaryValues();
+}
+
+TEST_F(ResourceManagerServiceNewTest, reclaimPoliciesIdenticalSizeDifferentImportance) {
+    testReclaimPoliciesIdenticalSizeDifferentImportance();
 }
 
 } // namespace android

@@ -155,39 +155,29 @@ void ResourceManagerMetrics::notifyClientCreated(const ClientInfoParcel& clientI
 
 void ResourceManagerMetrics::notifyClientReleased(const ClientInfoParcel& clientInfo,
                                                   bool releasedByClient) {
-    bool stopCalled = true;
-    ClientConfigParcel clientConfig;
-    {
-        std::scoped_lock lock(mLock);
-        ClientConfigMap::iterator found = mClientConfigMap.find(clientInfo.id);
-        if (found != mClientConfigMap.end()) {
-            // Release is called without Stop!
-            stopCalled = false;
-            clientConfig = found->second;
-            // Update the timestamp for stopping the codec.
-            clientConfig.timeStamp = systemTime(SYSTEM_TIME_MONOTONIC) / 1000LL;
-        }
-    }
-    if (!stopCalled) {
+    std::scoped_lock lock(mLock);
+    ClientConfigMap::iterator found = mClientConfigMap.find(clientInfo.id);
+    if (found != mClientConfigMap.end()) {
+        // Release is called without Stop!
+        ClientConfigParcel clientConfig = found->second;
+        // Update the timestamp for stopping the codec.
+        clientConfig.timeStamp = systemTime(SYSTEM_TIME_MONOTONIC) / 1000LL;
         // call Stop to update the metrics.
-        notifyClientStopped(clientConfig);
+        notifyClientStoppedLocked(clientConfig);
     }
-    {
-        std::scoped_lock lock(mLock);
-        // Update the resource instance count also.
-        std::map<std::string, int>::iterator found =
-            mConcurrentResourceCountMap.find(clientInfo.name);
-        if (found != mConcurrentResourceCountMap.end()) {
-            if (found->second > 0) {
-                found->second--;
-            }
+    // Update the resource instance count also.
+    std::map<std::string, int>::iterator foundResource =
+        mConcurrentResourceCountMap.find(clientInfo.name);
+    if (foundResource != mConcurrentResourceCountMap.end()) {
+        if (foundResource->second > 0) {
+            foundResource->second--;
         }
-        // If releasedByClient is false, this client has been killed.
-        if (!releasedByClient) {
-            ++mTotalClientsKilled;
-            // Add it to the list of killed pids.
-            mKilledPids.insert(clientInfo.pid);
-        }
+    }
+    // If releasedByClient is false, this client has been killed.
+    if (!releasedByClient) {
+        ++mTotalClientsKilled;
+        // Add it to the list of killed pids.
+        mKilledPids.insert(clientInfo.pid);
     }
 }
 
@@ -288,6 +278,10 @@ void ResourceManagerMetrics::notifyClientStarted(const ClientConfigParcel& clien
 
 void ResourceManagerMetrics::notifyClientStopped(const ClientConfigParcel& clientConfig) {
     std::scoped_lock lock(mLock);
+    notifyClientStoppedLocked(clientConfig);
+}
+
+void ResourceManagerMetrics::notifyClientStoppedLocked(const ClientConfigParcel& clientConfig) {
     int pid = clientConfig.clientInfo.pid;
     // Update the concurrent codec count for this process.
     CodecBucket codecBucket = getCodecBucket(clientConfig.isEncoder, clientConfig.codecType);

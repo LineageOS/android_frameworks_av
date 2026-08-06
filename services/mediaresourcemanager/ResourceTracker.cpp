@@ -673,6 +673,7 @@ bool ResourceTracker::getLeastImportantBiggestClient(int targetPid, int32_t impo
     uid_t   uid = -1;
     int64_t clientId = -1;
     uint64_t largestValue = 0;
+    int32_t selectedClientImportance = importance;
 
     for (const ClientInfo& client : clients) {
         // Skip the clients that doesn't belong go the targetPid
@@ -702,12 +703,21 @@ bool ResourceTracker::getLeastImportantBiggestClient(int targetPid, int32_t impo
         if (!matchedPrimary) {
             continue;
         }
+
         for (const MediaResourceParcel& resource : resources.getResources()) {
             if (hasResourceType(type, subType, resource)) {
                 if (resource.value > largestValue) {
                     largestValue = resource.value;
                     clientId = info->clientId;
                     uid = info->uid;
+                    selectedClientImportance = info->importance;
+                } else if (resource.value == largestValue &&
+                           info->importance > selectedClientImportance) {
+                    // If resource values are equal, prefer reclaiming the client with
+                    // LESS importance (higher importance value)
+                    clientId = info->clientId;
+                    uid = info->uid;
+                    selectedClientImportance = info->importance;
                 }
             }
         }

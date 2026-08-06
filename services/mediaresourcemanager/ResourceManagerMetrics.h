@@ -220,6 +220,9 @@ private:
     // push codec usage metrics for the process/application.
     void pushCodecUsageMetrics(int32_t pid, uid_t uid, int exitReason);
 
+    // notify client stopped helper with lock already held.
+    void notifyClientStoppedLocked(const ClientConfigParcel& clientConfig);
+
 private:
     std::mutex mLock;
 
