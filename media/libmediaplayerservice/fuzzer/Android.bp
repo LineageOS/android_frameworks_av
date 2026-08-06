@@ -107,7 +107,10 @@ cc_fuzz {
         "libfakeservicemanager",
         "libresourcemanagerservice",
         "libmediametricsservice",
-        "mediametricsservice-aidl-V1-cpp",
+        // the media.metrics native aidl
+        "mediametricsservice-aidl-V1-ndk",
+        // the media_metrics java/system server
+        "media_metrics_aidl_interface-V1-ndk",
         "libcameraservice",
         "android.hardware.camera.common@1.0",
         "android.hardware.camera.provider@2.4",

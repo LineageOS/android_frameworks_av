@@ -27,6 +27,8 @@
 #include <media/EventMetric.h>
 #include <sys/types.h>
 
+#include <utils/Vector.h>
+
 namespace android {
 
 /**

@@ -26,7 +26,6 @@
 #include <cutils/properties.h>
 #include <utils/Errors.h>
 #include <utils/Log.h>
-#include <utils/SortedVector.h>
 #include <utils/threads.h>
 
 #include <media/MediaMetricsItem.h>
@@ -34,18 +33,20 @@
 
 namespace android::mediametrics {
 
+// caller is responsible for free()ing the returned buffer.
 status_t mediametrics::Item::writeToByteString(char **pbuffer, size_t *plength) const
 {
+    const uint16_t version = 0;
+
     if (pbuffer == nullptr || plength == nullptr)
         return BAD_VALUE;
 
-    // get size
+    // calculate required size
     const size_t keySizeZeroTerminated = strlen(mKey.c_str()) + 1;
     if (keySizeZeroTerminated > UINT16_MAX) {
         ALOGW("%s: key size %zu too large", __func__, keySizeZeroTerminated);
         return INVALID_OPERATION;
     }
-    const uint16_t version = 0;
     const uint32_t header_size =
         sizeof(uint32_t)      // total size
         + sizeof(header_size) // header size
@@ -152,6 +153,7 @@ status_t mediametrics::Item::readFromByteString(const char *bufferptr, size_t le
         ALOGW("%s: invalid header", __func__);
         return INVALID_OPERATION;
     }
+
     mKey = std::move(key);
     const size_t pos = read - bufferptr;
     if (pos > header_size) {

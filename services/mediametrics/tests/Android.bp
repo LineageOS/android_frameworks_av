@@ -20,13 +20,16 @@ cc_test {
     ],
 
     shared_libs: [
-        "libbinder",
+        "libbinder_ndk",
         "liblog",
         "libmediametrics",
         "libmediametricsservice",
         "libmediautils",
         "libutils",
-        "mediametricsservice-aidl-V1-cpp",
+        // the media.metrics native aidl
+        "mediametricsservice-aidl-V1-ndk",
+        // the media_metrics java/system server
+        "media_metrics_aidl_interface-V1-ndk",
         "packagemanager_aidl-cpp",
     ],
 

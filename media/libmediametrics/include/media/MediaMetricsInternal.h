@@ -19,20 +19,13 @@
 #include <media/MediaMetrics.h>
 #include <media/MediaMetricsItem.h>
 
-#ifdef  METRICS_IN_MODULE
 #include <aidl/android/media/IMediaMetricsService.h>
+#include <aidl/android/media/metrics/IMediaMetricsManager.h>
 #include <aidl/android/media/metrics/StructuredItem.h>
 
 using aidl::android::media::IMediaMetricsService;
+using aidl::android::media::metrics::IMediaMetricsManager;
 using aidl::android::media::metrics::StructuredItem;
-
-#else
-#include <android/media/IMediaMetricsService.h>
-#include <android/media/metrics/StructuredItem.h>
-
-using android::media::IMediaMetricsService;
-using android::media::metrics::StructuredItem;
-#endif
 
 namespace android::mediametrics {
 
@@ -40,7 +33,11 @@ namespace android::mediametrics {
 std::shared_ptr<StructuredItem> writeItemToStructured(android::mediametrics::Item&);
 std::shared_ptr<android::mediametrics::Item> readFromStructuredItem(const StructuredItem*);
 
-// manages finding, keeping access to the service
-sp<IMediaMetricsService> getService();
+// manage finding, keeping access to the service(s)
+//      to media.metrics native services
+std::shared_ptr<IMediaMetricsService> getService();
+
+//      to media_metrics java services
+std::shared_ptr<IMediaMetricsManager> getMediaMetricsManager();
 
 } // namespace android::mediametrics

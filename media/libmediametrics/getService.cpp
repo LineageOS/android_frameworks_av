@@ -29,14 +29,17 @@
 #include <utils/Log.h>
 #include <utils/threads.h>
 
-#include <android/media/BnMediaMetricsService.h> // for direct Binder access
-#include <android/media/IMediaMetricsService.h>
+#include <aidl/android/media/BnMediaMetricsService.h> // for direct Binder access
+#include <aidl/android/media/IMediaMetricsService.h>
+#include <aidl/android/media/metrics/IMediaMetricsManager.h>
+#include <aidl/android/media/metrics/StructuredItem.h>
 #include <binder/IServiceManager.h>
+#include <android/binder_manager.h>
+
 #include <media/MediaMetricsItem.h>
 #include <media/MediaMetricsInternal.h>
 #include <private/android_filesystem_config.h>
 
-#include <android/media/metrics/StructuredItem.h>
 
 // Max per-property string size before truncation in toString().
 // Do not make too large, as this is used for dumpsys purposes.
@@ -44,61 +47,174 @@
 
 namespace android::mediametrics {
 
-#define DEBUG_SERVICEACCESS     1
+#define DEBUG_SERVICEACCESS     0
 #define DEBUG_API               0
 #define DEBUG_ALLOCATIONS       0
 
-// monitor health of our connection to the metrics service
-class MediaMetricsDeathNotifier : public IBinder::DeathRecipient {
-        virtual void binderDied(const wp<IBinder> &) final {
-            ALOGW("Reacquire service connection on next request");
-            BaseItem::dropInstance();
-        }
-};
-
 static std::mutex sServiceMutex;
-static sp<MediaMetricsDeathNotifier> sNotifier GUARDED_BY(sServiceMutex);
-static sp<IMediaMetricsService> sMediaMetricsService GUARDED_BY(sServiceMutex);
+static AIBinder_DeathRecipient *sServiceRecipient GUARDED_BY(sServiceMutex) = nullptr;
+static AIBinder_DeathRecipient *sManagerRecipient GUARDED_BY(sServiceMutex) = nullptr;
+static std::shared_ptr<IMediaMetricsService> sMediaMetricsService GUARDED_BY(sServiceMutex);
+static std::shared_ptr<IMediaMetricsManager> sMediaMetricsManager GUARDED_BY(sServiceMutex);
+static ::ndk::SpAIBinder sServiceBinder GUARDED_BY(sServiceMutex);
+static ::ndk::SpAIBinder sManagerBinder GUARDED_BY(sServiceMutex);
 
-sp<IMediaMetricsService> getService()
-{
-    static constexpr const char *servicename = "media.metrics";
+// one of the services we're using has disappeared.
+// clean the stale pointers, so we'll re-initialize everything on a subsequent call.
+static void onBinderDied(void *cookie) {
+
+    std::lock_guard _l(sServiceMutex);
+    ALOGV("%s: onBinderDied()", __func__);
+    if (cookie == &sServiceRecipient) {
+        ALOGW("%s: mediametrics service disappeared", __func__);
+
+        // only if an onUnlinked() didn't happen first
+        if (sServiceBinder != nullptr) {
+            AIBinder_unlinkToDeath(sServiceBinder.get(), sServiceRecipient,
+                                   &sServiceRecipient);
+        }
+
+        // drop our (now stale) reference to the services;
+        sMediaMetricsService.reset();
+
+    } else if (cookie == &sManagerRecipient) {
+        ALOGW("%s: mediametrics Managerservice disappeared", __func__);
+
+        // only if an onUnlinked() didn't happen first
+        if (sManagerBinder != nullptr) {
+            AIBinder_unlinkToDeath(sManagerBinder.get(), sManagerRecipient,
+                                   &sManagerRecipient);
+        }
+
+        // drop our (now stale) reference to the services;
+        sMediaMetricsManager.reset();
+    } else {
+        ALOGW("%s: mediametrics onunlinked, unknown cookie", __func__);
+    }
+
+    // next metrics logging call will attempt to re-initialize the relevant pointer
+    // (with appropriate fail-over if the service has not yet restarted)
+}
+
+// we've become unlinked from a service we use.
+// We want almost the same behavior as on onBinderDied
+//
+static void onUnlinked(void *cookie) {
+    std::lock_guard _l(sServiceMutex);
+    ALOGV("%s: onUnlinked()", __func__);
+    if (cookie == &sServiceRecipient) {
+        ALOGW("%s: mediametrics service became unlinked", __func__);
+        // drop our (now stale) references to the services;
+        sMediaMetricsService.reset();
+
+    } else if (cookie == &sManagerRecipient) {
+        ALOGW("%s: mediametrics manager became unlinked", __func__);
+        // drop our (now stale) references to the services;
+        sMediaMetricsManager.reset();
+    } else {
+        ALOGW("%s: mediametrics onunlinked, unknown cookie", __func__);
+    }
+}
+
+
+std::shared_ptr<IMediaMetricsService> getService() {
+    static const char * const servicename = "media.metrics";
     static const bool enabled = BaseItem::isEnabled(); // singleton initialized
 
     if (enabled == false) {
         ALOGD_IF(DEBUG_SERVICEACCESS, "%s: disabled", __func__);
         return nullptr;
     }
+
     std::lock_guard _l(sServiceMutex);
+
+    // think of remainingBindAttempts as telling us whether service == nullptr because
+    // (1) we haven't tried to initialize it yet
+    // (2) we've tried to initialize it, but failed.
     if (sMediaMetricsService == nullptr) {
         const char *badness = "";
-        sp<IServiceManager> sm = defaultServiceManager();
-        if (sm != nullptr) {
-            // checkService() is non-blocking, opening us for some busy-waiting
-            // if the caller keeps retrying.
-            sp<IBinder> binder = sm->checkService(String16(servicename));
-            if (binder != nullptr) {
-                sMediaMetricsService = interface_cast<IMediaMetricsService>(binder);
-                sNotifier = new MediaMetricsDeathNotifier();
-                binder->linkToDeath(sNotifier);
-            } else {
-                badness = "did not find service";
-            }
+
+        // checkService works as a replacement for getService()
+        // checkService() is non-blocking, opening us for some busy-waiting
+        // if the caller keeps retrying.
+        ::ndk::SpAIBinder binder(AServiceManager_checkService(servicename));
+        sServiceBinder = binder;
+
+        if (binder == nullptr)  {
+            badness = "did not find service";
         } else {
-            badness = "No Service Manager access";
+            sMediaMetricsService = IMediaMetricsService::fromBinder(binder);
+            if (sServiceRecipient == nullptr) {
+                sServiceRecipient = AIBinder_DeathRecipient_new(onBinderDied);
+                if (__builtin_available(android 33, *)) {
+                    AIBinder_DeathRecipient_setOnUnlinked(sServiceRecipient, onUnlinked);
+                }
+            }
+            binder_status_t status = AIBinder_linkToDeath(binder.get(), sServiceRecipient,
+                                                          &sServiceRecipient);
+            if (status != NO_ERROR) {
+                ALOGD("%s: Unable to establish linkToDeath", __func__);
+                AIBinder_DeathRecipient_delete(sServiceRecipient);
+                sServiceRecipient = nullptr;
+            }
         }
+
         if (sMediaMetricsService == nullptr) {
-            ALOGW_IF(DEBUG_SERVICEACCESS, "%s: unable to bind to service %s: %s",
+            ALOGV_IF(DEBUG_SERVICEACCESS, "%s: unable to bind to service %s: %s",
                     __func__, servicename, badness);
         }
     }
     return sMediaMetricsService;
 }
 
-// static
-void BaseItem::dropInstance() {
-    std::lock_guard  _l(sServiceMutex);
-    sMediaMetricsService = nullptr;
+std::shared_ptr<IMediaMetricsManager> getMediaMetricsManager() {
+    static const char * const servicename = "media_metrics";
+    static const bool enabled = BaseItem::isEnabled(); // singleton initialized
+
+    if (enabled == false) {
+        ALOGD_IF(DEBUG_SERVICEACCESS, "%s: disabled", __func__);
+        return nullptr;
+    }
+
+    std::lock_guard _l(sServiceMutex);
+
+    // think of remainingBindAttempts as telling us whether service == nullptr because
+    // (1) we haven't tried to initialize it yet
+    // (2) we've tried to initialize it, but failed.
+    if (sMediaMetricsManager == nullptr) {
+        const char *badness = "";
+
+        // checkService works as a replacement for getService()
+        // checkService() is non-blocking, opening us for some busy-waiting
+        // if the caller keeps retrying.
+        ::ndk::SpAIBinder binder(AServiceManager_checkService(servicename));
+        sManagerBinder = binder;
+
+        if (binder == nullptr)  {
+            badness = "did not find service";
+        } else {
+            sMediaMetricsManager = IMediaMetricsManager::fromBinder(binder);
+            if (sManagerRecipient == nullptr) {
+                sManagerRecipient = AIBinder_DeathRecipient_new(onBinderDied);
+                if (__builtin_available(android 33, *)) {
+                    AIBinder_DeathRecipient_setOnUnlinked(sManagerRecipient, onUnlinked);
+                }
+            }
+            binder_status_t status = AIBinder_linkToDeath(binder.get(), sManagerRecipient,
+                                                          &sManagerRecipient);
+            if (status != NO_ERROR) {
+                ALOGD("%s: Unable to establish linkToDeath", __func__);
+                AIBinder_DeathRecipient_delete(sManagerRecipient);
+                sManagerRecipient = nullptr;
+            }
+        }
+
+        if (sMediaMetricsManager == nullptr) {
+            ALOGV_IF(DEBUG_SERVICEACCESS, "%s: unable to bind to service %s: %s",
+                    __func__, servicename, badness);
+        }
+    }
+    return sMediaMetricsManager;
 }
 
 } // namespace android::mediametrics

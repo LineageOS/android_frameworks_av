@@ -189,12 +189,7 @@ std::vector<uint8_t> base64DecodeNoPad(std::string& str) {
 static int32_t getClientUid() {
     int32_t uid;
 
-#ifdef METRICS_IN_MODULE
-    // XXX: see if we can always use this side, simplifying the code
     uid = AIBinder_getCallingUid();
-#else
-    uid = IPCThreadState::self()->getCallingUid();
-#endif
 
     return uid;
 }

@@ -29,7 +29,6 @@
 #include <cutils/properties.h>
 #include <utils/Errors.h>
 #include <utils/Log.h>
-#include <utils/SortedVector.h>
 #include <utils/threads.h>
 
 #include <android/binder_auto_utils.h>

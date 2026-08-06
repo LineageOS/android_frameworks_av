@@ -24,11 +24,8 @@
 #include <unordered_map>
 
 #include <android-base/thread_annotations.h>
-#ifdef METRICS_IN_MODULE
 #include <aidl/android/media/BnMediaMetricsService.h>
-#else
-#include <android/media/BnMediaMetricsService.h>
-#endif
+
 #include <stats_pull_atom_callback.h>
 #include <utils/String8.h>
 
@@ -39,21 +36,13 @@
 namespace android {
 
 class MediaMetricsService :
-#ifdef METRICS_IN_MODULE
         public aidl::android::media::BnMediaMetricsService
-#else
-        public media::BnMediaMetricsService
-#endif
 {
 public:
     MediaMetricsService();
     ~MediaMetricsService() override;
 
-#ifdef METRICS_IN_MODULE
     ::ndk::ScopedAStatus submitStructuredItem(const StructuredItem& p) override;
-#else
-    binder::Status submitStructuredItem(const StructuredItem& p) override;
-#endif
 
     /**
      * Submits the indicated record to the mediaanalytics service.
@@ -64,11 +53,7 @@ public:
      */
     status_t submitInternal(std::shared_ptr<mediametrics::Item>& item);
 
-#ifdef METRICS_IN_MODULE
     status_t dump(int fd, const char** args, uint32_t argc);
-#else
-    status_t dump(int fd, const Vector<String16>& args) override;
-#endif
 
     static constexpr const char * const kServiceName = "media.metrics";
 
@@ -101,7 +86,7 @@ private:
     bool expirations(const std::shared_ptr<const mediametrics::Item>& item) REQUIRES(mLock);
 
     // support for generating output
-    status_t ldump(int fd, const Vector<String16>& args);
+    status_t ldump(int fd, const std::vector<String16>& args);
     std::string dumpQueue(int64_t sinceNs, const char* prefix) REQUIRES(mLock);
     std::string dumpHeaders(int64_t sinceNs, const char* prefix) REQUIRES(mLock);
 

@@ -114,7 +114,7 @@ cc_defaults {
         "libmediautils",
         "libprocessgroup",
         "libshmemcompat",
-        "mediametricsservice-aidl-V1-cpp",
+        "mediametricsservice-aidl-V1-ndk",
         "packagemanager_aidl-cpp",
         "shared-file-region-aidl-cpp",
     ],

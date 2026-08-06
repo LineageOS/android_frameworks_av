@@ -21,19 +21,20 @@
 #include "MediaMetricsConstants.h"
 
 #include <algorithm>
+#include <functional>
+#include <malloc.h>
 #include <map>
 #include <string>
 #include <sys/types.h>
 #include <variant>
 
-#include <binder/Parcel.h>
 #include <log/log.h>
 #include <utils/Errors.h>
 #include <utils/Timers.h> // nsecs_t
 
-namespace android {
+struct AParcel;
 
-class Parcel;
+namespace android {
 
 /*
  * MediaMetrics Item
@@ -282,8 +283,6 @@ protected:
     static constexpr const char * const EnabledPropertyPersist = "persist.media.metrics.enabled";
     static const int EnabledProperty_default = 1;
 
-    static void dropInstance();
-
     template <typename T>
     struct is_item_type {
         static constexpr inline bool value =
@@ -438,46 +437,6 @@ protected:
     }
 
     template <typename T>
-    static status_t writeToParcel(std::string_view name, const T& value, Parcel *parcel) = delete;
-    template <> // static
-    status_t writeToParcel(std::string_view name, const int32_t& value, Parcel *parcel) {
-        return parcel->writeString8(name.data(), name.length())
-               ?: parcel->writeInt32(get_type_of<int32_t>::value)
-               ?: parcel->writeInt32(value);
-    }
-    template <> // static
-    status_t writeToParcel(std::string_view name, const int64_t& value, Parcel *parcel) {
-        return parcel->writeString8(name.data(), name.length())
-               ?: parcel->writeInt32(get_type_of<int64_t>::value)
-               ?: parcel->writeInt64(value);
-    }
-    template <> // static
-    status_t writeToParcel(std::string_view name, const double& value, Parcel *parcel) {
-        return parcel->writeString8(name.data(), name.length())
-               ?: parcel->writeInt32(get_type_of<double>::value)
-               ?: parcel->writeDouble(value);
-    }
-    template <>  // static
-    status_t writeToParcel(std::string_view name, const std::pair<int64_t, int64_t>& value,
-                           Parcel* parcel) {
-        return parcel->writeString8(name.data(), name.length())
-               ?: parcel->writeInt32(get_type_of< std::pair<int64_t, int64_t>>::value)
-               ?: parcel->writeInt64(value.first)
-               ?: parcel->writeInt64(value.second);
-    }
-    template <> // static
-    status_t writeToParcel(std::string_view name, const std::string& value, Parcel *parcel) {
-        return parcel->writeString8(name.data(), name.length())
-               ?: parcel->writeInt32(get_type_of<std::string>::value)
-               ?: parcel->writeString8(value.data(), value.length());
-    }
-    template <> // static
-    status_t writeToParcel(std::string_view name, const std::monostate&, Parcel *parcel) {
-        return parcel->writeString8(name.data(), name.length())
-               ?: parcel->writeInt32(get_type_of<std::monostate>::value);
-    }
-
-    template <typename T>
     static status_t extract(T *val, const char **bufferpptr, const char *bufferptrmax) {
         static_assert(std::is_trivially_constructible<T>::value);
         const size_t size = sizeof(*val);
@@ -521,6 +480,26 @@ protected:
     status_t extract(std::monostate *, const char **, const char *) {
         return NO_ERROR;
     }
+
+    // writing to the AParcel, invoked from ItemSerialize-AParcel.cpp
+    template <typename T>
+    static status_t writeToAParcel(std::string_view name, const T& value, AParcel *parcel) = delete;
+
+    // we'll declare them here, but instantiate them in the Serialize-AParcel file
+    template <> // static
+    status_t writeToAParcel(std::string_view name, const int32_t& value, AParcel *parcel);
+    template <> // static
+    status_t writeToAParcel(std::string_view name, const int64_t& value, AParcel *parcel);
+    template <> // static
+    status_t writeToAParcel(std::string_view name, const double& value, AParcel *parcel);
+    template <>  // static
+    status_t writeToAParcel(std::string_view name, const std::pair<int64_t, int64_t>& value,
+                            AParcel* parcel);
+    template <> // static
+    status_t writeToAParcel(std::string_view name, const std::string& value, AParcel *parcel);
+    template <> // static
+    status_t writeToAParcel(std::string_view name, const std::monostate&, AParcel *parcel);
+
 };
 
 /**
@@ -849,9 +828,9 @@ public:
             }
         }
 
-        status_t writeToParcel(Parcel *parcel) const {
+        status_t writeToAParcel(AParcel *parcel) const {
             return std::visit([this, parcel](auto &value) {
-                    return BaseItem::writeToParcel(mName, value, parcel);}, mElem);
+                    return BaseItem::writeToAParcel(mName, value, parcel);}, mElem);
         }
 
         void toStringBuffer(char *buffer, size_t length) const {
@@ -870,7 +849,7 @@ public:
             }, mElem);
         }
 
-        status_t readFromParcel(const Parcel& data);
+        status_t readFromAParcel(const struct AParcel *data);
 
         status_t readFromByteString(const char **bufferpptr, const char *bufferptrmax);
 
@@ -1095,8 +1074,8 @@ public:
         int64_t getPkgVersionCode() const;
 
     // our serialization code for binder calls
-    status_t writeToParcel(Parcel *) const;
-    status_t readFromParcel(const Parcel&);
+    status_t writeToAParcel(struct AParcel *) const;
+    status_t readFromAParcel(struct AParcel *);
 
     status_t writeToByteString(char **bufferptr, size_t *length) const;
     status_t readFromByteString(const char *bufferptr, size_t length);
@@ -1184,8 +1163,8 @@ private:
     }
 
     // handle Parcel version 0
-    int32_t writeToParcel0(Parcel *) const;
-    int32_t readFromParcel0(const Parcel&);
+    int32_t writeToAParcel0(AParcel *) const;
+    int32_t readFromAParcel0(const AParcel *);
 
     const Prop *findProp(const char *key) const {
         auto it = mProps.find(key);
