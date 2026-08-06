@@ -54,6 +54,7 @@
 #include <media/stagefright/MediaCodecConstants.h>
 #include <media/stagefright/MediaDefs.h>
 #include <media/stagefright/MediaCodecList.h>
+#include <media/stagefright/MediaMetricsAParcel.h>
 #include <media/stagefright/MetaData.h>
 #include <media/stagefright/MediaCodecSource.h>
 #include <media/stagefright/OggWriter.h>
@@ -2604,7 +2605,7 @@ status_t StagefrightRecorder::getMetrics(Parcel *reply) {
     }
 
     updateMetrics();
-    mMetricsItem->writeToParcel(reply);
+    (void) MediaMetricsToParcel(mMetricsItem, reply); // failure is logged by method
     return OK;
 }
 

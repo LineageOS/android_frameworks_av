@@ -16,9 +16,15 @@
 
 #pragma once
 
+// go/keep-sorted start
 #include <android-base/thread_annotations.h>
 #include <media/MediaMetricsItem.h>
+// go/keep-sorted end
+
+// go/keep-sorted start
+#include <functional>
 #include <mutex>
+// go/keep-sorted end
 
 namespace android::mediametrics {
 

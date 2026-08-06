@@ -125,6 +125,18 @@ public:
     Status checkResourceAvailability(const std::vector<MediaResourceParcel>& resourcesNeeded,
                                      bool* _aidl_return) override;
 
+    // To remove a client and all the resources associated with that completely.
+    virtual Status removeResource(const ClientInfoParcel& clientInfo, bool checkValid);
+
+    // To get notification when a process is frozen.
+    virtual void onProcessFrozen(int32_t pid, uid_t uid);
+
+    // To get notification when a process is unfrozen.
+    virtual void onProcessUnfrozen(int32_t pid, uid_t uid);
+
+    // Removes the pid from the override map.
+    virtual void removeProcessInfoOverride(int pid);
+
 protected:
     // To get notifications when a resource is added for the first time.
     void onFirstAdded(const MediaResourceParcel& res, uid_t uid);
@@ -139,13 +151,9 @@ protected:
     // Returns false otherwise.
     bool isCallingPriorityHigher_l(int callingPid, int pid);
 
-    virtual Status removeResource(const ClientInfoParcel& clientInfo, bool checkValid);
-
 private:
     friend class ResourceManagerServiceTest;
     friend class ResourceManagerServiceTestBase;
-    friend class DeathNotifier;
-    friend class OverrideProcessInfoDeathNotifier;
 
     // Gets the client who owns biggest piece of specified resource type from pid.
     // Returns false with no change to client if there are no clients holding resources of this
@@ -216,9 +224,6 @@ private:
     virtual bool getLowestPriorityPid_l(MediaResource::Type type, MediaResource::SubType subType,
                                         int* lowestPriorityPid, int* lowestPriority);
 
-    // Removes the pid from the override map.
-    virtual void removeProcessInfoOverride(int pid);
-
     // Get the client for given pid and the clientId from the map
     virtual std::shared_ptr<IResourceManagerClient> getClient_l(
         int pid, const int64_t& clientId) const;
@@ -245,6 +250,10 @@ private:
     long getPeakConcurrentPixelCount(int pid) const;
     // Get the current concurrent pixel count (associated with the video codecs) for the process.
     long getCurrentConcurrentPixelCount(int pid) const;
+    // To create object of type ResourceManagerService (legacy implementation)
+    static std::shared_ptr<ResourceManagerService> CreateOld(
+        const sp<ProcessInfoInterface>& processInfo,
+        const sp<SystemCallbackInterface>& systemResource);
     // To create object of type ResourceManagerServiceNew
     static std::shared_ptr<ResourceManagerService> CreateNew(
         const sp<ProcessInfoInterface>& processInfo,
@@ -287,7 +296,7 @@ protected:
 private:
     PidResourceInfosMap mMap;
     struct ProcessInfoOverride {
-        std::shared_ptr<DeathNotifier> deathNotifier = nullptr;
+        std::shared_ptr<ClientLifecycleNotifier> deathNotifier = nullptr;
         std::shared_ptr<IResourceManagerClient> client;
     };
     std::map<int, int> mOverridePidMap;

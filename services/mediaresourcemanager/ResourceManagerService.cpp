@@ -232,6 +232,16 @@ std::shared_ptr<ResourceManagerService> ResourceManagerService::Create(
 }
 
 // TEST only function.
+std::shared_ptr<ResourceManagerService> ResourceManagerService::CreateOld(
+        const sp<ProcessInfoInterface>& processInfo,
+        const sp<SystemCallbackInterface>& systemResource) {
+    std::shared_ptr<ResourceManagerService> service =
+        ::ndk::SharedRefBase::make<ResourceManagerService>(processInfo, systemResource);
+    service->init();
+    return service;
+}
+
+// TEST only function.
 std::shared_ptr<ResourceManagerService> ResourceManagerService::CreateNew(
         const sp<ProcessInfoInterface>& processInfo,
         const sp<SystemCallbackInterface>& systemResource) {
@@ -344,9 +354,11 @@ Status ResourceManagerService::addResource(const ClientInfoParcel& clientInfo,
         resourceAdded.add(res);
     }
     if (info.deathNotifier == nullptr && client != nullptr) {
-        info.deathNotifier = DeathNotifier::Create(
-            client, ref<ResourceManagerService>(), updatedClientInfo);
+        info.deathNotifier = ClientLifecycleNotifier::Create(
+            client->asBinder(), ref<ResourceManagerService>(), updatedClientInfo,
+            ClientLifecycleNotifier::NotifierType::CLIENT);
     }
+
     if (mObserverService != nullptr && !resourceAdded.empty()) {
         mObserverService->onResourceAdded(uid, pid, resourceAdded);
     }
@@ -684,8 +696,13 @@ bool ResourceManagerService::reclaimUnconditionallyFrom(
         return false;
     }
 
-    int64_t failedClientId = -1;
-    int32_t failedClientPid = -1;
+    struct Client {
+        int32_t pid;
+        int64_t id;
+    };
+    std::vector<Client> failedClients;
+
+    failedClients.reserve(targetClients.size());
     for (const ClientInfo& targetClient : targetClients) {
         std::shared_ptr<IResourceManagerClient> client = nullptr;
         {
@@ -701,23 +718,23 @@ bool ResourceManagerService::reclaimUnconditionallyFrom(
         bool success;
         Status status = client->reclaimResource(&success);
         if (!status.isOk() || !success) {
-            failedClientId = targetClient.mClientId;
-            failedClientPid = targetClient.mPid;
-            break;
+            failedClients.push_back({targetClient.mPid, targetClient.mClientId});
         }
     }
 
-    if (failedClientId == -1) {
+    if (failedClients.empty()) {
         return true;
     }
 
     {
         std::scoped_lock lock{mLock};
-        bool found = removeClient_l(failedClientPid, failedClientId);
-        if (found) {
-            ALOGW("Failed to reclaim resources from client with pid %d", failedClientPid);
-        } else {
-            ALOGW("Failed to reclaim resources from unlocateable client");
+        for (auto client : failedClients) {
+            bool found = removeClient_l(client.pid, client.id);
+            if (found) {
+                ALOGW("Failed to reclaim resources from client with pid %d", client.pid);
+            } else {
+                ALOGW("Failed to reclaim resources from unlocateable client");
+            }
         }
     }
 
@@ -777,10 +794,12 @@ bool ResourceManagerService::overrideProcessInfo_l(
                                 .uid = 0,
                                 .id = 0,
                                 .name = "<unknown client>"};
-    auto deathNotifier = DeathNotifier::Create(
-        client, ref<ResourceManagerService>(), clientInfo, true);
+    auto deathNotifier = ClientLifecycleNotifier::Create(
+        client->asBinder(), ref<ResourceManagerService>(), clientInfo,
+        ClientLifecycleNotifier::NotifierType::OVERRIDE_CLIENT);
 
     mProcessInfoOverrideMap.emplace(pid, ProcessInfoOverride{deathNotifier, client});
+
     return true;
 }
 
@@ -810,6 +829,16 @@ Status ResourceManagerService::overrideProcessInfo(
     }
     return Status::ok();
 
+}
+
+void ResourceManagerService::onProcessFrozen(int32_t pid, uid_t uid) {
+    (void)pid;
+    (void)uid;
+}
+
+void ResourceManagerService::onProcessUnfrozen(int32_t pid, uid_t uid) {
+    (void)pid;
+    (void)uid;
 }
 
 void ResourceManagerService::removeProcessInfoOverride(int pid) {

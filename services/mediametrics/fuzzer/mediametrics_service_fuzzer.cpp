@@ -91,7 +91,7 @@ class MediaMetricsServiceFuzzer {
     void invokeTimedAction();
     void setKeyValues(std::shared_ptr<mediametrics::Item>& item, std::string keyValue);
     std::shared_ptr<mediametrics::Item> CreateItem();
-    sp<MediaMetricsService> mMediaMetricsService;
+    std::shared_ptr<MediaMetricsService> mMediaMetricsService;
     FuzzedDataProvider mFdp;
     std::atomic_int mValue = 0;
 };
@@ -244,13 +244,15 @@ void MediaMetricsServiceFuzzer::invokeAudioAnalytics() {
     android::mediametrics::AudioAnalytics audioAnalytics{statsdLog};
 
     auto item = CreateItem();
-    Parcel parcel;
-    item->writeToParcel(&parcel);
-    parcel.setDataPosition(0);
+    AParcel *aparcel = AParcel_create();
+    item->writeToAParcel(aparcel);
+    AParcel_setDataPosition(aparcel, 0);
     if (mFdp.ConsumeBool()) {
-        item->readFromParcel(parcel);
+        item->readFromAParcel(aparcel);
     }
     audioAnalytics.submit(item, mFdp.ConsumeBool());
+
+    AParcel_delete(aparcel);
 }
 
 void MediaMetricsServiceFuzzer::invokeTimedAction() {
@@ -261,7 +263,7 @@ void MediaMetricsServiceFuzzer::invokeTimedAction() {
 }
 
 void MediaMetricsServiceFuzzer::process() {
-    mMediaMetricsService = sp<MediaMetricsService>::make();
+    mMediaMetricsService = ndk::SharedRefBase::make<MediaMetricsService>();
 
     if (mFdp.ConsumeBool()) {
         IPCThreadState::self()->restoreCallingIdentity(kPackedCallingUid);

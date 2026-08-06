@@ -22,6 +22,8 @@
 #include <unordered_set>
 #include <vector>
 
+#include <android/binder_parcel.h>
+#include <android/binder_parcel_utils.h>
 #include <audio_utils/StringUtils.h>
 #include <gtest/gtest.h>
 #include <media/MediaMetricsItem.h>
@@ -32,6 +34,7 @@
 #include <system/audio.h>
 
 using namespace android;
+using namespace android::mediametrics;
 using android::audio_utils::stringutils::parseVector;
 
 static size_t countNewlines(const char *s) {
@@ -204,7 +207,7 @@ TEST(mediametrics_tests, lock_wrap_multithread) {
 }
 
 TEST(mediametrics_tests, instantiate) {
-  sp mediaMetrics = new MediaMetricsService();
+  auto mediaMetrics = ndk::SharedRefBase::make<MediaMetricsService>();
   status_t status;
 
   // random keys ignored when empty
@@ -237,7 +240,7 @@ TEST(mediametrics_tests, instantiate) {
                      .selfrecord());
   */
 
-  mediaMetrics->dump(fileno(stdout), {} /* args */);
+  mediaMetrics->dump(fileno(stdout), nullptr, 0);
 }
 
 TEST(mediametrics_tests, package_installer_check) {
@@ -322,11 +325,13 @@ TEST(mediametrics_tests, item_manipulation) {
   printf("item: %s\n", item.toString().c_str());
   fflush(stdout);
 
-  sp mediaMetrics = new MediaMetricsService();
-  std::shared_ptr<mediametrics::Item> sitem(item.dup());
+  auto mediaMetrics = ndk::SharedRefBase::make<MediaMetricsService>();
+
+  std::shared_ptr<Item> sitem(item.dup());
   status_t status = mediaMetrics->submitInternal(sitem);
   ASSERT_EQ(NO_ERROR, status);
-  mediaMetrics->dump(fileno(stdout), {} /* args */);
+  mediaMetrics->dump(fileno(stdout), nullptr, 0);
+
 }
 
 TEST(mediametrics_tests, superbig_item) {
@@ -409,20 +414,45 @@ TEST(mediametrics_tests, item_binderization) {
       .setCString("string", "abc")
       .setRate("rate", 11, 12);
 
-  Parcel p;
-  item.writeToParcel(&p);
+  AParcel* p = AParcel_create();
+  item.writeToAParcel(p);
 
-  p.setDataPosition(0); // rewind for reading
+  AParcel_setDataPosition(p, 0); // rewind for reading
   mediametrics::Item item2;
-  item2.readFromParcel(p);
+  item2.readFromAParcel(p);
 
   ASSERT_EQ(item, item2);
+  AParcel_delete(p);
+
+}
+
+// ensuring our comparison routines work regardless of construction order
+TEST(mediametrics_tests, item_comparison) {
+  mediametrics::Item item;
+  item.setInt32("i32", 1)
+      .setInt64("i64", 2)
+      .setDouble("double", 3.1)
+      .setCString("string", "abc")
+      .setRate("rate", 11, 12);
+
+  // same fields, added in a different order
+  mediametrics::Item item2;
+  item2.setInt32("i32", 1)
+      .setDouble("double", 3.1)  // switched order of insertion
+      .setInt64("i64", 2)
+      .setCString("string", "abc")
+      .setRate("rate", 11, 12);
+
+  // equality is reflexive
+  ASSERT_EQ(item, item2);
+  ASSERT_EQ(item2, item);
 }
 
 TEST(mediametrics_tests, item_structuredconversion) {
   mediametrics::Item item;
   item.setInt32("i32", 1)
       .setInt64("i64", 2)
+      .setInt64("i64more", 200)
       .setDouble("double", 3.1)
       .setCString("string", "abc")
       .setRate("rate", 11, 12);

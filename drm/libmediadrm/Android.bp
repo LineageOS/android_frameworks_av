@@ -60,7 +60,7 @@ cc_library {
         "liblog",
         "libmedia",
         "libmediadrmmetrics_lite",
-        "libmediametrics#1",
+        "libmediametrics",
         "libmediautils",
         "libstagefright_foundation",
         "libutils",

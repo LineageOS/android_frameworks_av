@@ -29,14 +29,12 @@
 #include <utils/Log.h>
 #include <utils/threads.h>
 
-#include <android/media/BnMediaMetricsService.h> // for direct Binder access
-#include <android/media/IMediaMetricsService.h>
 #include <binder/IServiceManager.h>
 #include <media/MediaMetricsItem.h>
 #include <media/MediaMetricsInternal.h>
 #include <private/android_filesystem_config.h>
 
-#include <android/media/metrics/StructuredItem.h>
+#include <aidl/android/media/metrics/StructuredItem.h>
 
 // Max per-property string size before truncation in toString().
 // Do not make too large, as this is used for dumpsys purposes.
@@ -59,8 +57,7 @@ bool mediametrics::Item::selfrecord() {
     bool success = true;
     ALOGD_IF(DEBUG_API, "%s: delivering %s", __func__, this->toString().c_str());
 
-    // Do we have the service available?
-    sp<IMediaMetricsService> svc = getService();
+    std::shared_ptr<IMediaMetricsService> svc = getService();
     if (svc == nullptr) return false;
 
     // get it ready to go
@@ -68,13 +65,9 @@ bool mediametrics::Item::selfrecord() {
     if (pstruct == nullptr) return false;
 
     ::android::status_t status = NO_ERROR;
-#ifdef  METRICS_IN_MODULE
     ::ndk::ScopedAStatus AStatus;
     AStatus = svc->submitStructuredItem(*pstruct);
     status = AStatus.getStatus();
-#else
-    status = svc->submitStructuredItem(*pstruct).transactionError();
-#endif
 
     if (status != NO_ERROR) {
         ALOGW("%s: failed to record: (%d) %s", __func__,
@@ -102,8 +95,7 @@ status_t BaseItem::submitBuffer(const char *buffer, size_t size) {
     if (buffer == nullptr) return BAD_VALUE;
     if (size > std::numeric_limits<int32_t>::max()) return BAD_VALUE;
 
-    // Do we have the service available?
-    sp<IMediaMetricsService> svc = getService();
+    std::shared_ptr<IMediaMetricsService> svc = getService();
     if (svc == nullptr) return NO_INIT;
 
     ::android::status_t status = NO_ERROR;

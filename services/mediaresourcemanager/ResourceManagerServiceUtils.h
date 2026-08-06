@@ -24,6 +24,7 @@
 #include <vector>
 
 #include <aidl/android/media/BnResourceManagerService.h>
+#include <android/binder_libbinder.h>
 #include <media/MediaResource.h>
 #include <utils/String8.h>
 
@@ -32,72 +33,93 @@ namespace android {
 class ResourceManagerService;
 
 /*
- * Death Notifier to track IResourceManagerClient's death.
+ * ClientLifecycleNotifier to track binder death and frozen state changes.
  */
-class DeathNotifier : public std::enable_shared_from_this<DeathNotifier> {
+class ClientLifecycleNotifier : public std::enable_shared_from_this<ClientLifecycleNotifier> {
 
-    // BinderDiedContext defines the cookie that is passed as DeathRecipient.
+    // Context defines the cookie that is passed to the DeathRecipient.
     // Since this can maintain more context than a raw pointer, we can
-    // validate the scope of DeathNotifier, before deferencing it upon the binder death.
-    struct BinderDiedContext {
-        std::weak_ptr<DeathNotifier> mDeathNotifier;
+    // validate the scope of ClientLifecycleNotifier, before dereferencing it upon the callback.
+    struct CookieContext {
+        std::weak_ptr<ClientLifecycleNotifier> mNotifier;
     };
 public:
-    static std::shared_ptr<DeathNotifier> Create(
-        const std::shared_ptr<::aidl::android::media::IResourceManagerClient>& client,
+    enum class NotifierType {
+        // Monitors the application client (App process) for both death and frozen states.
+        // On death, it clears the PID and removes the client's resources.
+        // On frozen state change, it triggers callbacks to handle reclaiming resources.
+        CLIENT,
+        // Monitors the application client (App process) for both death and frozen states.
+        // Specifically used for overridden process info.
+        // On death, it removes the process info override.
+        // On frozen state change, it triggers callbacks to handle reclaiming resources.
+        OVERRIDE_CLIENT,
+        // Monitors the media component (Codec/HAL process) for death only.
+        // On death, it clears the PID and removes the component's resources.
+        COMPONENT
+    };
+
+    static std::shared_ptr<ClientLifecycleNotifier> Create(
+        const ::ndk::SpAIBinder& binder,
         const std::weak_ptr<ResourceManagerService>& service,
         const ::aidl::android::media::ClientInfoParcel& clientInfo,
-        bool overrideProcessInfo = false);
+        NotifierType type = NotifierType::CLIENT);
 
-    DeathNotifier(const std::shared_ptr<::aidl::android::media::IResourceManagerClient>& client,
-                  const std::weak_ptr<ResourceManagerService>& service,
-                  const ::aidl::android::media::ClientInfoParcel& clientInfo);
+    ClientLifecycleNotifier(const ::ndk::SpAIBinder& binder,
+                            const std::weak_ptr<ResourceManagerService>& service,
+                            const ::aidl::android::media::ClientInfoParcel& clientInfo,
+                            NotifierType type);
 
-    virtual ~DeathNotifier() {
-        unlink();
+    virtual ~ClientLifecycleNotifier();
+
+    // To perform an action based on binder death.
+    virtual void onBinderDied();
+
+    // To perform an action based on binder frozen state change.
+    virtual void onBinderFrozen();
+    virtual void onBinderUnfrozen();
+
+    android::sp<android::IBinder> getIBinder() const {
+        return AIBinder_toPlatformBinder(mBinder.get());
     }
 
-    // Implement death recipient
-    static void BinderDiedCallback(void* cookie);
-    static void BinderUnlinkedCallback(void* cookie);
-    virtual void binderDied();
+    // Returns the process ID (pid) of the client associated with this notifier.
+    int getPid() const {
+        return mClientInfo.pid;
+    }
 
 private:
-    void link() {
-        // Create the context that is passed as cookie to the binder death notification.
-        // The context gets deleted at BinderUnlinkedCallback.
-        mCookie = new BinderDiedContext{.mDeathNotifier = weak_from_this()};
-        // Register for the callbacks by linking to death notification.
-        AIBinder_linkToDeath(mClient->asBinder().get(), mDeathRecipient.get(), mCookie);
-    }
+    void link();
+    void unlink();
 
-    void unlink() {
-        if (mClient != nullptr) {
-            // Unlink from the death notification.
-            AIBinder_unlinkToDeath(mClient->asBinder().get(), mDeathRecipient.get(), mCookie);
-            mClient = nullptr;
-        }
-    }
+    // Implement death recipient callbacks
+    static void BinderDiedCallback(void* cookie);
+    static void BinderUnlinkedCallback(void* cookie);
+
+    // Bridge for platform binder's frozen state change callback.
+    class FrozenStateChangeCallbackBridge;
+    android::sp<FrozenStateChangeCallbackBridge> mFrozenCallback;
 
 protected:
-    std::shared_ptr<::aidl::android::media::IResourceManagerClient> mClient;
+    ::ndk::SpAIBinder mBinder;
     std::weak_ptr<ResourceManagerService> mService;
     const ::aidl::android::media::ClientInfoParcel mClientInfo;
-    BinderDiedContext* mCookie;
+    const NotifierType mType;
+    CookieContext* mCookie;
     ::ndk::ScopedAIBinder_DeathRecipient mDeathRecipient;
 };
 
-class OverrideProcessInfoDeathNotifier : public DeathNotifier {
+class OverrideProcessInfoDeathNotifier : public ClientLifecycleNotifier {
 public:
     OverrideProcessInfoDeathNotifier(
-        const std::shared_ptr<::aidl::android::media::IResourceManagerClient>& client,
+        const ::ndk::SpAIBinder& binder,
         const std::weak_ptr<ResourceManagerService>& service,
         const ::aidl::android::media::ClientInfoParcel& clientInfo)
-            : DeathNotifier(client, service, clientInfo) {}
+            : ClientLifecycleNotifier(binder, service, clientInfo, NotifierType::OVERRIDE_CLIENT) {}
 
     virtual ~OverrideProcessInfoDeathNotifier() {}
 
-    virtual void binderDied();
+    void onBinderDied() override;
 };
 
 // Encapsulate Resource List as vector of resources instead of map.
@@ -166,16 +188,19 @@ private:
 // - the client associted with it
 // - death notifier for the (above) client
 // - binder handle of the client (e.g. IComponent for Codecs).
+// - death notifier for the (above) binder handle
 // - list of resources associated with it
 // - A flag that marks whether this resource is pending to be removed.
+// - priority (importance) of the client.
 struct ResourceInfo {
     pid_t pid;
     uid_t uid;
     int64_t clientId;
     std::string name;
     std::shared_ptr<::aidl::android::media::IResourceManagerClient> client;
-    std::shared_ptr<DeathNotifier> deathNotifier = nullptr;
+    std::shared_ptr<ClientLifecycleNotifier> deathNotifier = nullptr;
     ::ndk::SpAIBinder clientHandle = nullptr;
+    std::shared_ptr<ClientLifecycleNotifier> handleDeathNotifier = nullptr;
     ResourceList resources;
     bool pendingRemoval{false};
     uint32_t importance = 0;

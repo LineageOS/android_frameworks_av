@@ -126,7 +126,7 @@ aaudio_result_t AAudioServiceEndpointMMAP::open(const aaudio::AAudioStreamReques
     config.format = audioFormat;
     config.sample_rate = sampleRate;
     config.channel_mask = AAudio_getChannelMaskForOpen(
-            getChannelMask(), getSamplesPerFrame(), direction == AAUDIO_DIRECTION_INPUT);
+            getAAudioChannelMask(), getSamplesPerFrame(), direction == AAUDIO_DIRECTION_INPUT);
 
     std::set<audio_config_base_t, configComp> configsTried;
     int32_t numberOfAttempts = 0;
@@ -276,7 +276,7 @@ aaudio_result_t AAudioServiceEndpointMMAP::openWithConfig(
     }
 
     // Get information about the stream and pass it back to the caller.
-    setChannelMask(AAudioConvert_androidToAAudioChannelMask(
+    setAAudioChannelMask(AAudioConvert_androidToAAudioChannelMask(
             config->channel_mask, getDirection() == AAUDIO_DIRECTION_INPUT,
             AAudio_isChannelIndexMask(config->channel_mask)));
 

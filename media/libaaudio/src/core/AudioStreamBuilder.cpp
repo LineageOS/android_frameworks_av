@@ -29,6 +29,7 @@
 #include <binding/AAudioBinderClient.h>
 #include <client/AudioStreamInternalCapture.h>
 #include <client/AudioStreamInternalPlay.h>
+#include <com_android_media_aaudio.h>
 #include <core/AudioStream.h>
 #include <legacy/AudioStreamRecord.h>
 #include <legacy/AudioStreamTrack.h>
@@ -132,6 +133,10 @@ aaudio_result_t AudioStreamBuilder::build(AudioStream** streamPtr) {
 
     std::vector<AudioMMapPolicyInfo> policyInfos;
     aaudio_policy_t mmapPolicy = AudioGlobal_getMMapPolicy();
+    if (AAudio_isChannelAcnMask(getAAudioChannelMask())) {
+        ALOGD("%s, do not allow mmap when acn mask is used", __func__);
+        mmapPolicy = AAUDIO_POLICY_NEVER;
+    }
     ALOGD("%s, global mmap policy is %d", __func__, mmapPolicy);
     if (status_t status = android::AudioSystem::getMmapPolicyInfos(
             AudioMMapPolicyType::DEFAULT, &policyInfos); status == NO_ERROR) {

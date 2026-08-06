@@ -36,22 +36,11 @@
 #include <private/android_filesystem_config.h> // UID
 #include <stats_media_metrics.h>
 
-#ifdef METRICS_IN_MODULE
-
 #include <aidl/android/media/BnMediaMetricsService.h>
 #include <android/binder_auto_utils.h>  // for AIBinder stuff
 #include <android/binder_ibinder.h>
 #include <android/binder_manager.h>
 #include <android/permission_manager.h>
-
-#else
-
-#include <android/content/pm/IPackageManagerNative.h>  // package info
-#include <mediautils/MemoryLeakTrackUtil.h>
-#include <mediautils/ServiceUtilities.h>        // for mediautils::UidInfo::getInfo()
-#include <memunreachable/memunreachable.h>
-
-#endif
 
 #include <set>
 #include <unordered_map>
@@ -73,7 +62,7 @@ using mediametrics::startsWith;
  *         As the transaction is one-way, remote failures will not be reported.
  */
 
-binder::Status
+::ndk::ScopedAStatus
 MediaMetricsService::submitStructuredItem(const StructuredItem& b) {
     status_t status = UNKNOWN_ERROR;
     std::shared_ptr<mediametrics::Item> item = nullptr;
@@ -82,7 +71,12 @@ MediaMetricsService::submitStructuredItem(const StructuredItem& b) {
     if (item != nullptr) {
         status = submitInternal(item);
     }
-    return binder::Status::fromStatusT(status);
+    if (status == OK) {
+        return ::ndk::ScopedAStatus::ok();
+    } else {
+        return ::ndk::ScopedAStatus::fromServiceSpecificErrorWithMessage(status,
+                                                                         "submission failed");
+    }
 }
 
 // individual records kept in memory: age or count
@@ -131,24 +125,14 @@ bool MediaMetricsService::useUidForPackage(
 static pid_t getClientPid() {
     pid_t pid;
 
-#ifdef  METRICS_IN_MODULE
     pid = AIBinder_getCallingPid();
-#else
-    pid = IPCThreadState::self()->getCallingPid();
-#endif
     return pid;
 }
 
 static int32_t getClientUid() {
     int32_t uid;
 
-#ifdef METRICS_IN_MODULE
-    // use an NDK supported call
     uid = AIBinder_getCallingUid();
-#else
-    // we can use internal calls
-    uid = IPCThreadState::self()->getCallingUid();
-#endif
 
     return uid;
 }
@@ -163,16 +147,6 @@ std::queue<int> MediaMetricsService::sCachedUids;
 std::pair<std::string, int64_t>
 MediaMetricsService::getSanitizedPackageNameAndVersionCode(uid_t uid) {
 
-#ifndef METRICS_IN_MODULE
-        // in audio_utils, usese framework-only functions
-    const std::shared_ptr<const mediautils::UidInfo::Info> info =
-            mediautils::UidInfo::getInfo(uid);
-    if (useUidForPackage(info->package, info->installer)) {
-        return { std::to_string(uid), /* versionCode */ 0 };
-    } else {
-        return { info->package, info->versionCode };
-    }
-#else
     std::string pkg;
 
     // keep a cache of uid->packageName
@@ -188,6 +162,7 @@ MediaMetricsService::getSanitizedPackageNameAndVersionCode(uid_t uid) {
 
         if (sUid2Packages.find(uid) != sUid2Packages.end()) {
             pkg = sUid2Packages[uid];
+            ALOGV("%s: cache hit: uid %d -> pkg %s", __func__, uid, pkg.c_str());
             // implement a cheap LRU algorithm
             int accessed = sCachedUids.front();
             sCachedUids.pop();
@@ -198,8 +173,29 @@ MediaMetricsService::getSanitizedPackageNameAndVersionCode(uid_t uid) {
         // fall through to look it up the hard way
     }
 
+    bool cacheable = false;
+
     if (pkg.empty()) {
-        ALOGV("Constructing from getpw() entries for uid %d", uid);
+        // get the (java) service -- media_metrics, not media.metrics
+        std::shared_ptr<IMediaMetricsManager> svc =
+                        mediametrics::getMediaMetricsManager();
+        if (svc == nullptr) {
+            ALOGV("%s: no service...", __func__);
+        } else {
+            std::string name;
+            (void) svc->getFirstPackageName(uid, &name);
+            if (name.empty()) {
+                ALOGV("%s: getFirstPackageName(%d) returned an empty string", __func__, uid);
+            } else {
+                ALOGV("%s: getFirstPackageName(%d) returned '%s'", __func__, uid, name.c_str());
+                pkg = name;
+                cacheable = true;
+            }
+        }
+    }
+
+    if (pkg.empty()) {
+        ALOGV("%s: Constructing from getpw() entries for uid %d", __func__, uid);
         struct passwd pw{}, *result;
         char buf[1024]; // extra buffer space - should exceed what is
                         // required in struct passwd_pw (tested),
@@ -210,18 +206,20 @@ MediaMetricsService::getSanitizedPackageNameAndVersionCode(uid_t uid) {
                 && result->pw_name != nullptr) {
             pkg = result->pw_name;
         }
+        cacheable = false;
     }
 
     if (pkg.empty()) {
         // last ditch fallback
-        ALOGV("last ditch fallback for uid %d", uid);
+        ALOGV("%s: last ditch fallback for uid %d", __func__, uid);
         pkg = "fallback-" + std::to_string(uid);
+        cacheable = false;
     }
 
-    ALOGV("we finish mapping uid %d to pkg: %s", uid, pkg.c_str());
+    ALOGV("%s: we finish mapping uid %d to pkg: %s", __func__, uid, pkg.c_str());
 
     // mutex between updating here and reading above
-    {
+    if (cacheable) {
         std::lock_guard _l(sLock);
 
         // save whatever we generated, even if it wasn't our preferred getPackageInfo result
@@ -235,7 +233,6 @@ MediaMetricsService::getSanitizedPackageNameAndVersionCode(uid_t uid) {
     }
 
     return { pkg, /* versionCode */ 0 };
-#endif
 }
 
 MediaMetricsService::MediaMetricsService()
@@ -261,9 +258,6 @@ status_t MediaMetricsService::submitInternal(std::shared_ptr<mediametrics::Item>
     const pid_t pid_given = item->getPid();
     const uid_t uid = getClientUid();
     const uid_t uid_given = item->getUid();
-
-    //ALOGD("%s: caller pid=%d uid=%d,  item pid=%d uid=%d", __func__,
-    //        (int)pid, (int)uid, (int) pid_given, (int)uid_given);
 
     bool isTrusted;
     switch (uid) {
@@ -350,61 +344,57 @@ status_t MediaMetricsService::submitInternal(std::shared_ptr<mediametrics::Item>
     return NO_ERROR;
 }
 
-#ifdef  METRICS_IN_MODULE
 status_t MediaMetricsService::dump(int fd, const char **argv, uint32_t argc) {
 
-    // NDK can't use these before v33 (akd Android T)
-    // we're going to let the older releases through
-    // Note; these modifications (to run in module using NDK) are not used on
-    // devices before SDK=36, so we should not encounter this issue
-    // APermissionManager_checkPermission introduced in api 31
-    if (__builtin_available(android 31, *)) {
-        int32_t result_operation = PERMISSION_MANAGER_STATUS_ERROR_UNKNOWN;
-        int32_t result_check = PERMISSION_MANAGER_PERMISSION_DENIED;
-        const pid_t pid = getClientPid();
-        const uid_t uid = getClientUid();
+    static std::once_flag sCheckOnce;
+    static int sDeviceApiLevel = 0;
+    std::call_once(sCheckOnce, [&]() {
+        sDeviceApiLevel = android_get_device_api_level();
+        ALOGD("MediaMetricsService running on sdk=%d", sDeviceApiLevel);
+    });
 
-        ALOGV("module, did not actually attempt the permission check, granted anyway");
-        result_operation = PERMISSION_MANAGER_STATUS_OK;
-        result_check = PERMISSION_MANAGER_PERMISSION_GRANTED;
+    // go ask media_metrics service about it, since we have NDK limitations
+    // around APermissionManager_checkPermission()
+    std::shared_ptr<IMediaMetricsManager> svc =
+                    mediametrics::getMediaMetricsManager();
+    const pid_t pid = getClientPid();
+    const uid_t uid = getClientUid();
+    bool permitted = false;
 
-        if (result_operation != PERMISSION_MANAGER_STATUS_OK ||
-            result_check != PERMISSION_MANAGER_PERMISSION_GRANTED) {
-            const std::string result = StringPrintf("Permission Denial: "
-                    "disallow MediaMetricsService dump from pid=%d, uid=%d\n",
-                    pid, uid);
-            write(fd, result.c_str(), result.size());
-            return NO_ERROR;
+    if (svc == nullptr) {
+        // workaround a bug where we didn't get the mediametrics process permissions right
+        // in sdk==37; it's since been fixed.
+        if (sDeviceApiLevel <= 37) {
+            // accommodate a bug in our setting permissions on sdk==37
+            permitted = true;
+        } else {
+            // but we've fixed it sdk > 37, so we can treat it as is.
+            permitted = false;
         }
+        ALOGD("%s: unable to find media_metrics service, default to allow dump=%s",
+              __func__, permitted ? "true" : "false");
+    } else {
+        // returns :ndk::ScopedAStatus
+        (void) svc->checkPermission("android.permission.DUMP", pid, uid, &permitted);
+    }
+    if (!permitted) {
+        const std::string result = StringPrintf("Permission Denial: "
+                "disallow MediaMetricsService dump from pid=%d, uid=%d\n",
+                pid, uid);
+        write(fd, result.c_str(), result.size());
+        return NO_ERROR;
     }
 
-
     uint32_t i;
-    Vector<String16> args;
+    std::vector<String16> args;
 
     for (i = 0; i < argc; i++) {
         args.push_back(String16(argv[i]));
     }
     return ldump(fd, args);
 }
-#else
-status_t MediaMetricsService::dump(int fd, const Vector<String16>& args)
-{
-    // permissions for framework side
-    if (checkCallingPermission(String16("android.permission.DUMP")) == false) {
-        const std::string result = StringPrintf("Permission Denial: "
-                "can't dump MediaMetricsService from pid=%d, uid=%d\n",
-                IPCThreadState::self()->getCallingPid(),
-                IPCThreadState::self()->getCallingUid());
-        write(fd, result.c_str(), result.size());
-        return NO_ERROR;
-    }
 
-    return ldump(fd, args);
-}
-#endif
-
-status_t MediaMetricsService::ldump(int fd, const Vector<String16>& args)
+status_t MediaMetricsService::ldump(int fd, const std::vector<String16>& args)
 {
     static const String16 allOption("--all");
     static const String16 clearOption("--clear");
@@ -416,10 +406,8 @@ status_t MediaMetricsService::ldump(int fd, const Vector<String16>& args)
 
     bool all = false;
     bool clear = false;
-#ifndef METRICS_IN_MODULE
     bool heap = false;
     bool unreachable = false;
-#endif
     int64_t sinceNs = 0;
     std::string prefix;
 
@@ -431,11 +419,9 @@ status_t MediaMetricsService::ldump(int fd, const Vector<String16>& args)
         } else if (clearOption == args[i]) {
             clear = true;
         }
-#ifndef METRICS_IN_MODULE
         else if (heapOption == args[i]) {
             heap = true;
         }
-#endif
         else if (helpOption == args[i]) {
             // TODO: consider function area dumping.
             // dumpsys media.metrics audiotrack,codec
@@ -475,11 +461,9 @@ status_t MediaMetricsService::ldump(int fd, const Vector<String16>& args)
                 }
             }
         }
-#ifndef METRICS_IN_MODULE
         else if (unreachableOption == args[i]) {
             unreachable = true;
         }
-#endif
     }
     std::stringstream result;
     {
@@ -543,21 +527,32 @@ status_t MediaMetricsService::ldump(int fd, const Vector<String16>& args)
     write(fd, str.c_str(), str.size());
 
     // Check heap and unreachable memory outside of lock.
-#ifndef METRICS_IN_MODULE
     if (heap) {
-        // appears to be unavailable in NDK.
+#if 1
+        // TODO: dumpMemoryAddresses() is platform-only, not available in the NDK
+        // definition at <mediautils/MemoryLeakTrackUtil.h>  (platform-only)
+        // which cascades further to other platform-only libraries.
+        dprintf(fd, "\nDumping heap: currently disabled\n");
+#else
         dprintf(fd, "\nDumping heap:\n");
         std::string s = dumpMemoryAddresses(100 /* limit */);
         write(fd, s.c_str(), s.size());
+#endif
     }
     if (unreachable) {
+#if 1
+        // TODO: GetUnreachableMemoryString() is platform-only, not available in the NDK
+        // uses include <memnureachable/memunreachable.h> from libmemunreachable,
+        // available only for platform and com.android.runtime
+        dprintf(fd, "\nDumping unreachable memory: currently disabled\n");
+#else
         dprintf(fd, "\nDumping unreachable memory:\n");
         // TODO - should limit be an argument parameter?
         // GetUnreachableMemoryString appears to be platform-only
         std::string s = GetUnreachableMemoryString(true /* contents */, 100 /* limit */);
         write(fd, s.c_str(), s.size());
-    }
 #endif
+    }
     return NO_ERROR;
 }
 
