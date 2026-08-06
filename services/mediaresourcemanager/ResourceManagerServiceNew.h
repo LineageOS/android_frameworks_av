@@ -18,11 +18,14 @@
 #ifndef ANDROID_MEDIA_RESOURCEMANAGERSERVICENEW_H
 #define ANDROID_MEDIA_RESOURCEMANAGERSERVICENEW_H
 
-#include <map>
-#include <mutex>
+#include <chrono>
 #include <condition_variable>
+#include <map>
 #include <memory>
+#include <mutex>
+#include <thread>
 #include "ResourceManagerService.h"
+
 
 namespace android {
 
@@ -127,6 +130,12 @@ private:
         const std::vector<MediaResourceParcel>& resources,
         std::vector<ClientInfo>& targetClients) override;
 
+    // To get notification when a process is frozen.
+    void onProcessFrozen(int32_t pid, uid_t uid) override;
+
+    // To get notification when a process is unfrozen.
+    void onProcessUnfrozen(int32_t pid, uid_t uid) override;
+
     // Removes the pid from the override map.
     void removeProcessInfoOverride(int pid) override;
 
@@ -166,6 +175,14 @@ private:
     Status removeResource(const ClientInfoParcel& clientInfo, bool checkValid) override;
 
     Status reclaimResourcesFromClientsPendingRemovalOld(int32_t pid);
+
+    /**
+     * Loop that runs in the release thread to handle the release of
+     * components of frozen processes.
+     */
+    void releaseLoop();
+
+    bool hasReadyFrozenPids_l() const;
 
     // The following utility functions are used only for testing by ResourceManagerServiceTest
     // START: TEST only functions
@@ -216,6 +233,25 @@ private:
     std::map<int32_t, std::shared_ptr<PidCleanupContext>> mPendingCleanups GUARDED_BY(mLock);
     std::condition_variable mMapEmptyCv; // Notified when mPendingCleanups becomes empty
     bool mIsShuttingDown GUARDED_BY(mLock) = false;
+
+    // Release thread and its state.
+    std::thread mReleaseThread;
+    std::mutex mReleaseLock;
+    std::condition_variable mReleaseCondition;
+    // Dynamic timeout quiet-time (debounce threshold) for process freeze events.
+    // Set to 1 second to safely cover transient app toggling (e.g. user quickly switching
+    // back and forth, which takes 300ms-600ms) and system broadcast sync overhead (200ms-800ms)
+    // without triggering unnecessary server-side codec releases.
+    static constexpr std::chrono::seconds kQuietTimeThreshold{1};
+
+    // Map of frozen app PIDs and their freeze timestamps.
+    // We store the timestamp to support a delayed processing of freeze events.
+    // This prevents rapid sequential freeze/unfreeze toggles (caused by user toggling
+    // or transient background broadcasts) from triggering immediate server-side codec releases.
+    std::map<int32_t, std::chrono::steady_clock::time_point> mFrozenPidsWithTime;
+    // Set of unfrozen apps pids.
+    std::set<int32_t> mUnfrozenPids;
+    bool mReleaseThreadRunning = false;
 };
 
 // ----------------------------------------------------------------------------

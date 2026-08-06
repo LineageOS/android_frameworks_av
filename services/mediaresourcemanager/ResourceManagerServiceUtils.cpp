@@ -21,6 +21,8 @@
 
 #include <binder/IServiceManager.h>
 
+#include <android/binder_libbinder.h>
+#include <android_media_codec.h>
 #include "IMediaResourceMonitor.h"
 #include "ResourceManagerService.h"
 #include "ResourceManagerServiceUtils.h"
@@ -208,6 +210,7 @@ ResourceInfo& getResourceInfoForEdit(const ClientInfoParcel& clientInfo,
                           .name = clientInfo.name.empty()? "<unknown client>" : clientInfo.name,
                           .client = client,
                           .deathNotifier = nullptr,
+                          .handleDeathNotifier = nullptr,
                           .pendingRemoval = false,
                           .importance = static_cast<uint32_t>(std::max(0, clientInfo.importance))};
         auto [it, inserted] = infos.emplace(clientInfo.id, info);
@@ -264,13 +267,47 @@ std::vector<MediaResourceParcel> calculateResourceDifference(
 }
 
 ///////////////////////////////////////////////////////////////////////
-////////////// Death Notifier implementation   ////////////////////////
+////////////// ClientLifecycleNotifier implementation   ///////////////
 ///////////////////////////////////////////////////////////////////////
 
-DeathNotifier::DeathNotifier(const std::shared_ptr<IResourceManagerClient>& client,
-                             const std::weak_ptr<ResourceManagerService>& service,
-                             const ClientInfoParcel& clientInfo)
-    : mClient(client), mService(service), mClientInfo(clientInfo),
+class ClientLifecycleNotifier::FrozenStateChangeCallbackBridge :
+    public android::IBinder::FrozenStateChangeCallback {
+public:
+    explicit FrozenStateChangeCallbackBridge(const std::weak_ptr<ClientLifecycleNotifier>& notifier)
+        : mNotifier(notifier) {}
+
+    void onStateChanged(const wp<IBinder>& who, State state) override {
+        std::shared_ptr<ClientLifecycleNotifier> thiz = mNotifier.lock();
+        if (thiz != nullptr) {
+            android::sp<android::IBinder> binder = thiz->getIBinder();
+            // Defensive check: Ensure that this callback is intended for us.
+            if (binder != who.promote()) {
+                ALOGW("ClientLifecycleNotifier: binder mismatch!");
+                return;
+            }
+            switch (state) {
+            case State::FROZEN:
+                // Signal the frozen state change.
+                thiz->onBinderFrozen();
+                break;
+            case State::UNFROZEN:
+                // Signal the unfrozen state change.
+                thiz->onBinderUnfrozen();
+                break;
+            }
+        }
+    }
+
+private:
+    std::weak_ptr<ClientLifecycleNotifier> mNotifier;
+};
+
+ClientLifecycleNotifier::ClientLifecycleNotifier(
+        const ::ndk::SpAIBinder& binder,
+        const std::weak_ptr<ResourceManagerService>& service,
+        const ClientInfoParcel& clientInfo,
+        NotifierType type)
+    : mBinder(binder), mService(service), mClientInfo(clientInfo), mType(type),
       mCookie(nullptr),
       mDeathRecipient(::ndk::ScopedAIBinder_DeathRecipient(
                       AIBinder_DeathRecipient_new(BinderDiedCallback))) {
@@ -278,29 +315,33 @@ DeathNotifier::DeathNotifier(const std::shared_ptr<IResourceManagerClient>& clie
     AIBinder_DeathRecipient_setOnUnlinked(mDeathRecipient.get(), BinderUnlinkedCallback);
 }
 
+ClientLifecycleNotifier::~ClientLifecycleNotifier() {
+    unlink();
+}
+
 //static
-void DeathNotifier::BinderUnlinkedCallback(void* cookie) {
-    BinderDiedContext* context = reinterpret_cast<BinderDiedContext*>(cookie);
+void ClientLifecycleNotifier::BinderUnlinkedCallback(void* cookie) {
+    CookieContext* context = reinterpret_cast<CookieContext*>(cookie);
     // Since we don't need the context anymore, we are deleting it now.
     delete context;
 }
 
 //static
-void DeathNotifier::BinderDiedCallback(void* cookie) {
-    BinderDiedContext* context = reinterpret_cast<BinderDiedContext*>(cookie);
+void ClientLifecycleNotifier::BinderDiedCallback(void* cookie) {
+    CookieContext* context = reinterpret_cast<CookieContext*>(cookie);
 
-    // Validate the context and check if the DeathNotifier object is still in scope.
+    // Validate the context and check if the ClientLifecycleNotifier object is still in scope.
     if (context != nullptr) {
-        std::shared_ptr<DeathNotifier> thiz = context->mDeathNotifier.lock();
+        std::shared_ptr<ClientLifecycleNotifier> thiz = context->mNotifier.lock();
         if (thiz != nullptr) {
-            thiz->binderDied();
+            thiz->onBinderDied();
         } else {
-            ALOGI("DeathNotifier is out of scope already");
+            ALOGI("ClientLifecycleNotifier is out of scope already");
         }
     }
 }
 
-void DeathNotifier::binderDied() {
+void ClientLifecycleNotifier::onBinderDied() {
     // Don't check for pid validity since we know it's already dead.
     std::shared_ptr<ResourceManagerService> service = mService.lock();
     if (service == nullptr) {
@@ -313,7 +354,58 @@ void DeathNotifier::binderDied() {
     service->removeResource(mClientInfo, false /*checkValid*/);
 }
 
-void OverrideProcessInfoDeathNotifier::binderDied() {
+void ClientLifecycleNotifier::onBinderFrozen() {
+    std::shared_ptr<ResourceManagerService> service = mService.lock();
+    if (service != nullptr) {
+        service->onProcessFrozen(mClientInfo.pid, mClientInfo.uid);
+    }
+}
+
+void ClientLifecycleNotifier::onBinderUnfrozen() {
+    std::shared_ptr<ResourceManagerService> service = mService.lock();
+    if (service != nullptr) {
+        service->onProcessUnfrozen(mClientInfo.pid, mClientInfo.uid);
+    }
+}
+
+void ClientLifecycleNotifier::link() {
+    // Create the context that is passed as cookie to the binder death notification.
+    // The context gets deleted at BinderUnlinkedCallback.
+    mCookie = new CookieContext{.mNotifier = weak_from_this()};
+    // Register for the callbacks by linking to death notification.
+    AIBinder_linkToDeath(mBinder.get(), mDeathRecipient.get(), mCookie);
+
+    // Register for frozen state change callback only for Client.
+    if (android::media::codec::reclaim_resources_on_process_frozen()
+        && (mType == NotifierType::CLIENT || mType == NotifierType::OVERRIDE_CLIENT)) {
+        mFrozenCallback = android::sp<FrozenStateChangeCallbackBridge>::make(weak_from_this());
+        android::sp<android::IBinder> platformBinder = getIBinder();
+        if (platformBinder != nullptr && mFrozenCallback != nullptr) {
+            (void)platformBinder->addFrozenStateChangeCallback(mFrozenCallback);
+        } else {
+            mFrozenCallback = nullptr;
+        }
+    }
+}
+
+void ClientLifecycleNotifier::unlink() {
+    if (mBinder != nullptr) {
+        // Unlink from the death notification.
+        AIBinder_unlinkToDeath(mBinder.get(), mDeathRecipient.get(), mCookie);
+
+        // Unlink from the frozen state change callback only for Client.
+        if (mFrozenCallback != nullptr) {
+            android::sp<android::IBinder> platformBinder = getIBinder();
+            if (platformBinder != nullptr) {
+                (void)platformBinder->removeFrozenStateChangeCallback(mFrozenCallback);
+            }
+            mFrozenCallback = nullptr;
+        }
+        mBinder = nullptr;
+    }
+}
+
+void OverrideProcessInfoDeathNotifier::onBinderDied() {
     // Don't check for pid validity since we know it's already dead.
     std::shared_ptr<ResourceManagerService> service = mService.lock();
     if (service == nullptr) {
@@ -324,24 +416,25 @@ void OverrideProcessInfoDeathNotifier::binderDied() {
     service->removeProcessInfoOverride(mClientInfo.pid);
 }
 
-std::shared_ptr<DeathNotifier> DeathNotifier::Create(
-    const std::shared_ptr<IResourceManagerClient>& client,
+std::shared_ptr<ClientLifecycleNotifier> ClientLifecycleNotifier::Create(
+    const ::ndk::SpAIBinder& binder,
     const std::weak_ptr<ResourceManagerService>& service,
     const ClientInfoParcel& clientInfo,
-    bool overrideProcessInfo) {
-    std::shared_ptr<DeathNotifier> deathNotifier = nullptr;
-    if (overrideProcessInfo) {
-        deathNotifier = std::make_shared<OverrideProcessInfoDeathNotifier>(
-            client, service, clientInfo);
+    NotifierType type) {
+    std::shared_ptr<ClientLifecycleNotifier> notifier = nullptr;
+    if (type == NotifierType::OVERRIDE_CLIENT) {
+        notifier = std::make_shared<OverrideProcessInfoDeathNotifier>(
+            binder, service, clientInfo);
     } else {
-        deathNotifier = std::make_shared<DeathNotifier>(client, service, clientInfo);
+        notifier = std::make_shared<ClientLifecycleNotifier>(
+            binder, service, clientInfo, type);
     }
 
-    if (deathNotifier) {
-        deathNotifier->link();
+    if (notifier) {
+        notifier->link();
     }
 
-    return deathNotifier;
+    return notifier;
 }
 
 void notifyResourceGranted(int pid, const std::vector<MediaResourceParcel>& resources) {

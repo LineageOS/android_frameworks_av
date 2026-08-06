@@ -45,35 +45,49 @@ constexpr std::chrono::milliseconds kCleanupTimeout{200};
 ResourceManagerServiceNew::ResourceManagerServiceNew(
         const sp<ProcessInfoInterface>& processInfo,
         const sp<SystemCallbackInterface>& systemResource) :
-  ResourceManagerService(processInfo, systemResource) {}
+  ResourceManagerService(processInfo, systemResource) {
+    if (android::media::codec::reclaim_resources_on_process_frozen()) {
+        mReleaseThreadRunning = true;
+        mReleaseThread = std::thread(&ResourceManagerServiceNew::releaseLoop, this);
+    }
+}
 
 ResourceManagerServiceNew::~ResourceManagerServiceNew() {
-    if (!android::media::codec::reclaim_resources_pending_removal_coalesce_fix()) {
-        return;
-    }
-    std::vector<std::shared_ptr<PidCleanupContext>> contextsToSignal;
-    {
-        std::unique_lock<std::mutex> lock(mLock);
-        mIsShuttingDown = true;
+    if (android::media::codec::reclaim_resources_pending_removal_coalesce_fix()) {
+        std::vector<std::shared_ptr<PidCleanupContext>> contextsToSignal;
+        {
+            std::unique_lock<std::mutex> lock(mLock);
+            mIsShuttingDown = true;
 
-        // Copy contexts to a local vector to avoid holding mLock while acquiring context->mutex
-        for (auto& [pid, context] : mPendingCleanups) {
-            contextsToSignal.push_back(context);
+            // Copy contexts to a local vector to avoid holding mLock while acquiring context->mutex
+            for (auto& [pid, context] : mPendingCleanups) {
+                contextsToSignal.push_back(context);
+            }
+        } // mLock is released here
+
+        // Signal all active contexts without holding mLock
+        for (const auto& context : contextsToSignal) {
+            std::scoped_lock contextLock(context->mutex);
+            context->released = true;
+            context->active = false;
+            context->cv.notify_all();
         }
-    } // mLock is released here
 
-    // Signal all active contexts without holding mLock
-    for (const auto& context : contextsToSignal) {
-        std::scoped_lock contextLock(context->mutex);
-        context->released = true;
-        context->active = false;
-        context->cv.notify_all();
+        // Re-acquire mLock to wait for the map to become empty
+        {
+            std::unique_lock<std::mutex> lock(mLock);
+            mMapEmptyCv.wait(lock, [this] { return mPendingCleanups.empty(); });
+        }
     }
-
-    // Re-acquire mLock to wait for the map to become empty
-    {
-        std::unique_lock<std::mutex> lock(mLock);
-        mMapEmptyCv.wait(lock, [this] { return mPendingCleanups.empty(); });
+    if (android::media::codec::reclaim_resources_on_process_frozen()) {
+        {
+            std::scoped_lock lock{mReleaseLock};
+            mReleaseThreadRunning = false;
+            mReleaseCondition.notify_all();
+        }
+        if (mReleaseThread.joinable()) {
+            mReleaseThread.join();
+        }
     }
 }
 
@@ -700,8 +714,8 @@ Status ResourceManagerServiceNew::setClientHandle(const ClientInfoParcel& client
     int32_t pid = clientInfo.pid;
     int64_t clientId = clientInfo.id;
     String8 log = String8::format(
-            "setClientHandle(pid %d, clientId %lld)",
-            pid, (long long) clientId);
+            "setClientHandle(pid %d, clientId %lld, clientHandle %p)",
+            pid, (long long) clientId, clientHandle.get());
     mServiceLog->add(log);
 
     if (android::media::codec::reclaim_resources_on_process_frozen()) {
@@ -710,6 +724,171 @@ Status ResourceManagerServiceNew::setClientHandle(const ClientInfoParcel& client
     }
 
     return Status::ok();
+}
+
+bool ResourceManagerServiceNew::hasReadyFrozenPids_l() const {
+    if (mFrozenPidsWithTime.empty()) return false;
+    auto now = std::chrono::steady_clock::now();
+    for (const auto& [pid, freezeTime] : mFrozenPidsWithTime) {
+        if (now - freezeTime >= kQuietTimeThreshold) {
+            return true;
+        }
+    }
+    return false;
+}
+
+void ResourceManagerServiceNew::onProcessFrozen(int32_t pid, uid_t uid) {
+    if (!android::media::codec::reclaim_resources_on_process_frozen()) {
+        return;
+    }
+
+    String8 log = String8::format("onProcessFrozen(pid %d, uid %d)", pid, uid);
+    mServiceLog->add(log);
+
+    // Add it to mFrozenPidsWithTime and notify the release thread.
+    // Recording the freeze time allows the release thread to debounce this freeze event,
+    // filtering out rapid transient freeze-unfreeze transitions.
+    {
+        std::scoped_lock lock{mReleaseLock};
+        mUnfrozenPids.erase(pid); // Latest state is frozen
+        mFrozenPidsWithTime[pid] = std::chrono::steady_clock::now(); // Record freeze time
+    }
+    mReleaseCondition.notify_one();
+}
+
+void ResourceManagerServiceNew::onProcessUnfrozen(int32_t pid, uid_t uid) {
+    String8 log = String8::format("onProcessUnfrozen(pid %d, uid %d)", pid, uid);
+    mServiceLog->add(log);
+
+    // Add it to mUnfrozenPids and notify the release thread.
+    // Erasing from mFrozenPidsWithTime effectively cancels any pending freeze release
+    // if the app unfroze quickly (within the 1-second debounce window), ensuring
+    // zero latency for app recovery.
+    {
+        std::scoped_lock lock{mReleaseLock};
+        mFrozenPidsWithTime.erase(pid); // CANCEL pending freeze
+        mUnfrozenPids.insert(pid);     // Process immediately on wakeup
+    }
+    mReleaseCondition.notify_one();
+}
+
+void ResourceManagerServiceNew::releaseLoop() {
+    using ::aidl::android::hardware::media::c2::IComponent;
+
+    while (true) {
+        std::vector<int32_t> pidsToRelease;
+        std::set<int32_t> unfrozenPids;
+
+        {
+            std::unique_lock lock{mReleaseLock};
+
+            // FLAT SINGLE WAIT:
+            // If we have no immediate work (no unfrozen PIDs, and no ready frozen PIDs),
+            // wait (either we are notified of ending release thread OR we have an unfrozen process
+            // OR until the next ready PID's timeout).
+            // We use 'if' because the outer 'while(true)' loop will naturally handle spurious
+            // wakeups and timeout recalculations on the next iteration.
+            if (mReleaseThreadRunning && mUnfrozenPids.empty() && !hasReadyFrozenPids_l()) {
+                std::chrono::steady_clock::time_point nextWakeupTime =
+                        std::chrono::steady_clock::time_point::max();
+                for (const auto& [pid, freezeTime] : mFrozenPidsWithTime) {
+                    auto readyTime = freezeTime + kQuietTimeThreshold;
+                    if (nextWakeupTime > readyTime) {
+                        nextWakeupTime = readyTime;
+                    }
+                }
+
+                if (nextWakeupTime == std::chrono::steady_clock::time_point::max()) {
+                    mReleaseCondition.wait(lock);
+                } else {
+                    mReleaseCondition.wait_until(lock, nextWakeupTime);
+                }
+            }
+
+            if (!mReleaseThreadRunning) {
+                break;
+            }
+
+            // Extract unfrozen PIDs to process immediately (zero latency)
+            unfrozenPids.swap(mUnfrozenPids);
+
+            // Collect frozen PIDs that have been frozen for >= 1 second
+            auto now = std::chrono::steady_clock::now();
+            auto it = mFrozenPidsWithTime.begin();
+            while (it != mFrozenPidsWithTime.end()) {
+                auto freezeTime = it->second;
+                if (now - freezeTime >= kQuietTimeThreshold) {
+                    pidsToRelease.push_back(it->first);
+                    it = mFrozenPidsWithTime.erase(it); // Remove from global map
+                } else {
+                    ++it;
+                }
+            }
+        }
+
+        // Process Unfrozen PIDs (Immediate Client-side Reclaim)
+        for (int32_t pid : unfrozenPids) {
+            // SAFETY NET: Check if the app was frozen again in the background.
+            // If so, abort to avoid synchronous hang/kill of the frozen app.
+            {
+                std::scoped_lock lock{mReleaseLock};
+                if (mFrozenPidsWithTime.count(pid) > 0) {
+                    ALOGD("releaseLoop: aborting client-side reclaim for pid %d "
+                          "as it has frozen again", pid);
+                    continue;
+                }
+            }
+            reclaimResourcesFromClientsPendingRemoval(pid);
+        }
+
+        // Process Ready Frozen PIDs (Server-side Release with 1s Debounce)
+        for (int32_t pid : pidsToRelease) {
+            // SAFETY NET: Check if the app unfroze while we were waiting/processing.
+            // If so, abort to avoid tearing down active codecs of a running app.
+            {
+                std::scoped_lock lock{mReleaseLock};
+                if (mUnfrozenPids.count(pid) > 0) {
+                    ALOGD("releaseLoop: aborting server-side release for pid %d "
+                          "as it has unfrozen", pid);
+                    continue;
+                }
+            }
+            std::vector<std::pair<ClientInfo, ::ndk::SpAIBinder>> clients;
+            {
+                std::scoped_lock lock{mLock};
+                mResourceTracker->getClientInfoAndHandles(pid, clients);
+            }
+
+            if (clients.empty()) {
+                continue;
+            }
+
+            for (const auto& [clientInfo, handle] : clients) {
+                if (handle == nullptr) continue;
+
+                ClientInfoParcel clientInfoParcel{.pid = static_cast<int32_t>(clientInfo.mPid),
+                                                  .uid = static_cast<int32_t>(clientInfo.mUid),
+                                                  .id = clientInfo.mClientId};
+                std::shared_ptr<IComponent> component = IComponent::fromBinder(handle);
+                if (component == nullptr) {
+                    std::scoped_lock lock{mLock};
+                    mResourceTracker->markClientForPendingRemoval(clientInfoParcel);
+                    continue;
+                }
+
+                ::ndk::ScopedAStatus status = component->release();
+                if (status.isOk()) {
+                    std::scoped_lock lock{mLock};
+                    mResourceTracker->markClientForPendingRemoval(clientInfoParcel);
+                    mResourceTracker->setClientHandle(clientInfoParcel, nullptr);
+                } else {
+                    ALOGW("releaseLoop: Failed to release HAL component!");
+                    std::scoped_lock lock{mLock};
+                    mResourceTracker->markClientForPendingRemoval(clientInfoParcel);
+                }
+            }
+        }
+    }
 }
 
 } // namespace android
