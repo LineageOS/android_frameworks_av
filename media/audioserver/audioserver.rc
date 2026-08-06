@@ -16,6 +16,7 @@ service audioserver /system/bin/audioserver
     onrestart restart vendor.audio-hal-4-0-msd
     # audioproxy_service manages audio proxying for TV devices
     onrestart restart audioproxy_service
+    onrestart restart audio_input_service
 
 on property:vts.native_server.on=1
     stop audioserver
@@ -28,6 +29,7 @@ on property:init.svc.audioserver=stopped
     stop vendor.audio-effect-hal-aidl
     stop vendor.audio-hal-4-0-msd
     stop audioproxy_service
+    stop audio_input_service
     # See b/155364397. Need to have HAL service running for VTS.
     # Can't use 'restart' because then HAL service would restart
     # audioserver bringing it back into running state.
@@ -36,6 +38,7 @@ on property:init.svc.audioserver=stopped
     start vendor.audio-effect-hal-aidl
     start vendor.audio-hal-4-0-msd
     start audioproxy_service
+    start audio_input_service
 
 on property:init.svc.audioserver=running && property:vts.native_server.on=1
     # See b/378773354. To ensure the audioserver disable when
@@ -49,6 +52,7 @@ on property:init.svc.audioserver=running
     start vendor.audio-effect-hal-aidl
     start vendor.audio-hal-4-0-msd
     start audioproxy_service
+    start audio_input_service
 
 on property:sys.audio.restart.hal=1
     # See b/159966243. Avoid restart loop between audioserver and HAL.
@@ -58,11 +62,13 @@ on property:sys.audio.restart.hal=1
     stop vendor.audio-effect-hal-aidl
     stop vendor.audio-hal-4-0-msd
     stop audioproxy_service
+    stop audio_input_service
     start vendor.audio-hal
     start vendor.audio-hal-aidl
     start vendor.audio-effect-hal-aidl
     start vendor.audio-hal-4-0-msd
     start audioproxy_service
+    start audio_input_service
     # reset the property
     setprop sys.audio.restart.hal 0
 
