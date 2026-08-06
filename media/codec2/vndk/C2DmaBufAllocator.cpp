@@ -227,7 +227,7 @@ c2_status_t C2DmaBufAllocation::map(size_t offset, size_t size, C2MemoryUsage us
             if (it->mappingTag == mappingTag &&
                     it->offset <= offset && (offset - it->offset <= it->size) &&
                     (it->size - (offset - it->offset) >= size) &&
-                    (it->usage.expected & usage.expected) == usage.expected) {
+                    it->usage.expected == usage.expected) {
                 it->refCount++;
                 mappings->splice(mappings->begin(), *mappings, it);
                 *addr = (uint8_t*)it->addr + (offset - it->offset);
