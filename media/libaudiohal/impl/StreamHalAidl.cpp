@@ -821,10 +821,10 @@ bool StreamHalAidl::onAsyncDrainReady() {
             if (mContext.hasClipTransitionSupport() &&
                     mStatePositions.drainState == StatePositions::DrainState::EN_RECEIVED) {
                 // The second 'onDrainReady' for 'drain(early_notify)' is not propagated
-                // for compatibility with HIDL.
+                // for compatibility with HIDL. Any scheduled drains will now be dispatched
+                // in the TRANSFERRING or IDLE states to support gapless clip transitions.
                 propagateToFramework = false;
-                if (mLastReply.state == StreamDescriptor::State::IDLE &&
-                        mStatePositions.continueDrainRequests > 0) {
+                if (mStatePositions.continueDrainRequests > 0) {
                     continueDrainRequests = mStatePositions.continueDrainRequests--;
                 }
             }
