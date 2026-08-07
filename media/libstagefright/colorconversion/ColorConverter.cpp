@@ -1638,7 +1638,7 @@ status_t ColorConverter::convertYUV420Planar16ToY410(
             uint32x2_t uvtempl;
             uint32x4_t uvtempq;
 
-            uvtempq = vaddw_u16(vshll_n_u16(v0123, 20), u0123);
+            uvtempq = vaddw_u16(vshlq_n_u32(vmovl_u16(v0123), 20), u0123);
 
             uvtempl = vget_low_u32(uvtempq);
             uint32x4_t uv0011 = vreinterpretq_u32_u64(
@@ -1648,7 +1648,7 @@ status_t ColorConverter::convertYUV420Planar16ToY410(
             uint32x4_t uv2233 = vreinterpretq_u32_u64(
                     vaddw_u32(vshll_n_u32(uvtempl, 32), uvtempl));
 
-            uvtempq = vaddw_u16(vshll_n_u16(v4567, 20), u4567);
+            uvtempq = vaddw_u16(vshlq_n_u32(vmovl_u16(v4567), 20), u4567);
 
             uvtempl = vget_low_u32(uvtempq);
             uint32x4_t uv4455 = vreinterpretq_u32_u64(
