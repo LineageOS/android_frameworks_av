@@ -17,6 +17,7 @@
 #pragma once
 
 #include <any>
+#include <atomic>
 #include <map>
 #include <sstream>
 #include <string>
