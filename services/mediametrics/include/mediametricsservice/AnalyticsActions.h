@@ -23,7 +23,9 @@
 
 // go/keep-sorted start
 #include <functional>
+#include <memory>
 #include <mutex>
+#include <vector>
 // go/keep-sorted end
 
 namespace android::mediametrics {
