@@ -135,6 +135,7 @@ struct AMessage : public RefBase {
     // finds any numeric type cast to a float
     bool findAsFloat(const char *name, float *value) const;
 
+    bool isSsoEnabled() const;
     bool findRect(
             const char *name,
             int32_t *left, int32_t *top, int32_t *right, int32_t *bottom) const;
@@ -296,6 +297,10 @@ private:
     wp<ALooper> mLooper;
 
     struct Item {
+        enum {
+            // Fits keys up to 15 chars + null terminator. Covers ~86% of keys.
+            kMaxInlineName = 16,
+        };
         union {
             int32_t int32Value;
             int64_t int64Value;
@@ -307,11 +312,26 @@ private:
             AString *stringValue;
             Rect rectValue;
         } u;
-        const char *mName;
-        size_t      mNameLength;
-        Type mType;
+
+        union {
+            char mNameLocal[kMaxInlineName];
+            // Valid only when mNameLength >= kMaxInlineName
+            char *mNamePtr;
+        };
+        uint32_t    mNameLength;
+        uint32_t    mType;
+
+        const char *name() const {
+            return (mNameLength < kMaxInlineName) ? mNameLocal : mNamePtr;
+        }
+
         void setName(const char *name, size_t len);
-        Item() : mName(nullptr), mNameLength(0), mType(kTypeInt32) { }
+        void freeName();
+
+        Item()
+            : mNameLocal{0}, mNameLength(0), mType(kTypeInt32)
+        {}
+
         Item(const char *name, size_t length);
     };
 
