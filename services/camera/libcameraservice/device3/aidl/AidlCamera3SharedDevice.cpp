@@ -254,7 +254,7 @@ status_t AidlCamera3SharedDevice::beginConfigure() {
             return INVALID_OPERATION;
         }
 
-        auto [consumer, surface] = BufferItemConsumer::create(AHARDWAREBUFFER_USAGE_CAMERA_READ);
+        auto [consumer, surface] = BufferItemConsumer::create(config.getUsage());
         mOpaqueConsumers.push_back(consumer);
         mSharedSurfaces.push_back(surface);
 
