@@ -21,6 +21,9 @@
 #include <android-base/logging.h>
 #include <binder/ProcessState.h>
 #include <bufferpool/ClientManager.h>
+#include <android/hardware/media/bufferpool/1.0/IAccessor.h>
+#include <android/hardware/media/bufferpool/1.0/IConnection.h>
+#include <android/hardware/media/bufferpool/1.0/types.h>
 #include <hidl/HidlSupport.h>
 #include <hidl/HidlTransportSupport.h>
 #include <hidl/LegacySupport.h>
@@ -30,10 +33,18 @@
 #include <memory>
 #include <vector>
 #include "allocator.h"
+#include "../Accessor.h"
 
+using android::sp;
 using android::hardware::hidl_handle;
+using android::hardware::media::bufferpool::V1_0::BufferStatus;
+using android::hardware::media::bufferpool::V1_0::BufferStatusMessage;
+using android::hardware::media::bufferpool::V1_0::IAccessor;
+using android::hardware::media::bufferpool::V1_0::IConnection;
 using android::hardware::media::bufferpool::V1_0::ResultStatus;
+using android::hardware::media::bufferpool::V1_0::implementation::Accessor;
 using android::hardware::media::bufferpool::V1_0::implementation::BufferId;
+using android::hardware::media::bufferpool::V1_0::implementation::BufferStatusQueue;
 using android::hardware::media::bufferpool::V1_0::implementation::ClientManager;
 using android::hardware::media::bufferpool::V1_0::implementation::ConnectionId;
 using android::hardware::media::bufferpool::V1_0::implementation::TransactionId;
@@ -154,6 +165,214 @@ TEST_F(BufferpoolSingleTest, TransferBuffer) {
                              &recvHandle, &rbuffer);
   EXPECT_TRUE(status == ResultStatus::OK);
   ASSERT_TRUE(TestBufferPoolAllocator::Verify(recvHandle, 0x77));
+}
+
+class BufferpoolValidityTest : public ::testing::Test {
+ public:
+  virtual void SetUp() override {
+    mAllocator = std::make_shared<TestBufferPoolAllocator>();
+    ASSERT_TRUE((bool)mAllocator);
+    mAccessor = new Accessor(mAllocator);
+    ASSERT_NE(mAccessor, nullptr);
+
+    mAccessor->connect([this](ResultStatus status,
+                              const sp<IConnection>& connection,
+                              ConnectionId connectionId,
+                              const BufferStatusQueue::Descriptor& toFmqDesc) {
+      ASSERT_EQ(status, ResultStatus::OK);
+      mConnection1 = connection;
+      mConnectionId1 = connectionId;
+      mQueue1 = std::make_unique<BufferStatusQueue>(toFmqDesc);
+    });
+    ASSERT_TRUE(mConnection1 && mQueue1 && mQueue1->isValid());
+
+    mAccessor->connect([this](ResultStatus status,
+                              const sp<IConnection>& connection,
+                              ConnectionId connectionId,
+                              const BufferStatusQueue::Descriptor& toFmqDesc) {
+      ASSERT_EQ(status, ResultStatus::OK);
+      mConnection2 = connection;
+      mConnectionId2 = connectionId;
+      mQueue2 = std::make_unique<BufferStatusQueue>(toFmqDesc);
+    });
+    ASSERT_TRUE(mConnection2 && mQueue2 && mQueue2->isValid());
+  }
+
+  virtual void TearDown() override {
+    if (mConnection1) {
+      mConnection1 = nullptr;
+    }
+    if (mConnection2) {
+      mConnection2 = nullptr;
+    }
+    if (mAccessor) {
+      mAccessor->close(mConnectionId1);
+      mAccessor->close(mConnectionId2);
+    }
+  }
+
+ protected:
+  std::shared_ptr<BufferPoolAllocator> mAllocator;
+  sp<Accessor> mAccessor;
+  sp<IConnection> mConnection1;
+  sp<IConnection> mConnection2;
+  ConnectionId mConnectionId1;
+  ConnectionId mConnectionId2;
+  std::unique_ptr<BufferStatusQueue> mQueue1;
+  std::unique_ptr<BufferStatusQueue> mQueue2;
+};
+
+// Release non-existent bufferId
+TEST_F(BufferpoolValidityTest, ReleaseInvalidBufferId) {
+  BufferStatusMessage msg;
+  msg.transactionId = 0;
+  msg.bufferId = 0xdeadbeef;
+  msg.newStatus = BufferStatus::NOT_USED;
+  msg.connectionId = mConnectionId1;
+  msg.targetConnectionId = 0;
+  msg.timestampUs = 0;
+  ASSERT_TRUE(mQueue1->write(&msg, 1));
+  mAccessor->cleanUp(false);
+
+  // Verify bufferpool still functions normally
+  std::vector<uint8_t> vecParams;
+  getTestAllocatorParams(&vecParams);
+  BufferId bufferId = 0;
+  const native_handle_t *handle = nullptr;
+  ASSERT_EQ(mAccessor->allocate(mConnectionId1, vecParams, &bufferId, &handle), ResultStatus::OK);
+  ASSERT_NE(handle, nullptr);
+}
+
+// TransferFrom with unregistered transaction and invalid bufferId
+TEST_F(BufferpoolValidityTest, TransferFromInvalidBuffer_Unregistered) {
+  BufferStatusMessage msg;
+  msg.transactionId = 0x12345678;
+  msg.bufferId = 0xdeadbeef;
+  msg.newStatus = BufferStatus::TRANSFER_FROM;
+  msg.connectionId = mConnectionId1;
+  msg.targetConnectionId = 0;
+  msg.timestampUs = 0;
+  ASSERT_TRUE(mQueue1->write(&msg, 1));
+  mAccessor->cleanUp(false);
+}
+
+// TransferFrom with registered transaction but mismatched bufferId
+TEST_F(BufferpoolValidityTest, TransferFromMismatchedBuffer_Registered) {
+  std::vector<uint8_t> vecParams;
+  getTestAllocatorParams(&vecParams);
+  BufferId bufferId = 0;
+  const native_handle_t *handle = nullptr;
+  ASSERT_EQ(mAccessor->allocate(mConnectionId1, vecParams, &bufferId, &handle), ResultStatus::OK);
+
+  // Send TRANSFER_TO for valid buffer from Connection 1 targeting Connection 2
+  BufferStatusMessage toMsg;
+  toMsg.transactionId = 0x23456789;
+  toMsg.bufferId = bufferId;
+  toMsg.newStatus = BufferStatus::TRANSFER_TO;
+  toMsg.connectionId = mConnectionId1;
+  toMsg.targetConnectionId = mConnectionId2;
+  toMsg.timestampUs = 0;
+  ASSERT_TRUE(mQueue1->write(&toMsg, 1));
+  mAccessor->cleanUp(false);
+
+  // Post TRANSFER_FROM with mismatched bufferId from Connection 2
+  BufferStatusMessage fromMsg;
+  fromMsg.transactionId = 0x23456789;
+  fromMsg.bufferId = bufferId + 1;
+  fromMsg.newStatus = BufferStatus::TRANSFER_FROM;
+  fromMsg.connectionId = mConnectionId2;
+  fromMsg.targetConnectionId = 0;
+  fromMsg.timestampUs = 0;
+  ASSERT_TRUE(mQueue2->write(&fromMsg, 1));
+  mAccessor->cleanUp(false);
+}
+
+// TransferResult with registered transaction but mismatched bufferId
+TEST_F(BufferpoolValidityTest, TransferResultMismatchedBuffer) {
+  std::vector<uint8_t> vecParams;
+  getTestAllocatorParams(&vecParams);
+  BufferId bufferId = 0;
+  const native_handle_t *handle = nullptr;
+  ASSERT_EQ(mAccessor->allocate(mConnectionId1, vecParams, &bufferId, &handle), ResultStatus::OK);
+
+  // Send TRANSFER_TO for valid buffer from Connection 1 targeting Connection 2
+  BufferStatusMessage toMsg;
+  toMsg.transactionId = 0x3456789a;
+  toMsg.bufferId = bufferId;
+  toMsg.newStatus = BufferStatus::TRANSFER_TO;
+  toMsg.connectionId = mConnectionId1;
+  toMsg.targetConnectionId = mConnectionId2;
+  toMsg.timestampUs = 0;
+  ASSERT_TRUE(mQueue1->write(&toMsg, 1));
+  mAccessor->cleanUp(false);
+
+  // Post TRANSFER_OK with mismatched bufferId from Connection 2
+  BufferStatusMessage okMsg;
+  okMsg.transactionId = 0x3456789a;
+  okMsg.bufferId = bufferId + 1;
+  okMsg.newStatus = BufferStatus::TRANSFER_OK;
+  okMsg.connectionId = mConnectionId2;
+  okMsg.targetConnectionId = 0;
+  okMsg.timestampUs = 0;
+  ASSERT_TRUE(mQueue2->write(&okMsg, 1));
+  mAccessor->cleanUp(false);
+}
+
+// TransferResult with evicted buffer
+TEST_F(BufferpoolValidityTest, TransferResultEvictedBuffer) {
+  std::vector<uint8_t> vecParams;
+  getTestAllocatorParams(&vecParams);
+  BufferId bufferId = 0;
+  const native_handle_t *handle = nullptr;
+  ASSERT_EQ(mAccessor->allocate(mConnectionId1, vecParams, &bufferId, &handle), ResultStatus::OK);
+
+  // Send TRANSFER_FROM with valid bufferId to register transaction in mPendingTransactions
+  BufferStatusMessage fromMsg;
+  fromMsg.transactionId = 0x456789ab;
+  fromMsg.bufferId = bufferId;
+  fromMsg.newStatus = BufferStatus::TRANSFER_FROM;
+  fromMsg.connectionId = mConnectionId1;
+  fromMsg.targetConnectionId = 0;
+  fromMsg.timestampUs = 0;
+  ASSERT_TRUE(mQueue1->write(&fromMsg, 1));
+  mAccessor->cleanUp(false);
+
+  // Invalidate/clean up buffer cache
+  mAccessor->cleanUp(true);
+
+  // Send TRANSFER_OK for the evicted buffer
+  BufferStatusMessage okMsg;
+  okMsg.transactionId = 0x456789ab;
+  okMsg.bufferId = bufferId;
+  okMsg.newStatus = BufferStatus::TRANSFER_OK;
+  okMsg.connectionId = mConnectionId1;
+  okMsg.targetConnectionId = 0;
+  okMsg.timestampUs = 0;
+  ASSERT_TRUE(mQueue1->write(&okMsg, 1));
+  mAccessor->cleanUp(false);
+}
+
+// Close with pending transactions
+TEST_F(BufferpoolValidityTest, CloseWithUnfinishedTransactions) {
+  std::vector<uint8_t> vecParams;
+  getTestAllocatorParams(&vecParams);
+  BufferId bufferId = 0;
+  const native_handle_t *handle = nullptr;
+  ASSERT_EQ(mAccessor->allocate(mConnectionId1, vecParams, &bufferId, &handle), ResultStatus::OK);
+
+  BufferStatusMessage toMsg;
+  toMsg.transactionId = 0x56789abc;
+  toMsg.bufferId = bufferId;
+  toMsg.newStatus = BufferStatus::TRANSFER_TO;
+  toMsg.connectionId = mConnectionId1;
+  toMsg.targetConnectionId = mConnectionId2;
+  toMsg.timestampUs = 0;
+  ASSERT_TRUE(mQueue1->write(&toMsg, 1));
+  mAccessor->cleanUp(false);
+
+  // Close connections with pending transactions and using connections
+  ASSERT_EQ(mAccessor->close(mConnectionId1), ResultStatus::OK);
+  ASSERT_EQ(mAccessor->close(mConnectionId2), ResultStatus::OK);
 }
 
 }  // anonymous namespace
