@@ -1,3 +1,5 @@
 jeffv@google.com
 essick@google.com
-aquilescanta@google.com
+
+# extractor ownership lies with media solutions team
+include platform/frameworks/av:/media/janitors/media_solutions_OWNERS

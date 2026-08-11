@@ -12,5 +12,4 @@ etalvala@google.com
 shuzhenwang@google.com
 
 # mainline related
-per-file MainlineFiles.cfg=essick@google.com
-per-file MainlineFiles.cfg=file:/media/janitors/reliability_mainline_OWNERS
+per-file MainlineFiles.cfg=file:/media/janitors/media_mainline_OWNERS
