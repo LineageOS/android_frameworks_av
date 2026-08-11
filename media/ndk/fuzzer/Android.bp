@@ -26,7 +26,7 @@ package {
 cc_defaults {
     name: "libmediandk_fuzzer_defaults",
     shared_libs: [
-        "libandroid_runtime",
+        "libandroid_runtime_lazy",
         "libbase",
         "libdatasource",
         "libmedia",
