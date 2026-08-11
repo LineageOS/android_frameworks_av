@@ -11822,7 +11822,11 @@ void MmapPlaybackThread::toAudioPortConfig(struct audio_port_config* config)
 status_t MmapPlaybackThread::getObservablePosition(uint64_t* position,
         int64_t* timeNanos) const
 {
-    if (mOutput == nullptr) {
+    if (position == nullptr || timeNanos == nullptr) {
+        return BAD_VALUE;
+    }
+    audio_utils::lock_guard l(mutex());
+    if (!isStreamInitialized_l()) {
         return NO_INIT;
     }
     struct timespec timestamp;
@@ -11926,6 +11930,9 @@ status_t MmapPlaybackThread::setPlaybackParameters(
     const audio_playback_rate_t legacy = VALUE_OR_RETURN_STATUS(
             aidl2legacy_AudioPlaybackRate_audio_playback_rate_t(rate));
     audio_utils::lock_guard lock(mutex());
+    if (!isStreamInitialized_l()) {
+        return NO_INIT;
+    }
     return mOutput->stream->setPlaybackRateParameters(legacy);
 }
 
@@ -11933,6 +11940,9 @@ status_t MmapPlaybackThread::getPlaybackParameters(media::audio::common::AudioPl
     audio_playback_rate_t legacy;
     {
         audio_utils::lock_guard lock(mutex());
+        if (!isStreamInitialized_l()) {
+            return NO_INIT;
+        }
         if (status_t status = mOutput->stream->getPlaybackRateParameters(&legacy);
             status != NO_ERROR) {
             ALOGE("%s failed, result=%d", __func__, status);
@@ -12087,7 +12097,11 @@ void MmapCaptureThread::toAudioPortConfig(struct audio_port_config* config)
 status_t MmapCaptureThread::getObservablePosition(
         uint64_t* position, int64_t* timeNanos) const
 {
-    if (mInput == nullptr) {
+    if (position == nullptr || timeNanos == nullptr) {
+        return BAD_VALUE;
+    }
+    audio_utils::lock_guard l(mutex());
+    if (!isStreamInitialized_l()) {
         return NO_INIT;
     }
     return mInput->getCapturePosition((int64_t*)position, timeNanos);
