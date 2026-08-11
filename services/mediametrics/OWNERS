@@ -1,3 +1,5 @@
 # Bug component: 1344
 essick@google.com
 hunga@google.com
+
+include platform/frameworks/av:/media/janitors/media_metrics_OWNERS
