@@ -30,7 +30,6 @@
 #include <utils/Vector.h>
 
 namespace android {
-struct AMessage;
 struct CDataSource;
 class DataSourceHelper;
 class SampleTable;
