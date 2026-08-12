@@ -25,7 +25,6 @@
 
 namespace android {
 
-struct AMessage;
 class String8;
 #define OFFSET_TABLE_LEN    300
 

@@ -26,7 +26,6 @@
 
 namespace android {
 
-struct AMessage;
 class String8;
 
 class AACExtractor : public MediaExtractorPluginHelper {

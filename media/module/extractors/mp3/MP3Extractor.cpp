@@ -25,7 +25,6 @@
 #include "XINGSeeker.h"
 
 #include <media/stagefright/foundation/ADebug.h>
-#include <media/stagefright/foundation/AMessage.h>
 #include <media/stagefright/foundation/avc_utils.h>
 #include <media/stagefright/foundation/ByteUtils.h>
 #include <media/stagefright/MediaBufferBase.h>
