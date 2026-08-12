@@ -25,7 +25,6 @@
 
 namespace android {
 
-struct AMessage;
 struct CDataSource;
 class String8;
 
