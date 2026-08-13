@@ -26,7 +26,9 @@
 using ::android::base::InitLogging;
 using ::android::base::LogdLogger;
 
+using ::aidl::android::hardware::drm::clearkey::createDecryptFactory;
 using ::aidl::android::hardware::drm::clearkey::createDrmFactory;
+using ::aidl::android::hardware::drm::clearkey::DecryptFactory;
 using ::aidl::android::hardware::drm::clearkey::DrmFactory;
 
 int main(int /*argc*/, char* argv[]) {
@@ -39,6 +41,17 @@ int main(int /*argc*/, char* argv[]) {
     binder_status_t status =
             AServiceManager_registerLazyService(drmFactory->asBinder().get(), drmInstance.c_str());
     CHECK(status == STATUS_OK);
+
+    const std::string decryptInstance = std::string() + DecryptFactory::descriptor + "/clearkey";
+    if (AServiceManager_isDeclared(decryptInstance.c_str())) {
+        std::shared_ptr<DecryptFactory> decryptFactory = createDecryptFactory();
+        binder_status_t decryptStatus = AServiceManager_registerLazyService(
+                decryptFactory->asBinder().get(), decryptInstance.c_str());
+        CHECK(decryptStatus == STATUS_OK);
+    } else {
+        LOG(INFO) << "Not registering " << decryptInstance
+                  << " as it is not declared in the VINTF manifest.";
+    }
 
     ABinderProcess_joinThreadPool();
     return EXIT_FAILURE;  // should not reached

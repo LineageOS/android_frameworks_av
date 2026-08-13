@@ -15,6 +15,7 @@
  */
 #pragma once
 
+#include "DecryptFactory.h"
 #include "DrmFactory.h"
 
 namespace aidl {
@@ -24,6 +25,7 @@ namespace drm {
 namespace clearkey {
 
 std::shared_ptr<DrmFactory> createDrmFactory();
+std::shared_ptr<DecryptFactory> createDecryptFactory();
 
 }  // namespace clearkey
 }  // namespace drm
