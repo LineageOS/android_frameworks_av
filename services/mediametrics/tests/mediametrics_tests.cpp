@@ -1150,6 +1150,23 @@ TEST(mediametrics_tests, audio_types_string) {
 TEST(mediametrics_tests, audio_types_integer) {
     using namespace android::mediametrics::types;
 
+    ASSERT_EQ(1, (lookup<AAUDIO_DIRECTION, int32_t>)("AAUDIO_DIRECTION_OUTPUT"));
+    ASSERT_EQ(2, (lookup<AAUDIO_DIRECTION, int32_t>)("AAUDIO_DIRECTION_INPUT"));
+    ASSERT_EQ(0, (lookup<AAUDIO_DIRECTION, int32_t>)("random"));
+
+    ASSERT_EQ(10, (lookup<AAUDIO_PERFORMANCE_MODE, int32_t>)(
+            "AAUDIO_PERFORMANCE_MODE_NONE"));
+    ASSERT_EQ(11, (lookup<AAUDIO_PERFORMANCE_MODE, int32_t>)(
+            "AAUDIO_PERFORMANCE_MODE_POWER_SAVING"));
+    ASSERT_EQ(12, (lookup<AAUDIO_PERFORMANCE_MODE, int32_t>)(
+            "AAUDIO_PERFORMANCE_MODE_LOW_LATENCY"));
+    ASSERT_EQ(13, (lookup<AAUDIO_PERFORMANCE_MODE, int32_t>)(
+            "AAUDIO_PERFORMANCE_MODE_POWER_SAVING_OFFLOADED"));
+    ASSERT_EQ(0, (lookup<AAUDIO_PERFORMANCE_MODE, int32_t>)("random"));
+
+    ASSERT_EQ(1, (lookup<AAUDIO_SHARING_MODE, int32_t>)("AAUDIO_SHARING_MODE_EXCLUSIVE"));
+    ASSERT_EQ(2, (lookup<AAUDIO_SHARING_MODE, int32_t>)("AAUDIO_SHARING_MODE_SHARED"));
+    ASSERT_EQ(0, (lookup<AAUDIO_SHARING_MODE, int32_t>)("random"));
     ASSERT_EQ(2, (lookup<CALLER_NAME, int32_t>)("java"));
     ASSERT_EQ(0, (lookup<CALLER_NAME, int32_t>)("random")); // 0 == unknown
 

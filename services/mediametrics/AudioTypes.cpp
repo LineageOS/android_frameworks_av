@@ -273,11 +273,14 @@ const std::unordered_map<std::string, int32_t>& getAAudioDirection() {
 const std::unordered_map<std::string, int32_t>& getAAudioPerformanceMode() {
     // DO NOT MODIFY VALUES(OK to add new ones).
     // This may be found in frameworks/av/media/libaaudio/include/aaudio/AAudio.h
+    // The inverse of this mapping is stored in
+    // frameworks/av/media/libaaudio/src/utility/AudioGlobal.cpp
     static std::unordered_map<std::string, int32_t> map {
         // UNKNOWN is 0
-        {"AAUDIO_PERFORMANCE_MODE_NONE",            10},
-        {"AAUDIO_PERFORMANCE_MODE_POWER_SAVING",    11},
-        {"AAUDIO_PERFORMANCE_MODE_LOW_LATENCY",     12},
+        {"AAUDIO_PERFORMANCE_MODE_NONE",                    10},
+        {"AAUDIO_PERFORMANCE_MODE_POWER_SAVING",            11},
+        {"AAUDIO_PERFORMANCE_MODE_LOW_LATENCY",             12},
+        {"AAUDIO_PERFORMANCE_MODE_POWER_SAVING_OFFLOADED",   13},
     };
     return map;
 }
