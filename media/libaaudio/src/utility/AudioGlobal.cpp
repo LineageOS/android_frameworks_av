@@ -111,6 +111,7 @@ const char* AudioGlobal_convertDirectionToText(aaudio_direction_t direction) {
     return "Unrecognized";
 }
 
+// Note: The inverse of this mapping is stored in frameworks/av/services/mediametrics/AudioTypes.cpp
 const char* AudioGlobal_convertPerformanceModeToText(aaudio_performance_mode_t mode) {
     switch (mode) {
         AAUDIO_CASE_ENUM(AAUDIO_PERFORMANCE_MODE_POWER_SAVING);
