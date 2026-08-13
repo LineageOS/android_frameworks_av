@@ -115,6 +115,7 @@ cc_library_shared {
     ],
 
     static_libs: [
+        "libandroid_runtime_lazy",
         "libgrallocusage",
         "libnativehelper_lazy",
     ],
@@ -129,7 +130,6 @@ cc_library_shared {
     shared_libs: [
         "android.hardware.graphics.bufferqueue@1.0",
         "android.hidl.token@1.0-utils",
-        "libandroid_runtime_lazy",
         "libbase",
         "libdatasource",
         "libmedia",

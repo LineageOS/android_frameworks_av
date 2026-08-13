@@ -1,4 +1,5 @@
 package {
+    default_team: "trendy_team_android_media_drm",
     // See: http://go/android-license-faq
     // A large-scale-change added 'default_applicable_licenses' to import
     // all of the 'license_kinds' from "hardware_interfaces_license"
@@ -9,9 +10,8 @@ package {
 
 cc_defaults {
     name: "aidl_clearkey_service_defaults-use-shared-deps",
-    defaults: ["android.hardware.drm-media_drm-ndk-shared"],
-
     shared_libs: [
+        "android.hardware.drm-V3-ndk",
         "libbase",
         "libbinder_ndk",
         "libcrypto",
@@ -29,8 +29,6 @@ cc_defaults {
 
 cc_defaults {
     name: "aidl_clearkey_service_defaults-use-static-deps",
-    defaults: ["android.hardware.drm-media_drm-ndk-shared"],
-
     stl: "c++_static",
 
     shared_libs: [
@@ -42,6 +40,7 @@ cc_defaults {
     static_libs: [
         "android.hardware.common-V2-ndk",
         "android.hardware.drm.common-V1-ndk",
+        "android.hardware.drm-V3-ndk",
         "libbase",
         "libclearkeybase",
         "libjsoncpp",
@@ -57,6 +56,8 @@ cc_defaults {
     srcs: [
         "CreatePluginFactories.cpp",
         "CryptoPlugin.cpp",
+        "Decrypt.cpp",
+        "DecryptFactory.cpp",
         "DrmFactory.cpp",
         "DrmPlugin.cpp",
     ],
@@ -137,11 +138,12 @@ phony {
 
 cc_defaults {
     name: "fuzz_aidl_clearkey_service_defaults",
-    defaults: ["android.hardware.drm-media_drm-ndk-shared"],
 
     srcs: [
         "CreatePluginFactories.cpp",
         "CryptoPlugin.cpp",
+        "Decrypt.cpp",
+        "DecryptFactory.cpp",
         "DrmFactory.cpp",
         "DrmPlugin.cpp",
     ],
@@ -155,6 +157,7 @@ cc_defaults {
     include_dirs: ["frameworks/av/include"],
 
     shared_libs: [
+        "android.hardware.drm-V3-ndk",
         "libbase",
         "libbinder_ndk",
         "libcrypto",
@@ -178,6 +181,7 @@ cc_defaults {
 
 cc_fuzz {
     name: "android.hardware.drm-service.clearkey.aidl_fuzzer",
+    team: "trendy_team_android_media_drm",
     defaults: [
         "fuzz_aidl_clearkey_service_defaults",
         "service_fuzzer_defaults",
@@ -187,6 +191,33 @@ cc_fuzz {
         cc: [
             "hamzeh@google.com",
         ],
+        componentid: 1344,
+        description: "Fuzzer for ClearKey DRM AIDL HAL interfaces",
+        vector: "remote",
+        service_privilege: "privileged",
+        users: "multi_user",
+        fuzzed_code_usage: "shipped",
+    },
+}
+
+cc_fuzz {
+    name: "android.hardware.drm-service.clearkey.decrypt_fuzzer",
+    team: "trendy_team_android_media_drm",
+    defaults: [
+        "fuzz_aidl_clearkey_service_defaults",
+        "service_fuzzer_defaults",
+    ],
+    srcs: ["decrypt_fuzzer.cpp"],
+    fuzz_config: {
+        cc: [
+            "hamzeh@google.com",
+        ],
+        componentid: 1344,
+        description: "Fuzzer for ClearKey DRM AIDL HAL interfaces",
+        vector: "remote",
+        service_privilege: "privileged",
+        users: "multi_user",
+        fuzzed_code_usage: "shipped",
     },
 }
 
