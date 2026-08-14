@@ -658,10 +658,10 @@ status_t Codec2InfoBuilder::buildMediaCodecList(MediaCodecListWriter* writer) {
                 attrs |= MediaCodecInfo::kFlagIsSoftwareOnly;
             } else {
                 attrs |= MediaCodecInfo::kFlagIsVendor;
-                if (trait.owner == "vendor-software") {
+                if (trait.owner == "vendor-software" ||
+                    codec.quirkSet.find("attribute::software-codec") != codec.quirkSet.end()) {
                     attrs |= MediaCodecInfo::kFlagIsSoftwareOnly;
-                } else if (codec.quirkSet.find("attribute::software-codec")
-                        == codec.quirkSet.end()) {
+                } else {
                     attrs |= MediaCodecInfo::kFlagIsHardwareAccelerated;
                 }
             }
