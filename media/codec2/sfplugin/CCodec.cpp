@@ -2608,7 +2608,7 @@ void CCodec::stop(bool pushBlankBuffer) {
             Codec2Client::IsAidlSelected() ||
             property_get_bool("debug.codec2.stop_hal_before_surface", false);
     status_t err = C2_OK;
-    if (stopHalBeforeSurface && android::media::codec::provider_->stop_hal_before_surface()) {
+    if (stopHalBeforeSurface) {
         err = comp->stop();
         mChannel->stopUseOutputSurface(pushBlankBuffer);
     } else {
@@ -2726,7 +2726,7 @@ void CCodec::release(bool sendCallback, bool pushBlankBuffer, sp<ALooper> codecL
     bool stopHalBeforeSurface =
             Codec2Client::IsAidlSelected() ||
             property_get_bool("debug.codec2.stop_hal_before_surface", false);
-    if (stopHalBeforeSurface && android::media::codec::provider_->stop_hal_before_surface()) {
+    if (stopHalBeforeSurface) {
         comp->release();
         mChannel->stopUseOutputSurface(pushBlankBuffer);
     } else {
