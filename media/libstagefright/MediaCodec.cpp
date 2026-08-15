@@ -5711,18 +5711,16 @@ void MediaCodec::onMessageReceived(const sp<AMessage> &msg) {
             uint32_t flags;
             CHECK(msg->findInt32("flags", (int32_t *)&flags));
 
-            if (android::media::codec::provider_->null_output_surface_support()) {
-                if (obj == nullptr
-                        && (flags & CONFIGURE_FLAG_DETACHED_SURFACE)
-                        && !(flags & CONFIGURE_FLAG_ENCODE)) {
-                    sp<Surface> surface = getOrCreateDetachedSurface();
-                    if (surface == nullptr) {
-                        mErrorLog.log(
-                                LOG_TAG, "Detached surface mode is not supported by this codec");
-                        PostReplyWithError(replyID, INVALID_OPERATION);
-                    }
-                    obj = surface;
+            if (obj == nullptr
+                    && (flags & CONFIGURE_FLAG_DETACHED_SURFACE)
+                    && !(flags & CONFIGURE_FLAG_ENCODE)) {
+                sp<Surface> surface = getOrCreateDetachedSurface();
+                if (surface == nullptr) {
+                    mErrorLog.log(
+                            LOG_TAG, "Detached surface mode is not supported by this codec");
+                    PostReplyWithError(replyID, INVALID_OPERATION);
                 }
+                obj = surface;
             }
 
             if (obj != NULL) {
@@ -5910,35 +5908,8 @@ void MediaCodec::onMessageReceived(const sp<AMessage> &msg) {
                         // do not support unsetting surface
                         mErrorLog.log(LOG_TAG, "Unsetting surface is not supported");
                         err = BAD_VALUE;
-                    } else if (android::media::codec::provider_->null_output_surface_support()) {
-                        err = handleSetSurface(surface, true /* callCodec */);
                     } else {
-                        uint32_t generation;
-                        err = connectToSurface(surface, &generation);
-                        if (err == ALREADY_EXISTS) {
-                            // reconnecting to same surface
-                            err = OK;
-                        } else {
-                            if (err == OK) {
-                                if (mFlags & kFlagUsesSoftwareRenderer) {
-                                    if (mSoftRenderer != NULL
-                                            && (mFlags & kFlagPushBlankBuffersOnShutdown)) {
-                                        pushBlankBuffersToNativeWindow(mSurface.get());
-                                    }
-                                    surface->setDequeueTimeout(-1);
-                                    mSoftRenderer = new SoftwareRenderer(surface);
-                                    // TODO: check if this was successful
-                                } else {
-                                    err = mCodec->setSurface(surface, generation);
-                                }
-                            }
-                            if (err == OK) {
-                                (void)disconnectFromSurface();
-                                mSurface = surface;
-                                mSurfaceGeneration = generation;
-                            }
-                            mReliabilityContextMetrics.setOutputSurfaceCount++;
-                        }
+                        err = handleSetSurface(surface, true /* callCodec */);
                     }
                     break;
                 }
@@ -6169,40 +6140,11 @@ void MediaCodec::onMessageReceived(const sp<AMessage> &msg) {
 
             bool forceSync = false;
             if (asyncNotify != nullptr && mSurface != NULL) {
-                if (android::media::codec::provider_->null_output_surface_support()) {
-                    if (handleSetSurface(getOrCreateDetachedSurface(), true /* callCodec */,
-                                         true /* onShutDown */) != OK) {
-                        // We were not able to detach the surface, so force
-                        // synchronous release.
-                        forceSync = true;
-                    }
-                } else {
-                    if (!mDetachedSurface) {
-                        uint64_t usage = 0;
-                        if (mSurface->getConsumerUsage(&usage) != OK) {
-                            usage = 0;
-                        }
-                        mDetachedSurface.reset(new ReleaseSurface(usage));
-                    }
-                    if (mSurface != mDetachedSurface->getSurface()) {
-                        uint32_t generation;
-                        status_t err =
-                            connectToSurface(mDetachedSurface->getSurface(), &generation);
-                        ALOGW_IF(err != OK, "error connecting to release surface: err = %d", err);
-                        if (err == OK && !(mFlags & kFlagUsesSoftwareRenderer)) {
-                            err = mCodec->setSurface(mDetachedSurface->getSurface(), generation);
-                            ALOGW_IF(err != OK, "error setting release surface: err = %d", err);
-                        }
-                        if (err == OK) {
-                            (void)disconnectFromSurface();
-                            mSurface = mDetachedSurface->getSurface();
-                            mSurfaceGeneration = generation;
-                        } else {
-                            // We were not able to switch the surface, so force
-                            // synchronous release.
-                            forceSync = true;
-                        }
-                    }
+                if (handleSetSurface(getOrCreateDetachedSurface(), true /* callCodec */,
+                                     true /* onShutDown */) != OK) {
+                    // We were not able to detach the surface, so force
+                    // synchronous release.
+                    forceSync = true;
                 }
             }
 
@@ -7859,23 +7801,7 @@ status_t MediaCodec::handleSetSurface(const sp<Surface> &surface, bool callCodec
 }
 
 status_t MediaCodec::handleSetSurface(const sp<Surface> &surface) {
-    if (android::media::codec::provider_->null_output_surface_support()) {
-        return handleSetSurface(surface, false /* callCodec */);
-    }
-
-    status_t err = OK;
-    if (mSurface != NULL) {
-        (void)disconnectFromSurface();
-    }
-    if (surface != NULL) {
-        uint32_t generation;
-        err = connectToSurface(surface, &generation);
-        if (err == OK) {
-            mSurface = surface;
-            mSurfaceGeneration = generation;
-        }
-    }
-    return err;
+    return handleSetSurface(surface, false /* callCodec */);
 }
 
 void MediaCodec::onInputBufferAvailable() {
