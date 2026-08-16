@@ -90,6 +90,9 @@ struct RenderThreadTask
 // input surface.
 class VirtualCameraRenderThread {
  public:
+  // Sentinel value indicating all in-flight and queued frames should be flushed.
+  static constexpr int kFlushAllFrames = -1;
+
   // Create VirtualCameraRenderThread instance:
   // * sessionContext - VirtualCameraSessionContext reference for shared access
   // to mapped buffers.
@@ -127,8 +130,9 @@ class VirtualCameraRenderThread {
   // Enqueue error for a given frame.
   void enqueueError(int frameNumber) EXCLUDES(mLock);
 
-  // Flush all in-flight requests up to frameNumber (inclusive).
-  void flush(int frameNumber = -1) EXCLUDES(mLock);
+  // Flush in-flight requests up to frameNumber (inclusive), or all queued frames
+  // if frameNumber is kFlushAllFrames.
+  void flush(int frameNumber = kFlushAllFrames) EXCLUDES(mLock);
 
   // Returns input surface corresponding to "virtual camera sensor".
   sp<Surface> getInputSurface();

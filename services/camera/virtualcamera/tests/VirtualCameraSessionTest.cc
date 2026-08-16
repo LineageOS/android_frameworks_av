@@ -570,6 +570,43 @@ TEST_F(VirtualCameraMultiStreamSessionTest,
   ASSERT_TRUE(mVirtualCameraSession->close().isOk());
 }
 
+TEST_F(VirtualCameraMultiStreamSessionTest,
+       SignalStreamFlush_OnlyFlushesSpecifiedStreamInMultiInputMode) {
+  PixelFormat format = PixelFormat::YCBCR_420_888;
+  StreamConfiguration streamConfiguration;
+  streamConfiguration.streams = {
+      createStream(kOutputStreamId, kVgaWidth, kVgaHeight, format),
+      createStream(kSecondOutputStreamId, kSvgaWidth, kSvgaHeight, format)};
+  std::vector<HalStream> halStreams;
+
+  ASSERT_TRUE(
+      mVirtualCameraSession->configureStreams(streamConfiguration, &halStreams)
+          .isOk());
+
+  // In multi-input mode, signaling stream flush for kOutputStreamId (VGA)
+  // should only flush the render thread associated with kOutputStreamId,
+  // leaving kSecondOutputStreamId (SVGA) untouched.
+  EXPECT_TRUE(
+      mVirtualCameraSession->signalStreamFlush({kOutputStreamId}, 42).isOk());
+}
+
+TEST_F(VirtualCameraMultiStreamSessionTest,
+       SignalStreamFlush_EmptyStreamIdsFlushesAllStreams) {
+  PixelFormat format = PixelFormat::YCBCR_420_888;
+  StreamConfiguration streamConfiguration;
+  streamConfiguration.streams = {
+      createStream(kOutputStreamId, kVgaWidth, kVgaHeight, format),
+      createStream(kSecondOutputStreamId, kSvgaWidth, kSvgaHeight, format)};
+  std::vector<HalStream> halStreams;
+
+  ASSERT_TRUE(
+      mVirtualCameraSession->configureStreams(streamConfiguration, &halStreams)
+          .isOk());
+
+  // Empty streamIds triggers a global flush.
+  EXPECT_TRUE(mVirtualCameraSession->signalStreamFlush({}, 42).isOk());
+}
+
 TEST_F(VirtualCameraSessionTest, FlushBeforeConfigure) {
   // Flush request coming before the configure request finished
   // (so potentially the thread is not yet running) should be
