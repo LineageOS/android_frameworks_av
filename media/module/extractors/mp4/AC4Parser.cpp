@@ -273,12 +273,16 @@ bool AC4DSIParser::parse() {
             bool b_uuid = (mBitReader.getBits(1) == 1);
             if (b_uuid) {
                 const uint32_t kAC4UUIDSizeInBytes = 16;
-                char program_uuid[kAC4UUIDSizeInBytes];
+                uint8_t program_uuid[kAC4UUIDSizeInBytes];
                 CHECK_BITS_LEFT(kAC4UUIDSizeInBytes * 8);
                 for (uint32_t i = 0; i < kAC4UUIDSizeInBytes; i++) {
-                    program_uuid[i] = (char)(mBitReader.getBits(8));
+                    program_uuid[i] = (uint8_t)(mBitReader.getBits(8));
                 }
-                ALOGV("UUID = %s", program_uuid);
+                ALOGV("UUID = %02x%02x%02x%02x-%02x%02x-%02x%02x-%02x%02x-%02x%02x%02x%02x%02x%02x",
+                      program_uuid[0], program_uuid[1], program_uuid[2], program_uuid[3],
+                      program_uuid[4], program_uuid[5], program_uuid[6], program_uuid[7],
+                      program_uuid[8], program_uuid[9], program_uuid[10], program_uuid[11],
+                      program_uuid[12], program_uuid[13], program_uuid[14], program_uuid[15]);
             }
         }
     }

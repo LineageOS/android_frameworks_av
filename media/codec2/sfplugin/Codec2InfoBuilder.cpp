@@ -658,11 +658,18 @@ status_t Codec2InfoBuilder::buildMediaCodecList(MediaCodecListWriter* writer) {
                 attrs |= MediaCodecInfo::kFlagIsSoftwareOnly;
             } else {
                 attrs |= MediaCodecInfo::kFlagIsVendor;
-                if (trait.owner == "vendor-software" ||
-                    codec.quirkSet.find("attribute::software-codec") != codec.quirkSet.end()) {
+                if (trait.owner == "vendor-software") {
                     attrs |= MediaCodecInfo::kFlagIsSoftwareOnly;
-                } else {
+                } else if (codec.quirkSet.find("attribute::software-codec")
+                        == codec.quirkSet.end()) {
                     attrs |= MediaCodecInfo::kFlagIsHardwareAccelerated;
+                } else {
+                    // VENDOR SOFTWARE CODEC (Neither state):
+                    // This codec is software-based but is provided by a vendor HAL.
+                    // We do NOT mark it kFlagIsSoftwareOnly because it does not run in a
+                    // hardened software sandbox (as defined by the API for that flag).
+                    // It is understood as a software codec because it does not have
+                    // kFlagIsHardwareAccelerated applied.
                 }
             }
             codecInfo->setAttributes(attrs);
