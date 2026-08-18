@@ -5,6 +5,18 @@
     // TODO(b/156167471)
     // { "name": "ccodec_unit_test" },
 
+    // ReflectedParamUpdater tests are self-contained (no codecs needed), so run
+    // them even though the rest of ccodec_unit_test is not yet enabled.
+    // CompositeTest fails on 64-bit (flexCount() vs. struct tail padding)
+    // TODO(b/156167471)
+    {
+      "name": "ccodec_unit_test",
+      "options": [
+        { "include-filter": "*ReflectedParamUpdater*" },
+        { "exclude-filter": "ReflectedParamUpdaterTest.CompositeTest" }
+      ]
+    }
+
     // failing 4 of 17, around max-input-size defaults & overrides
     // TODO(b/156167471)
     //{ "name": "mc_sanity_test"}
