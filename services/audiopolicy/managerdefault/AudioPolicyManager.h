@@ -47,6 +47,7 @@
 #include <AudioInputDescriptor.h>
 #include <AudioOutputDescriptor.h>
 #include <AudioPolicyMix.h>
+#include <AudioRoutingCache.h>
 #include <EffectDescriptor.h>
 #include <PreferredMixerAttributesInfo.h>
 #include <SoundTriggerSession.h>
@@ -302,6 +303,9 @@ public:
                 const audio_attributes_t &attributes, uid_t uid, bool forVolume,
                 AudioDeviceTypeAddrVector *devices);
 
+
+        virtual void initRoutingCache(int fd) override;
+
         virtual audio_io_handle_t getOutputForEffect(const effect_descriptor_t *desc = NULL);
         virtual status_t registerEffect(const effect_descriptor_t *desc,
                                         audio_io_handle_t io,
@@ -544,6 +548,9 @@ public:
         status_t initialize();
 
 protected:
+        void updateRoutingCache();
+        void releaseRoutingCache();
+
         const AudioPolicyConfig& getConfig() const { return *(mConfig.get()); }
 
         // From AudioPolicyManagerObserver
@@ -1563,6 +1570,8 @@ private:
                          media::audio::common::AudioMMapPolicy>> mMmapPolicyByDeviceType;
 
         uid_t enforceUid(uid_t uid);
+
+        std::shared_ptr<AudioRoutingCache> mRoutingCache;
 };
 
-};
+} // namespace android

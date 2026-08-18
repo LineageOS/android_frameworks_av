@@ -21,6 +21,7 @@
 #include "AudioRecordClient.h"
 
 #include <android/content/AttributionSourceState.h>
+#include <android/sharedmem.h>
 #include <android_media_audiopolicy.h>
 #include <android_media_audio.h>
 #include <binder/Enums.h>
@@ -1474,6 +1475,29 @@ Status AudioPolicyService::getStrategyForStream(AudioStreamType streamAidl, int3
             legacy2aidl_product_strategy_t_int32_t(
                     mAudioPolicyManager->getStrategyForStream(stream, uid)));
     return Status::ok();
+}
+
+Status AudioPolicyService::getRoutingCache(::android::os::ParcelFileDescriptor* _aidl_return) {
+    if (mAudioPolicyManager == nullptr) {
+        return binderStatusFromStatusT(NO_INIT);
+    }
+    if (!CHECK_PERM(MODIFY_AUDIO_ROUTING, IPCThreadState::self()->getCallingUid())) {
+        return binderStatusFromStatusT(PERMISSION_DENIED);
+    }
+    if (mRoutingCacheFd.get() >= 0) {
+        int dupFd = dup(mRoutingCacheFd.get());
+        if (dupFd < 0) {
+            return binderStatusFromStatusT(-errno);
+        }
+        if (ASharedMemory_setProt(dupFd, PROT_READ) < 0) {
+            ALOGE("%s: Failed to set PROT_READ on routing cache: %s", __func__, strerror(errno));
+            close(dupFd);
+            return binderStatusFromStatusT(-errno);
+        }
+        _aidl_return->reset(binder::unique_fd(dupFd));
+        return Status::ok();
+    }
+    return binderStatusFromStatusT(BAD_VALUE);
 }
 
 Status AudioPolicyService::getDevicesForAttributes(

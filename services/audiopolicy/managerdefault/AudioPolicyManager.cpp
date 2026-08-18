@@ -56,6 +56,7 @@
 #include <utils/Log.h>
 
 #include "AudioPolicyManager.h"
+#include <AudioRoutingCache.h>
 #include "SpatializerHelper.h"
 #include "TypeConverter.h"
 
@@ -7311,6 +7312,8 @@ AudioPolicyManager::~AudioPolicyManager()
    mHwModules.clear();
    mManualSurroundFormats.clear();
    mConfig.clear();
+
+   releaseRoutingCache();
 }
 
 status_t AudioPolicyManager::initCheck()
@@ -8641,6 +8644,7 @@ void AudioPolicyManager::updateDevicesAndOutputs()
 {
     mEngine->updateDeviceSelectionCache();
     mPreviousOutputs = mOutputs;
+    updateRoutingCache();
 }
 
 uint32_t AudioPolicyManager::checkDeviceMuteStrategies(const sp<AudioOutputDescriptor>& outputDesc,
