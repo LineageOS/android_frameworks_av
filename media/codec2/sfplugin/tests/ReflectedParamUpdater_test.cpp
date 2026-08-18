@@ -16,6 +16,8 @@
 
 #define __C2_GENERATE_GLOBAL_VARS__
 
+#include <algorithm>
+#include <cstring>
 #include <set>
 
 #include <gtest/gtest.h>
@@ -347,6 +349,171 @@ TEST_F(ReflectedParamUpdaterTest, CompositePartialTest) {
     EXPECT_EQ(1314, CastParam<C2CompositeInfo>(params[0])->m.i32);
     EXPECT_EQ(0u, CastParam<C2CompositeInfo>(params[0])->m.u64);
     EXPECT_STREQ("1516", CastParam<C2CompositeInfo>(params[0])->m.str);
+}
+
+namespace {
+
+enum {
+    kParamIndexMalformed = 0x1100,
+};
+
+// The actual layout of the param is a single int32 value (8-byte header + 4 bytes), but
+// MalformedParamReflector below describes it with field offsets that are inconsistent with
+// (or overflow) the param size, as a misbehaving or malicious codec HAL might.
+typedef C2GlobalParam<C2Info, C2Int32Value, kParamIndexMalformed> C2MalformedInfo;
+
+// offsets of the fields below are relative to the end of the C2Param header
+// The maximum param size is UINT32_MAX (C2Param::_mSize is uint32_t).
+constexpr uint32_t kOffsetMax = UINT32_MAX;             // header + offset > UINT32_MAX
+constexpr uint32_t kOffsetEdge = UINT32_MAX - 8;        // header + offset == UINT32_MAX
+constexpr uint32_t kOffsetNearMax = UINT32_MAX - 10;    // header + offset == UINT32_MAX - 2
+constexpr uint32_t kOffsetOutside = 0x1000;             // well beyond the param
+constexpr uint32_t kOffsetGap = 16;                     // beyond the param, small gap
+constexpr uint32_t kOffsetEnd = 4;                      // exactly at the end of the param
+
+class MalformedParamReflector : public C2ParamReflector {
+public:
+    std::unique_ptr<C2StructDescriptor> describe(C2Param::CoreIndex paramIndex) const override {
+        if (paramIndex.coreIndex() != C2MalformedInfo::CORE_INDEX) {
+            return nullptr;
+        }
+        // C2FieldDescriptor(type, extent, name, offset, size)
+        std::vector<C2FieldDescriptor> fields = {
+            // flexible (extent 0) blobs: these may reallocate the param
+            { C2FieldDescriptor::BLOB, 0, "flex-max", kOffsetMax, 1 },
+            { C2FieldDescriptor::BLOB, 0, "flex-edge", kOffsetEdge, 1 },
+            { C2FieldDescriptor::BLOB, 0, "flex-near-max", kOffsetNearMax, 1 },
+            { C2FieldDescriptor::BLOB, 0, "flex-gap", kOffsetGap, 1 },
+            { C2FieldDescriptor::BLOB, 0, "flex-end", kOffsetEnd, 1 },
+            // fixed size fields: these must fit into the existing param
+            { C2FieldDescriptor::BLOB, 8, "blob-outside", kOffsetOutside, 1 },
+            { C2FieldDescriptor::BLOB, 8, "blob-straddle", 0, 1 },
+            { C2FieldDescriptor::BLOB, 8, "blob-max", kOffsetMax, 1 },
+            { C2FieldDescriptor::INT32, 1, "int-outside", kOffsetOutside, 4 },
+            { C2FieldDescriptor::INT32, 1, "int-max", kOffsetMax, 4 },
+            { C2FieldDescriptor::INT32, 1, "int-straddle", 2, 4 },
+        };
+        return std::make_unique<C2StructDescriptor>(C2MalformedInfo::CORE_INDEX, fields);
+    }
+};
+
+}  // namespace
+
+// Verifies that field offsets/extents from the HAL that are inconsistent with the param size,
+// or that would overflow offset calculations, are dropped without touching the param (and
+// without tripping the unsigned-integer-overflow sanitizer enabled for libsfplugin_ccodec).
+class ReflectedParamUpdaterMalformedTest : public ::testing::Test {
+public:
+    ReflectedParamUpdaterMalformedTest() {
+        std::vector<std::shared_ptr<C2ParamDescriptor>> descriptors = {
+            std::make_shared<C2ParamDescriptor>(
+                    C2MalformedInfo::PARAM_TYPE, C2ParamDescriptor::IS_PERSISTENT, "malformed"),
+        };
+        mUpdater.addParamDesc(std::make_shared<MalformedParamReflector>(), descriptors);
+        mParams.emplace_back(new C2MalformedInfo(0x12345678));
+    }
+
+    ReflectedParamUpdater mUpdater;
+    std::vector<std::unique_ptr<C2Param>> mParams;
+};
+
+class ReflectedParamUpdaterMalformedFieldTest
+    : public ReflectedParamUpdaterMalformedTest,
+      public ::testing::WithParamInterface<const char *> {
+};
+
+TEST_P(ReflectedParamUpdaterMalformedFieldTest, FieldIsDropped) {
+    const std::string key = std::string("malformed.") + GetParam();
+    ReflectedParamUpdater::Dict msg;
+    if (strncmp(GetParam(), "int-", 4) == 0) {
+        msg.emplace(key, int32_t(-1));
+    } else {
+        msg.emplace(key, ABuffer::CreateAsCopy("abcd", 4));
+    }
+
+    std::vector<C2Param::Index> indices;
+    mUpdater.getParamIndicesFromMessage(msg, &indices);
+    ASSERT_EQ(1u, indices.size());
+    EXPECT_EQ(C2MalformedInfo::PARAM_TYPE, (uint32_t)indices[0]);
+
+    C2Param *origParam = mParams[0].get();
+    mUpdater.updateParamsFromMessage(msg, &mParams);
+    ASSERT_EQ(origParam, mParams[0].get());
+    EXPECT_EQ(sizeof(C2MalformedInfo), mParams[0]->size());
+    EXPECT_EQ(0x12345678, CastParam<C2MalformedInfo>(mParams[0])->value);
+}
+
+INSTANTIATE_TEST_SUITE_P(
+        ReflectedParamUpdater, ReflectedParamUpdaterMalformedFieldTest,
+        ::testing::Values(
+                "flex-max", "flex-edge", "flex-near-max", "flex-gap",
+                "blob-outside", "blob-straddle", "blob-max",
+                "int-outside", "int-max", "int-straddle"),
+        [](const ::testing::TestParamInfo<const char *> &info) {
+            std::string name = info.param;
+            std::replace(name.begin(), name.end(), '-', '_');
+            return name;
+        });
+
+TEST_F(ReflectedParamUpdaterMalformedTest, GetParamsSkipsFieldsOutsideParam) {
+    // Reading fields described with inconsistent or overflowing offsets must not read outside
+    // the param (or wrap unsigned length calculations); such fields yield no value.
+    ReflectedParamUpdater::Dict msg = mUpdater.getParams(mParams);
+
+    for (const char *field : {
+            "flex-max", "flex-edge", "flex-near-max", "flex-gap",
+            "blob-outside", "blob-straddle", "blob-max",
+            "int-outside", "int-max", "int-straddle" }) {
+        const std::string key = std::string("malformed.") + field;
+        auto it = msg.find(key);
+        if (it == msg.end()) {
+            continue;
+        }
+        sp<ABuffer> buf;
+        C2Value c2Value;
+        AString str;
+        EXPECT_FALSE(it->second.find(&buf)) << key;
+        EXPECT_FALSE(it->second.find(&c2Value)) << key;
+        EXPECT_FALSE(it->second.find(&str)) << key;
+    }
+
+    // a flexible field exactly at the end of the param is empty
+    sp<ABuffer> buf;
+    ASSERT_EQ(1u, msg.count("malformed.flex-end"));
+    ASSERT_TRUE(msg["malformed.flex-end"].find(&buf));
+    ASSERT_NE(nullptr, buf);
+    EXPECT_EQ(0u, buf->size());
+}
+
+TEST_F(ReflectedParamUpdaterMalformedTest, FlexFieldAtParamEndGrowsParam) {
+    ReflectedParamUpdater::Dict msg;
+    msg.emplace("malformed.flex-end", ABuffer::CreateAsCopy("abcd", 4));
+
+    mUpdater.updateParamsFromMessage(msg, &mParams);
+    // param is grown to fit the field
+    ASSERT_EQ(sizeof(C2MalformedInfo) + 4, mParams[0]->size());
+    EXPECT_EQ(C2MalformedInfo::PARAM_TYPE, (uint32_t)mParams[0]->index());
+
+    // original value is preserved
+    EXPECT_EQ(0x12345678, CastParam<C2MalformedInfo>(mParams[0])->value);
+
+    // field is written at its offset
+    const uint8_t *data = (const uint8_t *)mParams[0].get();
+    EXPECT_EQ(0, memcmp("abcd", data + sizeof(C2MalformedInfo), 4));
+
+    // setting the flexible blob to an empty array (supported) trims the param
+    msg.clear();
+    msg.emplace("malformed.flex-end", ABuffer::CreateAsCopy("", 0));
+    mUpdater.updateParamsFromMessage(msg, &mParams);
+    ASSERT_EQ(sizeof(C2MalformedInfo), mParams[0]->size());
+    EXPECT_EQ(0x12345678, CastParam<C2MalformedInfo>(mParams[0])->value);
+
+    sp<ABuffer> buf;
+    msg = mUpdater.getParams(mParams);
+    ASSERT_EQ(1u, msg.count("malformed.flex-end"));
+    ASSERT_TRUE(msg["malformed.flex-end"].find(&buf));
+    ASSERT_NE(nullptr, buf);
+    EXPECT_EQ(0u, buf->size());
 }
 
 } // namespace android

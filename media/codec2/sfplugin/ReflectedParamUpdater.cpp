@@ -146,7 +146,14 @@ void ReflectedParamUpdater::addParamStructDesc(
                 ALOGD("Could not describe structure of %s", fieldName.c_str());
                 continue;
             }
-            addParamStructDesc(desc, fieldName, offset + _C2ParamInspector::GetOffset(*it),
+            // nested struct offsets come from the HAL; avoid size_t overflow (e.g. on
+            // 32-bit targets) when accumulating them.
+            size_t fieldOffset = _C2ParamInspector::GetOffset(*it);
+            if (fieldOffset > SIZE_MAX - offset) {
+                ALOGD("offset of struct field %s overflows - ignored", fieldName.c_str());
+                continue;
+            }
+            addParamStructDesc(desc, fieldName, offset + fieldOffset,
                                *structDesc_, reflector);
             continue;
         }
@@ -337,25 +344,45 @@ void ReflectedParamUpdater::updateParamsFromMessage(
                 size_t minOffset = 0;
 
                 // if this descriptor has a field, use the offset and size and ensure that offset
-                // is not part of the header
+                // is not part of the header. Guard against overflow if desc.offset is invalid.
                 if (desc.fieldDesc) {
                     minOffset = sizeof(C2Param);
-                    offset = sizeof(C2Param) + desc.offset
-                            + _C2ParamInspector::GetOffset(*desc.fieldDesc);
+                    size_t fieldOffset = _C2ParamInspector::GetOffset(*desc.fieldDesc);
+                    if (desc.offset > SIZE_MAX - sizeof(C2Param)
+                            || fieldOffset > SIZE_MAX - sizeof(C2Param) - desc.offset) {
+                        ALOGD("%s: offset calculation overflow - dropping", name.c_str());
+                        return;
+                    }
+                    offset = sizeof(C2Param) + desc.offset + fieldOffset;
                 }
 
                 // reallocate or trim flexible param (or whole param) as necessary
                 if (!desc.fieldDesc /* whole param */ || desc.fieldDesc->extent() == 0) {
+                    // Only whole flexible fields are updated, so offset is the start of the
+                    // last (flexible) field, or 0 for whole params.
+                    // Don't trust the values from the codec HAL to be correct. Drop the
+                    // field if offset > size().
+                    // Check for overflow of the new param size (offset + size), which must fit
+                    // into C2Param's uint32_t size. All operands are unsigned;
+                    // offset <= size() <= UINT32_MAX.
+                    if (offset < minOffset || offset > param->get()->size()
+                            || size > UINT32_MAX - offset) {
+                        // offset invalid or size too long - abandon
+                        ALOGD("%s: flexible field @%zu+%zu invalid for param of size %zu"
+                                " - dropping", name.c_str(), offset, size, param->get()->size());
+                        return;
+                    }
                     // reallocate param if more space is needed
                     if (param->get()->size() < offset + size) {
-                        if (size > INT32_MAX - offset || offset < minOffset) {
-                            // size too long or offset too early - abandon
-                            return;
-                        }
                         C2Param *newParam = (C2Param *)::operator new(
                                 std::max(sizeof(C2Param), offset + size));
                         new (newParam) _C2Param(offset + size, param->get()->index());
                         if (offset > sizeof(C2Param)) {
+                            // When growing, we copy the data after the header up to offset,
+                            // which does not read past the end of the current param, as
+                            // offset <= param->size() (checked above). We only grow if the last
+                            // flexible field changes, so no data beyond offset needs to be
+                            // copied.
                             memcpy(newParam + 1, param->get() + 1, offset - sizeof(C2Param));
                         }
                         param->reset(newParam);
@@ -364,13 +391,29 @@ void ReflectedParamUpdater::updateParamsFromMessage(
                         _C2ParamInspector::TrimParam(param->get(), offset + size);
                     }
                 } else if (desc.fieldDesc->type() == C2FieldDescriptor::BLOB) {
-                    // zero fill blobs if updating with smaller blob
+                    // Zero-fill fixed-sized blobs if updating with smaller blob.
+                    // (extent is only positive for fixed-size array fields)
+                    // offset + size must fit into the current extent(), which is not checked
+                    // here. For safety, ensure we stay within current param
+                    // (offset + extent <= param->size()).
                     if (desc.fieldDesc->extent() > size) {
+                        size_t extent = desc.fieldDesc->extent();
+                        if (offset > param->get()->size()
+                                || extent > param->get()->size() - offset) {
+                            ALOGD("%s: BLOB @%zu+%zu outside param of size %zu - dropping",
+                                    name.c_str(), offset, extent, param->get()->size());
+                            return;
+                        }
                         memset((uint8_t *)(param->get()) + offset + size, 0,
-                               desc.fieldDesc->extent() - size);
+                               extent - size);
                     }
                 }
 
+                if (offset > param->get()->size() || size > param->get()->size() - offset) {
+                    ALOGD("%s: field @%zu+%zu outside param of size %zu - dropping",
+                            name.c_str(), offset, size, param->get()->size());
+                    return;
+                }
                 memcpy((uint8_t *)(param->get()) + offset, ptr, size);
             });
 }
@@ -526,8 +569,19 @@ ReflectedParamUpdater::getParams(const std::vector<C2Param*> &params) const {
             continue;
         }
 
-        size_t offset = sizeof(C2Param) + desc.offset
-                + _C2ParamInspector::GetOffset(*desc.fieldDesc);
+        // Don't trust HAL provided values. Ensure the field starts within the parameter.
+        size_t fieldOffset = _C2ParamInspector::GetOffset(*desc.fieldDesc);
+        if (desc.offset > SIZE_MAX - sizeof(C2Param)
+                || fieldOffset > SIZE_MAX - sizeof(C2Param) - desc.offset) {
+            ALOGD("%s: offset calculation overflow - skipping", name.c_str());
+            continue;
+        }
+        size_t offset = sizeof(C2Param) + desc.offset + fieldOffset;
+        if (offset > param->size()) {
+            ALOGD("%s: field @%zu outside param of size %zu - skipping",
+                    name.c_str(), offset, param->size());
+            continue;
+        }
         uint8_t *data = (uint8_t *)param + offset;
         C2FieldDescriptor::type_t fieldType = desc.fieldDesc->type();
         switch (fieldType) {
