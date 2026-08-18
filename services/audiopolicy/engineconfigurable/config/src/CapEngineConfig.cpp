@@ -101,7 +101,7 @@ ConversionResult<audio_policy_forced_cfg_t>
         case AudioPolicyForceUse::CommunicationDeviceCategory::WIRED_ACCESSORY:
             return AUDIO_POLICY_FORCE_WIRED_ACCESSORY;
         case AudioPolicyForceUse::CommunicationDeviceCategory::BT_ASHA:
-            return AUDIO_POLICY_FORCE_NONE;
+            return AUDIO_POLICY_FORCE_BT_ASHA;
     }
     return unexpected(BAD_VALUE);
 }
