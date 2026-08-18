@@ -221,7 +221,7 @@ status_t RingBufferConsumer::releaseOldestBufferLocked(size_t* pinnedFrames) {
             continue;
         }
 
-        if (find.mTimestamp < accIt->mTimestamp || accIt == end) {
+        if (accIt == end || find.mTimestamp < accIt->mTimestamp) {
             accIt = it;
         }
     }

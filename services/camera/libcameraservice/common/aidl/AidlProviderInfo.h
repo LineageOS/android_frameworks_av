@@ -153,15 +153,14 @@ struct AidlProviderInfo : public CameraProviderManager::ProviderInfo {
             const metadata_vendor_id_t , const std::string &,
             uint16_t ) override;
 
+    // Expects to have mManager->mInterfaceMutex locked
     virtual status_t reCacheConcurrentStreamingCameraIdsLocked() override;
 
-    //Expects to have mLock locked
-
+    // Expects to have mManager->mInterfaceMutex locked
     status_t getConcurrentCameraIdsInternalLocked(
         std::shared_ptr<aidl::android::hardware::camera::provider::ICameraProvider> &interface);
 
-    //expects to have mManager->mInterfaceMutex locked
-
+    // Expects to have mManager->mInterfaceMutex locked
     status_t convertToAidlHALStreamCombinationAndCameraIdsLocked(
         const std::vector<CameraIdAndSessionConfiguration> &cameraIdsAndSessionConfigs,
         const std::set<std::string>& perfClassPrimaryCameraIds,

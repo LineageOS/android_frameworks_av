@@ -103,7 +103,9 @@ AidlProviderInfo::AidlProviderInfo(
             const std::string &providerName,
             const std::string &providerInstance,
             CameraProviderManager *manager) :
-            CameraProviderManager::ProviderInfo(providerName, providerInstance, manager) {}
+            CameraProviderManager::ProviderInfo(
+                    providerName, providerInstance, manager, IPCTransport::AIDL) {
+}
 
 status_t AidlProviderInfo::initializeAidlProvider(
         std::shared_ptr<ICameraProvider>& interface, int64_t currentDeviceState) {
@@ -414,26 +416,56 @@ const std::shared_ptr<ICameraProvider> AidlProviderInfo::startProviderInterface(
             newStatus);
 };
 
-::ndk::ScopedAStatus AidlProviderInfo::cameraDeviceStatusChange(const std::string& cameraDeviceName,
-            HalDeviceStatusType newStatus) {
-    cameraDeviceStatusChangeInternal(cameraDeviceName, HalToFrameworkCameraDeviceStatus(newStatus));
+::ndk::ScopedAStatus AidlProviderInfo::cameraDeviceStatusChange(
+        const std::string& cameraDeviceName,
+        HalDeviceStatusType newStatus) {
+    // cameraDeviceStatusChange should have been oneway. But it's too late to
+    // change it now. Mimic a oneway call by dispatching the callback to a
+    // dedicated worker thread to preserve FIFO order and prevent blocking/deadlocks.
+    postCallback([thisWp = wp<AidlProviderInfo>(this), cameraDeviceName, newStatus]() {
+        sp<AidlProviderInfo> thisSp = thisWp.promote();
+        if (thisSp != nullptr) {
+            thisSp->cameraDeviceStatusChangeInternal(
+                    cameraDeviceName, HalToFrameworkCameraDeviceStatus(newStatus));
+        }
+    });
     return ::ndk::ScopedAStatus::ok();
 }
 
-::ndk::ScopedAStatus AidlProviderInfo::torchModeStatusChange(const std::string& cameraDeviceName,
-            aidl::android::hardware::camera::common::TorchModeStatus newStatus) {
-    torchModeStatusChangeInternal(cameraDeviceName, HalToFrameworkTorchModeStatus(newStatus));
+::ndk::ScopedAStatus AidlProviderInfo::torchModeStatusChange(
+        const std::string& cameraDeviceName,
+        aidl::android::hardware::camera::common::TorchModeStatus newStatus) {
+    // torchModeStatusChange should have been oneway. But it's too late to
+    // change it now. Mimic a oneway call by dispatching the callback to a
+    // dedicated worker thread to preserve FIFO order and prevent blocking/deadlocks.
+    postCallback([thisWp = wp<AidlProviderInfo>(this), cameraDeviceName, newStatus]() {
+        sp<AidlProviderInfo> thisSp = thisWp.promote();
+        if (thisSp != nullptr) {
+            thisSp->torchModeStatusChangeInternal(
+                    cameraDeviceName, HalToFrameworkTorchModeStatus(newStatus));
+        }
+    });
     return ::ndk::ScopedAStatus::ok();
-};
+}
 
 ::ndk::ScopedAStatus AidlProviderInfo::physicalCameraDeviceStatusChange(
-            const std::string& cameraDeviceName,
-            const std::string& physicalCameraDeviceName,
-            HalDeviceStatusType newStatus) {
-    physicalCameraDeviceStatusChangeInternal(cameraDeviceName, physicalCameraDeviceName,
-            HalToFrameworkCameraDeviceStatus(newStatus));
+        const std::string& cameraDeviceName,
+        const std::string& physicalCameraDeviceName,
+        HalDeviceStatusType newStatus) {
+    // physicalCameraDeviceStatusChange should have been oneway. But it's too late to
+    // change it now. Mimic a oneway call by dispatching the callback to a
+    // dedicated worker thread to preserve FIFO order and prevent blocking/deadlocks.
+    postCallback([thisWp = wp<AidlProviderInfo>(this), cameraDeviceName,
+                  physicalCameraDeviceName, newStatus]() {
+        sp<AidlProviderInfo> thisSp = thisWp.promote();
+        if (thisSp != nullptr) {
+            thisSp->physicalCameraDeviceStatusChangeInternal(
+                    cameraDeviceName, physicalCameraDeviceName,
+                    HalToFrameworkCameraDeviceStatus(newStatus));
+        }
+    });
     return ::ndk::ScopedAStatus::ok();
-};
+}
 
 std::unique_ptr<CameraProviderManager::ProviderInfo::DeviceInfo>
     AidlProviderInfo::initializeDeviceInfo(

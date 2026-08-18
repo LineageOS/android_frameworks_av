@@ -37,6 +37,10 @@
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
 #include <hidl/HidlBinderSupport.h>
+#include <chrono>
+#include <condition_variable>
+#include <mutex>
+#include <thread>
 #include <utility>
 
 using namespace android;
@@ -468,6 +472,8 @@ struct TestAidlInteractionProxy : public CameraProviderManager::AidlServiceInter
 };
 
 struct TestStatusListener : public CameraProviderManager::StatusListener {
+    std::mutex mLock;
+    std::condition_variable mCv;
     int mPhysicalCameraStatusChangeCount = 0;
 
     ~TestStatusListener() {}
@@ -476,13 +482,23 @@ struct TestStatusListener : public CameraProviderManager::StatusListener {
             CameraDeviceStatus) override {}
     void onDeviceStatusChanged(const std::string &, const std::string &,
             CameraDeviceStatus) override {
+        std::lock_guard<std::mutex> lock(mLock);
         mPhysicalCameraStatusChangeCount++;
+        mCv.notify_one();
     }
     void onTorchStatusChanged(const std::string &,
             TorchModeStatus) override {}
     void onTorchStatusChanged(const std::string &,
             TorchModeStatus, SystemCameraKind) override {}
     void onNewProviderRegistered() override {}
+
+    bool waitForPhysicalCameraStatusChange(int expectedCount = 1,
+            std::chrono::milliseconds timeout = std::chrono::milliseconds(2000)) {
+        std::unique_lock<std::mutex> lock(mLock);
+        return mCv.wait_for(lock, timeout, [this, expectedCount]() {
+            return mPhysicalCameraStatusChangeCount >= expectedCount;
+        });
+    }
 };
 
 TEST(CameraProviderManagerTest, InitializeDynamicDepthTest) {
@@ -841,9 +857,8 @@ TEST(CameraProviderManagerTest, BinderDeathRegistrationRaceTest) {
             "Unexpected amount of camera devices";
 }
 
-// Test that CameraProviderManager does not trigger
-// onDeviceStatusChanged(NOT_PRESENT) for physical camera before initialize()
-// returns.
+// Test that CameraProviderManager handles physical camera status change
+// callback during provider init.
 TEST(CameraProviderManagerTest, PhysicalCameraAvailabilityCallbackRaceTest) {
     std::vector<hardware::hidl_string> deviceNames;
     deviceNames.push_back("device@3.2/test/0");
@@ -875,8 +890,8 @@ TEST(CameraProviderManagerTest, PhysicalCameraAvailabilityCallbackRaceTest) {
     status_t res = providerManager->initialize(statusListener, &serviceProxy);
     ASSERT_EQ(res, OK) << "Unable to initialize provider manager";
 
-    ASSERT_EQ(statusListener->mPhysicalCameraStatusChangeCount, 0)
-            << "Unexpected physical camera status change callback upon provider init.";
+    ASSERT_TRUE(statusListener->waitForPhysicalCameraStatusChange(1))
+            << "Timed out waiting for physical camera status change callback.";
 
     std::unordered_map<std::string, std::set<std::string>> unavailablePhysicalIds;
     auto cameraIds = providerManager->getCameraDeviceIds(&unavailablePhysicalIds);
@@ -931,4 +946,98 @@ TEST(CameraProviderManagerTest, AidlVirtualCameraProviderDiscoveredOnInit) {
     std::vector<std::string> cameraIds = providerManager->getCameraDeviceIds(&unavailableDeviceIds);
 
     EXPECT_THAT(cameraIds, ElementsAre("123"));
+}
+
+TEST(CameraProviderManagerTest, DeviceStatusChangeRaceTest) {
+    sp<CameraProviderManager> providerManager = new CameraProviderManager();
+    sp<TestStatusListener> statusListener = new TestStatusListener();
+    TestAidlInteractionProxy aidlServiceProxy;
+    TestHidlInteractionProxy hidlServiceProxy;
+
+    status_t res = providerManager->initialize(statusListener,
+                                               &hidlServiceProxy, &aidlServiceProxy);
+    ASSERT_EQ(res, OK) << "Unable to initialize provider manager";
+
+    std::vector<std::string> cameraList = {"device@1.1/virtual/123"};
+
+    std::shared_ptr<TestAidlICameraProvider> aidlProvider =
+            ndk::SharedRefBase::make<TestAidlICameraProvider>(cameraList);
+    ndk::SpAIBinder spBinder = aidlProvider->asBinder();
+    AIBinder* aiBinder = spBinder.get();
+    aidlServiceProxy.setProvider(aidlProvider);
+    providerManager->onServiceRegistration(
+            String16("android.hardware.camera.provider.ICameraProvider/virtual/0"),
+            AIBinder_toPlatformBinder(aiBinder));
+
+    ASSERT_NE(aidlProvider->mCallback, nullptr);
+
+    std::atomic<bool> done{false};
+    std::thread readerThread([&]() {
+        while (!done) {
+            CameraMetadata characteristics;
+            providerManager->getCameraCharacteristics("123", false, &characteristics,
+                    CameraCompatibilityInfo());
+            int32_t strength;
+            providerManager->getTorchStrengthLevel("123", &strength);
+        }
+    });
+
+    for (int i = 0; i < 100; i++) {
+        aidlProvider->mCallback->cameraDeviceStatusChange(
+                "device@1.1/virtual/123",
+                aidl::android::hardware::camera::common::CameraDeviceStatus::NOT_PRESENT);
+        aidlProvider->mCallback->cameraDeviceStatusChange(
+                "device@1.1/virtual/123",
+                aidl::android::hardware::camera::common::CameraDeviceStatus::PRESENT);
+    }
+
+    done = true;
+    readerThread.join();
+}
+
+TEST(CameraProviderManagerTest, HidlDeviceStatusChangeRaceTest) {
+    sp<CameraProviderManager> providerManager = new CameraProviderManager();
+    sp<TestStatusListener> statusListener = new TestStatusListener();
+    TestAidlInteractionProxy aidlServiceProxy;
+    TestHidlInteractionProxy hidlServiceProxy;
+
+    std::vector<hardware::hidl_string> deviceNames = {"device@3.2/test/0"};
+    hardware::hidl_vec<common::V1_0::VendorTagSection> vendorSection;
+    android::hardware::hidl_vec<uint8_t> chars;
+    CameraMetadata meta(1, 0);
+    camera_metadata_t* metaBuffer = const_cast<camera_metadata_t*>(meta.getAndLock());
+    chars.setToExternal(reinterpret_cast<uint8_t*>(metaBuffer),
+            get_camera_metadata_size(metaBuffer));
+    sp<TestICameraProvider> hidlProvider =
+            new TestICameraProvider(deviceNames, vendorSection, chars);
+    hidlServiceProxy.setProvider(hidlProvider);
+
+    status_t res = providerManager->initialize(statusListener,
+                                               &hidlServiceProxy, &aidlServiceProxy);
+    ASSERT_EQ(res, OK) << "Unable to initialize provider manager";
+
+    ASSERT_NE(hidlProvider->mCallbacks, nullptr);
+
+    std::atomic<bool> done{false};
+    std::thread readerThread([&]() {
+        while (!done) {
+            CameraMetadata characteristics;
+            providerManager->getCameraCharacteristics("0", false, &characteristics,
+                    CameraCompatibilityInfo());
+            int32_t strength;
+            providerManager->getTorchStrengthLevel("0", &strength);
+        }
+    });
+
+    for (int i = 0; i < 100; i++) {
+        hidlProvider->mCallbacks->cameraDeviceStatusChange(
+                "device@3.2/test/0",
+                android::hardware::camera::common::V1_0::CameraDeviceStatus::NOT_PRESENT);
+        hidlProvider->mCallbacks->cameraDeviceStatusChange(
+                "device@3.2/test/0",
+                android::hardware::camera::common::V1_0::CameraDeviceStatus::PRESENT);
+    }
+
+    done = true;
+    readerThread.join();
 }
