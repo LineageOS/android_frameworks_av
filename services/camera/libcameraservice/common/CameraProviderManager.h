@@ -938,7 +938,7 @@ private:
     // events for lazy HALs
     std::pair<std::vector<std::string>, sp<ProviderInfo>>
         mExternalUsbDevicesForProvider;
-    sp<ProviderInfo> startExternalLazyProvider() const;
+    sp<ProviderInfo> startExternalLazyProviderLocked() const;
 
     status_t addHidlProviderLocked(const std::string& newProvider, bool preexisting = false);
 
@@ -987,7 +987,7 @@ private:
             std::vector<std::string>& normalDeviceIds,
             std::vector<std::string>& systemCameraDeviceIds) const;
 
-    status_t usbDeviceDetached(const std::string &usbDeviceId);
+    status_t usbDeviceDetachedLocked(const std::string &usbDeviceId);
 
     static bool isVirtualCameraHalEnabled();
 };

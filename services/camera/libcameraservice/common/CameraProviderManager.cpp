@@ -709,10 +709,8 @@ status_t CameraProviderManager::setUpVendorTags() {
     return OK;
 }
 
-sp<CameraProviderManager::ProviderInfo> CameraProviderManager::startExternalLazyProvider() const {
-    std::lock_guard<std::mutex> providerLock(mProviderLifecycleLock);
-    std::lock_guard<std::mutex> lock(mInterfaceMutex);
-
+sp<CameraProviderManager::ProviderInfo>
+        CameraProviderManager::startExternalLazyProviderLocked() const {
     for (const auto& providerInfo : mProviders) {
         if (providerInfo->isExternalLazyHAL()) {
             if (!providerInfo->successfullyStartedProviderInterface()) {
@@ -733,8 +731,10 @@ status_t CameraProviderManager::notifyUsbDeviceEvent(int32_t eventId,
 
     ALOGV("notifySystemEvent: %d usbDeviceId : %s", eventId, usbDeviceId.c_str());
 
+    std::lock_guard<std::mutex> providerLock(mProviderLifecycleLock);
+    std::lock_guard<std::mutex> lock(mInterfaceMutex);
     if (eventId == android::hardware::ICameraService::EVENT_USB_DEVICE_ATTACHED) {
-        sp<ProviderInfo> externalProvider = startExternalLazyProvider();
+        sp<ProviderInfo> externalProvider = startExternalLazyProviderLocked();
         if (externalProvider != nullptr) {
             auto usbDevices = mExternalUsbDevicesForProvider.first;
             usbDevices.push_back(usbDeviceId);
@@ -742,16 +742,13 @@ status_t CameraProviderManager::notifyUsbDeviceEvent(int32_t eventId,
         }
     } else if (eventId
           == android::hardware::ICameraService::EVENT_USB_DEVICE_DETACHED) {
-        usbDeviceDetached(usbDeviceId);
+        usbDeviceDetachedLocked(usbDeviceId);
     }
 
     return OK;
 }
 
-status_t CameraProviderManager::usbDeviceDetached(const std::string &usbDeviceId) {
-    std::lock_guard<std::mutex> providerLock(mProviderLifecycleLock);
-    std::lock_guard<std::mutex> interfaceLock(mInterfaceMutex);
-
+status_t CameraProviderManager::usbDeviceDetachedLocked(const std::string &usbDeviceId) {
     auto usbDevices = mExternalUsbDevicesForProvider.first;
     auto foundId = std::find(usbDevices.begin(), usbDevices.end(), usbDeviceId);
     if (foundId != usbDevices.end()) {
