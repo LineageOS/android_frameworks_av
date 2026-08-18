@@ -418,6 +418,8 @@ public:
     inline size_t size() const { return _mSize; }
 
     /// returns true iff the parameter is valid
+    // NOTE: We only validate against 0 as being invalid.
+    // TODO: Revisit if we should validate against sizes smaller than sizeof(C2Param).
     inline operator bool() const { return _mIndex.isValid() && _mSize > 0; }
 
     /// returns true iff the parameter is invalid
@@ -450,7 +452,7 @@ public:
         if (orig.size() == 0) {
             return nullptr;
         }
-        void *mem = ::operator new (orig.size());
+        void *mem = ::operator new (std::max(sizeof(C2Param), orig.size()));
         C2Param *param = new (mem) C2Param(orig.size(), orig._mIndex);
         param->updateFrom(orig);
         return std::unique_ptr<C2Param>(param);
