@@ -54,8 +54,10 @@ namespace android::mediametrics {
 static std::mutex sServiceMutex;
 static AIBinder_DeathRecipient *sServiceRecipient GUARDED_BY(sServiceMutex) = nullptr;
 static AIBinder_DeathRecipient *sManagerRecipient GUARDED_BY(sServiceMutex) = nullptr;
-static std::shared_ptr<IMediaMetricsService> sMediaMetricsService GUARDED_BY(sServiceMutex);
-static std::shared_ptr<IMediaMetricsManager> sMediaMetricsManager GUARDED_BY(sServiceMutex);
+[[clang::no_destroy]] static std::shared_ptr<IMediaMetricsService>
+        sMediaMetricsService GUARDED_BY(sServiceMutex);
+[[clang::no_destroy]] static std::shared_ptr<IMediaMetricsManager>
+        sMediaMetricsManager GUARDED_BY(sServiceMutex);
 static ::ndk::SpAIBinder sServiceBinder GUARDED_BY(sServiceMutex);
 static ::ndk::SpAIBinder sManagerBinder GUARDED_BY(sServiceMutex);
 

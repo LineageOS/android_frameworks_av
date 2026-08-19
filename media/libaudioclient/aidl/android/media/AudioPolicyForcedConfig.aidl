@@ -37,6 +37,5 @@ enum AudioPolicyForcedConfig {
     ENCODED_SURROUND_ALWAYS = 14,
     ENCODED_SURROUND_MANUAL = 15,
     BT_BLE = 16,
-    // TODO(b/517633395): Add ASHA force configuration to stable HAL definitions
     BT_ASHA = 17,
 }

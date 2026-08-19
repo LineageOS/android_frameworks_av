@@ -58,9 +58,7 @@ int32_t getDeviceId(const CameraMetadata& cameraInfo) {
 }
 
 bool isComposerOrTextureView(uint64_t usage) {
-    return (usage & (GRALLOC_USAGE_HW_COMPOSER | GRALLOC_USAGE_HW_TEXTURE)) &&
-            !(com::android::internal::camera::flags::controlled_by_app_for_cpu_readable() &&
-            (usage & GRALLOC_USAGE_SW_READ_MASK));
+    return (usage & (GRALLOC_USAGE_HW_COMPOSER | GRALLOC_USAGE_HW_TEXTURE));
 }
 
 RunThreadWithRealtimePriority::RunThreadWithRealtimePriority(int tid)

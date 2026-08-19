@@ -1383,4 +1383,149 @@ TEST_F(C2BufferTest, MappingTagRegistryTest) {
     C2LinearBufferMapperRegistry::GetInstance().UnregisterMappingRoutines(tag);
 }
 
+/**
+ * GenericMockLinearAllocation simulates a non-ION, non-DMA-BUF linear allocation (such as
+ * ashmem, gralloc 1D linear buffer, or an external vendor allocator) where handle() does
+ * not match C2AllocatorIon or C2DmaBufAllocator handles.
+ *
+ * This enables verification of the direct mAllocation->map() fallback in _C2Block1DImpl,
+ * custom mapper rejection when mappingTag != 0, and null allocation protection.
+ */
+class GenericMockLinearAllocation : public C2LinearAllocation {
+public:
+    explicit GenericMockLinearAllocation(size_t capacity)
+        : C2LinearAllocation(capacity),
+          mBuffer(new uint8_t[capacity]()),
+          mMapCount(0),
+          mUnmapCount(0) {}
+
+    GenericMockLinearAllocation(const GenericMockLinearAllocation &) = delete;
+    GenericMockLinearAllocation &operator=(const GenericMockLinearAllocation &) = delete;
+
+    virtual ~GenericMockLinearAllocation() override {
+        delete[] mBuffer;
+    }
+
+    virtual c2_status_t map(
+            size_t offset, size_t size, C2MemoryUsage usage, C2Fence *fence,
+            void **addr) override {
+        (void)usage;
+        (void)fence;
+        if (!addr || offset > capacity() || size > capacity() - offset) {
+            return C2_BAD_VALUE;
+        }
+        *addr = mBuffer + offset;
+        mMapCount++;
+        return C2_OK;
+    }
+
+    virtual c2_status_t unmap(void *addr, size_t size, C2Fence *fence) override {
+        (void)addr;
+        (void)size;
+        (void)fence;
+        mUnmapCount++;
+        return C2_OK;
+    }
+
+    virtual bool equals(const std::shared_ptr<C2LinearAllocation> &other) const override {
+        return other.get() == this;
+    }
+
+    virtual const C2Handle *handle() const override {
+        // Return nullptr to ensure neither ION nor DMA-BUF handles are matched
+        return nullptr;
+    }
+
+    virtual C2Allocator::id_t getAllocatorId() const override {
+        return C2Allocator::BAD_ID;
+    }
+
+    int mapCount() const { return mMapCount; }
+    int unmapCount() const { return mUnmapCount; }
+
+private:
+    uint8_t *mBuffer;
+    int mMapCount;
+    int mUnmapCount;
+};
+
+/**
+ * Tests mapping behavior for generic (non-ION, non-DMA-BUF) linear allocations.
+ *
+ * Verifies:
+ * 1. mapWriteView fallback: mappingTag == 0 routes to mAllocation->map().
+ * 2. mapWriteView mappingTag validation: mappingTag != 0 fails with C2_BAD_VALUE since
+ *    generic allocations do not support custom mapper registry routines.
+ * 3. mapReadView fallback: mappingTag == 0 routes to mAllocation->map().
+ * 4. mapReadView mappingTag validation: mappingTag != 0 fails with C2_BAD_VALUE.
+ * 5. Null allocation safety: map() on a block with null allocation returns C2_BAD_VALUE.
+ */
+TEST_F(C2BufferTest, GenericLinearAllocationMappingTest) {
+    constexpr size_t kCapacity = 1024u;
+    std::shared_ptr<GenericMockLinearAllocation> alloc =
+            std::make_shared<GenericMockLinearAllocation>(kCapacity);
+
+    std::shared_ptr<C2LinearBlock> block = _C2BlockFactory::CreateLinearBlock(alloc);
+    ASSERT_TRUE(block != nullptr);
+
+    // 1. Test WriteView mapping with default mappingTag == 0 (executes
+    // mapWriteView -> mAllocation->map fallback)
+    {
+        C2Acquirable<C2WriteView> wView =
+                _C2BlockFactory::MapLinearWithMapper(block, 0);
+        ASSERT_EQ(C2_OK, wView.get().error());
+        EXPECT_EQ(1, alloc->mapCount());
+        uint8_t *data = wView.get().data();
+        ASSERT_TRUE(data != nullptr);
+        data[0] = 0x5A;
+    }
+    EXPECT_EQ(1, alloc->unmapCount());
+
+    // 2. Test WriteView mapping with mappingTag != 0 (should fail fast with C2_BAD_VALUE)
+    {
+        uint32_t customTag = 1234u;
+        C2Acquirable<C2WriteView> wViewCustom =
+                _C2BlockFactory::MapLinearWithMapper(block, customTag);
+        EXPECT_EQ(C2_BAD_VALUE, wViewCustom.get().error());
+    }
+
+    // 3. Test ReadView mapping with default mappingTag == 0 (executes mAllocation->map fallback)
+    C2ConstLinearBlock constBlock = block->share(0, kCapacity, C2Fence());
+    {
+        C2Acquirable<C2ReadView> rView = constBlock.map();
+        ASSERT_EQ(C2_OK, rView.get().error());
+        EXPECT_EQ(2, alloc->mapCount());
+        const uint8_t *data = rView.get().data();
+        ASSERT_TRUE(data != nullptr);
+        EXPECT_EQ(0x5A, data[0]);
+    }
+    EXPECT_EQ(2, alloc->unmapCount());
+
+    // 4. Test ReadView mapping with mappingTag != 0 (should fail fast with C2_BAD_VALUE)
+    {
+        uint32_t customTag = 1234u;
+        C2Acquirable<C2ReadView> rViewCustom =
+                _C2BlockFactory::MapConstLinearWithMapper(constBlock, customTag);
+        EXPECT_EQ(C2_BAD_VALUE, rViewCustom.get().error());
+    }
+
+    // 5. Test Null Allocation / Block Guard
+    {
+        std::shared_ptr<C2LinearAllocation> nullAlloc;
+        std::shared_ptr<C2LinearBlock> blockWithNullAlloc =
+                _C2BlockFactory::CreateLinearBlock(nullAlloc);
+        ASSERT_NE(nullptr, blockWithNullAlloc);
+
+        C2Acquirable<C2WriteView> wViewNull =
+                _C2BlockFactory::MapLinearWithMapper(blockWithNullAlloc, 0);
+        EXPECT_EQ(C2_BAD_VALUE, wViewNull.get().error());
+
+        C2ConstLinearBlock constBlockWithNullAlloc =
+                blockWithNullAlloc->share(0, 0, C2Fence());
+        C2Acquirable<C2ReadView> rViewNull =
+                _C2BlockFactory::MapConstLinearWithMapper(constBlockWithNullAlloc, 0);
+        EXPECT_EQ(C2_BAD_VALUE, rViewNull.get().error());
+    }
+}
+
 } // namespace android

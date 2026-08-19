@@ -17,6 +17,7 @@ cc_library_shared {
 
     srcs: [
         "AudioPolicyManager.cpp",
+        "AudioRoutingCacheImpl.cpp",
         "EngineLibrary.cpp",
     ],
 

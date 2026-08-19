@@ -18,7 +18,6 @@
 #define LOG_TAG "C2SoftApvEnc"
 #include <log/log.h>
 
-#include <android_media_swcodec_flags.h>
 
 #include <media/hardware/VideoAPI.h>
 #include <media/stagefright/MediaDefs.h>
@@ -90,16 +89,14 @@ class C2SoftApvEnc::IntfImpl : public SimpleInterface<void>::BaseParams {
                              .withFields({C2F(mBitrate, value).inRange(512000, 240000000)})
                              .withSetter(BitrateSetter)
                              .build());
-        if (android::media::swcodec::flags::apv_software_codec_cq()) {
-            addParameter(DefineParam(mBitrateMode, C2_PARAMKEY_BITRATE_MODE)
-                             .withDefault(new C2StreamBitrateModeTuning::output(
-                                     0u, C2Config::BITRATE_VARIABLE))
-                             .withFields({C2F(mBitrateMode, value).oneOf({
-                                     C2Config::BITRATE_VARIABLE,
-                                     C2Config::BITRATE_IGNORE})})
-                             .withSetter(Setter<decltype(*mBitrateMode)>::StrictValueWithNoDeps)
-                             .build());
-        }
+        addParameter(DefineParam(mBitrateMode, C2_PARAMKEY_BITRATE_MODE)
+                         .withDefault(new C2StreamBitrateModeTuning::output(
+                                 0u, C2Config::BITRATE_VARIABLE))
+                         .withFields({C2F(mBitrateMode, value).oneOf({
+                                 C2Config::BITRATE_VARIABLE,
+                                 C2Config::BITRATE_IGNORE})})
+                         .withSetter(Setter<decltype(*mBitrateMode)>::StrictValueWithNoDeps)
+                         .build());
 
         addParameter(DefineParam(mFrameRate, C2_PARAMKEY_FRAME_RATE)
                              .withDefault(new C2StreamFrameRateInfo::output(0u, 15.))
@@ -994,24 +991,22 @@ void C2SoftApvEnc::setParams(oapve_param_t& param) {
     param.profile_idc = mIntf->getProfile_l();
     param.level_idc = mIntf->getLevel_l();
 
-    if (android::media::swcodec::flags::apv_software_codec_cq()) {
-        if (mBitrateMode->value == C2Config::BITRATE_VARIABLE &&
-            mQuality->value == 0 && mBitrate->value == 512000) {
-            mQuality->value = 90;
-        }
+    if (mBitrateMode->value == C2Config::BITRATE_VARIABLE &&
+        mQuality->value == 0 && mBitrate->value == 512000) {
+        mQuality->value = 90;
+    }
 
-        if (mQuality->value > 0) {
-            int32_t family = mQuality->value <= 70 ? OAPV_FAMILY_422_LQ :
-                        mQuality->value <= 80 ? OAPV_FAMILY_422_SQ :
-                        mQuality->value <= 90 ? OAPV_FAMILY_422_HQ :
-                        OAPV_FAMILY_444_UQ;
-            int32_t familyBitrate;
-            oapve_family_bitrate(family, param.w, param.h,
-                        param.fps_num, param.fps_den, &familyBitrate);
-            param.bitrate = familyBitrate;
-            param.band_idc = family - 1;
-            param.level_idc = OAPVE_PARAM_LEVEL_IDC_AUTO;
-        }
+    if (mQuality->value > 0) {
+        int32_t family = mQuality->value <= 70 ? OAPV_FAMILY_422_LQ :
+                    mQuality->value <= 80 ? OAPV_FAMILY_422_SQ :
+                    mQuality->value <= 90 ? OAPV_FAMILY_422_HQ :
+                    OAPV_FAMILY_444_UQ;
+        int32_t familyBitrate;
+        oapve_family_bitrate(family, param.w, param.h,
+                    param.fps_num, param.fps_den, &familyBitrate);
+        param.bitrate = familyBitrate;
+        param.band_idc = family - 1;
+        param.level_idc = OAPVE_PARAM_LEVEL_IDC_AUTO;
     }
 
     mColorAspects = mIntf->getColorAspects_l();

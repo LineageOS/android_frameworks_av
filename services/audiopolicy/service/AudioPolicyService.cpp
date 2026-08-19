@@ -34,21 +34,41 @@
 #include <utils/threads.h>
 #include "AudioRecordClient.h"
 #include "AudioPolicyService.h"
+
+#include <dlfcn.h>
+#include <sys/mman.h>
+#include <sys/time.h>
+
+#include <cstdint>
+
+#include <AudioPolicyConfig.h>
+#include <AudioPolicyManager.h>
+#include <android/sharedmem.h>
+#include <audio_utils/clock.h>
+#include <binder/IPCThreadState.h>
+#include <binder/IResultReceiver.h>
+#include <binder/IServiceManager.h>
+#include <binder/PermissionController.h>
+#include <com_android_media_audio.h>
+#include <cutils/properties.h>
+#include <fcntl.h>
 #include <hardware_legacy/power.h>
+#include <log/log.h>
 #include <media/AidlConversion.h>
 #include <media/AudioEffect.h>
 #include <media/AudioParameter.h>
 #include <mediautils/MethodStatistics.h>
 #include <mediautils/TimeCheck.h>
 #include <sensorprivacy/SensorPrivacyManager.h>
-
 #include <system/audio.h>
 #include <system/audio_policy.h>
-#include <AudioPolicyConfig.h>
-#include <AudioPolicyManager.h>
+#include <utils/String16.h>
+#include <utils/threads.h>
 
-#include <com_android_media_audio.h>
 #include <com_android_media_audioserver.h>
+#include "AudioRecordClient.h"
+#include "AudioRoutingCache.h"
+#include "Configuration.h"
 
 namespace android {
 using binder::Status;
@@ -301,6 +321,22 @@ void AudioPolicyService::onFirstRef()
 
         loadAudioPolicyManager();
         mAudioPolicyManager = mCreateAudioPolicyManager(mAudioPolicyClient);
+
+        if (mAudioPolicyManager != nullptr
+                && com::android::media::audio::audio_service_routing_cache_shared_memory()) {
+            mRoutingCacheFd.reset(
+                    ASharedMemory_create("AudioRoutingCache",
+                                         sizeof(AudioRoutingStateQueueLayout)));
+            if (mRoutingCacheFd.get() >= 0) {
+                ASharedMemory_setProt(mRoutingCacheFd.get(), PROT_READ | PROT_WRITE);
+                mAudioPolicyManager->initRoutingCache(mRoutingCacheFd.get());
+                if (fcntl(mRoutingCacheFd.get(), F_ADD_SEALS, F_SEAL_FUTURE_WRITE) == -1) {
+                    ALOGW("%s: Failed to seal routing cache: %s", __func__, strerror(errno));
+                }
+            } else {
+                ALOGE("%s: Failed to create ashmem region: %s", __func__, strerror(errno));
+            }
+        }
     }
 
     // load audio processing modules

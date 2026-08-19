@@ -5,6 +5,7 @@ package {
     // to get the below license kinds:
     //   SPDX-license-identifier-Apache-2.0
     default_applicable_licenses: ["frameworks_av_license"],
+    default_team: "trendy_team_android_media_reliability",
 }
 
 cc_test {
@@ -39,5 +40,33 @@ cc_test {
 
     srcs: [
         "mediametrics_tests.cpp",
+    ],
+}
+
+cc_test {
+    name: "mediametrics_exit_test",
+    test_suites: ["device-tests"],
+    compile_multilib: "first",
+
+    include_dirs: [
+        "frameworks/av/services/mediametrics",
+    ],
+
+    shared_libs: [
+        "libbinder_ndk",
+        "liblog",
+        "libmediametrics",
+        "libmediametricsservice",
+        "libmediautils",
+        "libutils",
+        // the media.metrics native aidl
+        "mediametricsservice-aidl-V1-ndk",
+        // the media_metrics java/system server
+        "media_metrics_aidl_interface-V1-ndk",
+        "packagemanager_aidl-cpp",
+    ],
+
+    srcs: [
+        "mediametrics_exit_test.cpp",
     ],
 }

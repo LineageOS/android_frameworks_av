@@ -315,16 +315,6 @@ flag {
 
 flag {
     namespace: "camera_platform"
-    name: "controlled_by_app_for_cpu_readable"
-    description: "Do not set controlledByApp to true if the BufferQueue is CPU readable"
-    bug: "333909311"
-    metadata {
-        purpose: PURPOSE_BUGFIX
-    }
-}
-
-flag {
-    namespace: "camera_platform"
     name: "camera1_disable"
     description: "Disable camera1 API for apps targeting SDK 37 or higher"
     bug: "505036448"

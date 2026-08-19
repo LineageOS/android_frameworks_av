@@ -335,3 +335,88 @@ TEST(AMessage_tests, postUnique_withNullToken_returnsInvalidArgument) {
   sp<AMessage> msg = new AMessage(0, mockHandler);
   EXPECT_EQ(msg->postUnique(nullptr, 0), -EINVAL);
 }
+
+// Test Small String Optimization (SSO) for keys in AMessage.
+// This test exercises different key lengths to verify that both inline storage (short keys)
+// and heap storage (long keys) work correctly.
+TEST(AMessage_tests, ssoKeys) {
+  sp<AMessage> msg = new AMessage();
+
+  // Helper to generate a string of specific length
+  auto make_key = [](size_t len) {
+      return std::string(len, 'a');
+  };
+
+  std::string shortKey1 = "";
+  std::string shortKey2 = "a";
+  std::string shortKey3 = "abcdefghijklmno"; // 15 chars (max local is 15 + \0 = 16 bytes)
+  std::string longKey1 = "abcdefghijklmnop";  // 16 chars (triggers heap allocation)
+  std::string longKey2 = make_key(100);
+  std::string longKey3 = make_key(300);       // Longer key
+
+  // Set values using different key lengths to test allocation paths
+  msg->setInt32(shortKey1.c_str(), 1);
+  msg->setInt32(shortKey2.c_str(), 2);
+  msg->setInt32(shortKey3.c_str(), 3);
+  msg->setInt32(longKey1.c_str(), 4);
+  msg->setInt32(longKey2.c_str(), 5);
+  msg->setInt32(longKey3.c_str(), 6);
+
+  // Verify we can find them and retrieve correct values
+  int32_t val;
+  EXPECT_TRUE(msg->findInt32(shortKey1.c_str(), &val)); EXPECT_EQ(1, val);
+  EXPECT_TRUE(msg->findInt32(shortKey2.c_str(), &val)); EXPECT_EQ(2, val);
+  EXPECT_TRUE(msg->findInt32(shortKey3.c_str(), &val)); EXPECT_EQ(3, val);
+  EXPECT_TRUE(msg->findInt32(longKey1.c_str(), &val));  EXPECT_EQ(4, val);
+  EXPECT_TRUE(msg->findInt32(longKey2.c_str(), &val));  EXPECT_EQ(5, val);
+  EXPECT_TRUE(msg->findInt32(longKey3.c_str(), &val));  EXPECT_EQ(6, val);
+
+  // Verify entry count
+  EXPECT_EQ(6, msg->countEntries());
+
+  // Test dup() - verifies deep copy of heap keys and correct copy of local keys
+  sp<AMessage> dupMsg = msg->dup();
+  EXPECT_EQ(6, dupMsg->countEntries());
+  EXPECT_TRUE(dupMsg->findInt32(shortKey1.c_str(), &val)); EXPECT_EQ(1, val);
+  EXPECT_TRUE(dupMsg->findInt32(shortKey2.c_str(), &val)); EXPECT_EQ(2, val);
+  EXPECT_TRUE(dupMsg->findInt32(shortKey3.c_str(), &val)); EXPECT_EQ(3, val);
+  EXPECT_TRUE(dupMsg->findInt32(longKey1.c_str(), &val));  EXPECT_EQ(4, val);
+  EXPECT_TRUE(dupMsg->findInt32(longKey2.c_str(), &val));  EXPECT_EQ(5, val);
+  EXPECT_TRUE(dupMsg->findInt32(longKey3.c_str(), &val));  EXPECT_EQ(6, val);
+
+  // Modify original, verify dup is unaffected (ensures no shared pointers)
+  msg->setInt32(shortKey3.c_str(), 33);
+  msg->setInt32(longKey1.c_str(), 44);
+  msg->setInt32(longKey3.c_str(), 66);
+
+  EXPECT_TRUE(dupMsg->findInt32(shortKey3.c_str(), &val)); EXPECT_EQ(3, val);
+  EXPECT_TRUE(dupMsg->findInt32(longKey1.c_str(), &val));  EXPECT_EQ(4, val);
+  EXPECT_TRUE(dupMsg->findInt32(longKey3.c_str(), &val));  EXPECT_EQ(6, val);
+
+  // Test setEntryNameAt (renaming) - exercises transition between local/heap storage
+  // Rename short to short
+  EXPECT_EQ(OK, dupMsg->setEntryNameAt(dupMsg->findEntryByName(shortKey2.c_str()), "b"));
+  EXPECT_TRUE(dupMsg->findInt32("b", &val)); EXPECT_EQ(2, val);
+  EXPECT_FALSE(dupMsg->findInt32(shortKey2.c_str(), &val));
+
+  // Rename short to long (promotes to heap)
+  std::string newLong = "new_long_key_name";
+  EXPECT_EQ(OK, dupMsg->setEntryNameAt(dupMsg->findEntryByName("b"), newLong.c_str()));
+  EXPECT_TRUE(dupMsg->findInt32(newLong.c_str(), &val)); EXPECT_EQ(2, val);
+
+  // Rename long to short (demotes to local)
+  EXPECT_EQ(OK, dupMsg->setEntryNameAt(dupMsg->findEntryByName(longKey1.c_str()), "c"));
+  EXPECT_TRUE(dupMsg->findInt32("c", &val)); EXPECT_EQ(4, val);
+  EXPECT_FALSE(dupMsg->findInt32(longKey1.c_str(), &val));
+
+  // Test remove - verifies correct deallocation
+  EXPECT_EQ(OK, dupMsg->removeEntryByName("c"));
+  EXPECT_FALSE(dupMsg->findInt32("c", &val));
+  EXPECT_EQ(OK, dupMsg->removeEntryByName(newLong.c_str()));
+  EXPECT_FALSE(dupMsg->findInt32(newLong.c_str(), &val));
+}
+
+TEST(AMessage_tests, configCheck) {
+    sp<AMessage> msg = new AMessage();
+    EXPECT_TRUE(msg->isSsoEnabled());
+}

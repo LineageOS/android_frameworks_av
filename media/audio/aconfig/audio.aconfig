@@ -168,16 +168,6 @@ flag {
 }
 
 flag {
-    name: "persist_mode_assistant_volume_cache"
-    namespace: "media_audio"
-    description: "Persist the cached STREAM_ASSISTANT volume during MODE_ASSISTANT_CONVERSATION"
-    bug: "490036136"
-    metadata {
-        purpose: PURPOSE_BUGFIX
-    }
-}
-
-flag {
     name: "ring_my_car"
     namespace: "media_audio"
     description:
@@ -198,13 +188,6 @@ flag {
     namespace: "media_audio"
     description: "Enable spatializer upmix"
     bug: "323985367"
-}
-
-flag {
-    name: "standard_volume_range_apm"
-    namespace: "media_audio"
-    description: "APM uses a standard volume range of 0/1 - 100."
-    bug: "439681541"
 }
 
 flag {

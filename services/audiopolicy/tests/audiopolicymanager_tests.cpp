@@ -19,6 +19,7 @@
 #include <set>
 #include <string>
 #include <sys/wait.h>
+#include <sys/mman.h>
 #include <unistd.h>
 
 #include <gtest/gtest.h>
@@ -28,10 +29,12 @@
 #include <Serializer.h>
 #include <android-base/file.h>
 #include <android-base/properties.h>
+#include <android-base/unique_fd.h>
 #include <android/content/AttributionSourceState.h>
 #include <android_media_audiopolicy.h>
 #include <com_android_media_audio.h>
 #include <com_android_media_audioserver.h>
+#include <cutils/ashmem.h>
 #include <cutils/multiuser.h>
 #include <cutils/properties.h>
 #include <flag_macros.h>
@@ -49,6 +52,7 @@
 #include "AudioPolicyTestClient.h"
 #include "AudioPolicyTestManager.h"
 #include "AudioAidlTestConfigs.h"
+#include "AudioRoutingCache.h"
 #include "test_execution_tracer.h"
 #include "AudioAidlTestConstants.h"
 #include "IOProfile.h"
@@ -435,6 +439,7 @@ class AudioPolicyManagerTest : public testing::Test {
     sp<AudioPolicyConfig> mConfig;
     std::unique_ptr<AudioPolicyManagerTestClient> mClient;
     std::unique_ptr<AudioPolicyTestManager> mManager;
+    ::android::base::unique_fd mRoutingCacheFd;
 
     static const std::string sTestEngineConfig;
 };
@@ -447,6 +452,13 @@ void AudioPolicyManagerTest::SetUp() {
     ASSERT_NO_FATAL_FAILURE(SetUpManagerConfig());  // Subclasses may want to customize the config.
     mManager.reset(new AudioPolicyTestManager(mConfig, mClient.get(), getEngineConfigFilePath()));
     ASSERT_EQ(NO_ERROR, mManager->initialize());
+    mRoutingCacheFd.reset(
+            ashmem_create_region("AudioRoutingCache",
+                                 sizeof(AudioRoutingStateQueueLayout)));
+    if (mRoutingCacheFd.get() >= 0) {
+        ashmem_set_prot_region(mRoutingCacheFd.get(), PROT_READ | PROT_WRITE);
+        mManager->initRoutingCache(mRoutingCacheFd.get());
+    }
     ASSERT_EQ(NO_ERROR, mManager->initCheck());
 }
 
@@ -6794,6 +6806,94 @@ TEST_F(AudioPolicyManagerTestWithConfigurationFile, StopSourceWithSharedPreferre
               mManager->setDeviceConnectionState(AUDIO_DEVICE_OUT_USB_HEADSET,
                                                  AUDIO_POLICY_DEVICE_STATE_UNAVAILABLE,
                                                  address.c_str(), "", AUDIO_FORMAT_DEFAULT));
+}
+
+TEST_F(AudioPolicyManagerTest, AudioRoutingCacheSharedMemory) {
+    if (!com::android::media::audio::audio_service_routing_cache_shared_memory()) {
+        GTEST_SKIP() << "Routing cache feature disabled";
+    }
+
+    int fd = mRoutingCacheFd.get();
+    ASSERT_GE(fd, 0) << "Valid file descriptor expected for routing cache";
+
+    constexpr size_t size = sizeof(AudioRoutingStateQueue) * 2;
+    void *mappedAddr = mmap(nullptr, size, PROT_READ, MAP_SHARED, fd, 0);
+    ASSERT_NE(mappedAddr, MAP_FAILED) << "mmap should succeed";
+
+    auto *queue = static_cast<AudioRoutingStateQueue*>(mappedAddr);
+    auto *queueForVolume = queue + 1;
+
+    uint32_t activeIdx = queue->activeIndex.load();
+    uint32_t activeIdxVol = queueForVolume->activeIndex.load();
+
+    auto* cache = &queue->data[activeIdx];
+    auto* cacheForVolume = &queueForVolume->data[activeIdxVol];
+
+    EXPECT_EQ(queue->magic, AudioRoutingStateQueue::kMagic);
+    EXPECT_EQ(queue->version, AudioRoutingStateQueue::kVersion);
+    EXPECT_GT(cache->numCachedAttributes, 0u);
+    EXPECT_LE(cache->numCachedAttributes, kMaxCachedAttributes);
+
+    EXPECT_EQ(queueForVolume->magic, AudioRoutingStateQueue::kMagic);
+    EXPECT_EQ(queueForVolume->version, AudioRoutingStateQueue::kVersion);
+    EXPECT_GT(cacheForVolume->numCachedAttributes, 0u);
+    EXPECT_LE(cacheForVolume->numCachedAttributes, kMaxCachedAttributes);
+
+    bool foundValidAttr = false;
+    for (uint32_t i = 0; i < cache->numCachedAttributes; i++) {
+        const AudioAttributeCache& aac = cache->attributes[i];
+        if (aac.attr.usage != 0 || aac.attr.content_type != 0 || aac.attr.flags != 0) {
+            foundValidAttr = true;
+        }
+        EXPECT_LE(aac.numDevices, kMaxDevicesPerAttribute);
+    }
+    EXPECT_TRUE(foundValidAttr);
+
+    munmap(mappedAddr, size);
+}
+
+TEST_F(AudioPolicyManagerTest, AudioRoutingCacheReadWrite) {
+    if (!com::android::media::audio::audio_service_routing_cache_shared_memory()) {
+        GTEST_SKIP() << "Routing cache feature disabled";
+    }
+
+    int fd = mRoutingCacheFd.get();
+    ASSERT_GE(fd, 0) << "Valid file descriptor expected for routing cache";
+
+    constexpr size_t size = sizeof(AudioRoutingStateQueue) * 2;
+    void *mappedAddr = mmap(nullptr, size, PROT_READ, MAP_SHARED, fd, 0);
+    ASSERT_NE(mappedAddr, MAP_FAILED) << "mmap should succeed";
+
+    auto *queue = static_cast<AudioRoutingStateQueue*>(mappedAddr);
+    auto *queueForVolume = queue + 1;
+
+    // Initial read
+    uint32_t activeIdx = queue->activeIndex.load();
+    uint64_t initialSeq = queue->data[activeIdx].sequenceLock.read_begin();
+    EXPECT_EQ(initialSeq % 2, 0u); // Sequence number should be even at rest
+
+    // Force an update to trigger a write sequence
+    mManager->updateRoutingCache();
+
+    // Validate active index and sequence lock advanced
+    uint32_t newActiveIdx = queue->activeIndex.load();
+    EXPECT_NE(newActiveIdx, activeIdx);
+
+    uint64_t updatedSeq = queue->data[newActiveIdx].sequenceLock.read_begin();
+    EXPECT_EQ(updatedSeq % 2, 0u); // Sequence number should be even after write
+
+    // Use the helper read method
+    auto localEntries = queue->read();
+    ASSERT_TRUE(localEntries.has_value());
+    EXPECT_EQ(localEntries->size(), queue->data[newActiveIdx].numCachedAttributes);
+
+    auto localEntriesForVolume = queueForVolume->read();
+    ASSERT_TRUE(localEntriesForVolume.has_value());
+    uint32_t newActiveIdxVol = queueForVolume->activeIndex.load();
+    EXPECT_EQ(localEntriesForVolume->size(),
+              queueForVolume->data[newActiveIdxVol].numCachedAttributes);
+
+    munmap(mappedAddr, size);
 }
 
 int main(int argc, char** argv) {
