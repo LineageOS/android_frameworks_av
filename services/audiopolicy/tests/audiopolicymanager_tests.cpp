@@ -4611,6 +4611,122 @@ TEST_F(AudioPolicyManagerPhoneTest, VibrationUsagesMapToTtsStrategy) {
     }
 }
 
+TEST_F(AudioPolicyManagerPhoneTest, IdleVoipOutputDoesNotForceRepatchingInNormalMode) {
+    mManager->setPhoneState(AUDIO_MODE_IN_COMMUNICATION);
+
+    audio_attributes_t callAttr = AUDIO_ATTRIBUTES_INITIALIZER;
+    callAttr.content_type = AUDIO_CONTENT_TYPE_SPEECH;
+    callAttr.usage = AUDIO_USAGE_VOICE_COMMUNICATION;
+
+    audio_io_handle_t output = AUDIO_IO_HANDLE_NONE;
+    audio_port_handle_t portId = AUDIO_PORT_HANDLE_NONE;
+    DeviceIdVector selectedDeviceIds;
+
+    ASSERT_NO_FATAL_FAILURE(getOutputForAttr(&selectedDeviceIds,
+                                             AUDIO_FORMAT_PCM_16_BIT,
+                                             AUDIO_CHANNEL_OUT_STEREO,
+                                             k48000SamplingRate,
+                                             AUDIO_OUTPUT_FLAG_VOIP_RX,
+                                             &output,
+                                             &portId,
+                                             callAttr,
+                                             AUDIO_SESSION_NONE));
+
+    float volume;
+    bool muted;
+    ASSERT_EQ(NO_ERROR, mManager->startOutput(portId, &volume, &muted));
+    const auto outputDesc = mManager->getOutputs().valueFor(output);
+    ASSERT_NE(nullptr, outputDesc);
+    const audio_patch_handle_t initialPatchHandle = outputDesc->getPatchHandle();
+    EXPECT_NE(AUDIO_PATCH_HANDLE_NONE, initialPatchHandle);
+    EXPECT_EQ(1u, outputDesc->devices().size());
+    EXPECT_TRUE(outputDesc->devices().containsDeviceWithType(AUDIO_DEVICE_OUT_EARPIECE));
+
+    // Stop output (becomes idle)
+    ASSERT_EQ(NO_ERROR, mManager->stopOutput(portId));
+    EXPECT_FALSE(outputDesc->isActive());
+
+    const size_t patchUpdateCountBefore = mClient->getAudioPortListUpdateCount();
+
+    // Transition phone state back to NORMAL mode
+    mManager->setPhoneState(AUDIO_MODE_NORMAL);
+
+    // Verify that because the output is idle and target device is unchanged,
+    // no new audio patch was forced and the routed device remains exclusively earpiece
+    EXPECT_EQ(patchUpdateCountBefore, mClient->getAudioPortListUpdateCount());
+    EXPECT_EQ(initialPatchHandle, outputDesc->getPatchHandle());
+    EXPECT_EQ(1u, outputDesc->devices().size());
+    EXPECT_TRUE(outputDesc->devices().containsDeviceWithType(AUDIO_DEVICE_OUT_EARPIECE));
+
+    mManager->releaseOutput(portId);
+}
+
+TEST_F(AudioPolicyManagerPhoneTest,
+       IdleScoOutputClearsPreferredRoleAndTransitionsToNormalMode) {
+    const std::string kScoAddress = "00:11:22:33:44:55";
+    const std::string kScoName = "BT SCO Headset";
+    ASSERT_EQ(NO_ERROR, mManager->setDeviceConnectionState(
+            AUDIO_DEVICE_OUT_BLUETOOTH_SCO_HEADSET, AUDIO_POLICY_DEVICE_STATE_AVAILABLE,
+            kScoAddress.c_str(), kScoName.c_str(), AUDIO_FORMAT_DEFAULT));
+
+    const product_strategy_t phoneStrategy =
+            mManager->getStrategyForStream(AUDIO_STREAM_VOICE_CALL, 0);
+    const AudioDeviceTypeAddrVector preferredDevices = {
+            AudioDeviceTypeAddr(AUDIO_DEVICE_OUT_BLUETOOTH_SCO_HEADSET, kScoAddress)};
+    ASSERT_EQ(NO_ERROR, mManager->setDevicesRoleForStrategy(
+            phoneStrategy, DEVICE_ROLE_PREFERRED, preferredDevices));
+
+    mManager->setPhoneState(AUDIO_MODE_IN_COMMUNICATION);
+
+    audio_attributes_t callAttr = AUDIO_ATTRIBUTES_INITIALIZER;
+    callAttr.content_type = AUDIO_CONTENT_TYPE_SPEECH;
+    callAttr.usage = AUDIO_USAGE_VOICE_COMMUNICATION;
+
+    audio_io_handle_t output = AUDIO_IO_HANDLE_NONE;
+    audio_port_handle_t portId = AUDIO_PORT_HANDLE_NONE;
+    DeviceIdVector selectedDeviceIds;
+
+    ASSERT_NO_FATAL_FAILURE(getOutputForAttr(&selectedDeviceIds,
+                                             AUDIO_FORMAT_PCM_16_BIT,
+                                             AUDIO_CHANNEL_OUT_STEREO,
+                                             k48000SamplingRate,
+                                             AUDIO_OUTPUT_FLAG_VOIP_RX,
+                                             &output,
+                                             &portId,
+                                             callAttr,
+                                             AUDIO_SESSION_NONE));
+
+    float volume;
+    bool muted;
+    ASSERT_EQ(NO_ERROR, mManager->startOutput(portId, &volume, &muted));
+    const auto outputDesc = mManager->getOutputs().valueFor(output);
+    ASSERT_NE(nullptr, outputDesc);
+    EXPECT_EQ(preferredDevices, outputDesc->devices().toTypeAddrVector());
+
+    // Stop output while still routed to SCO
+    ASSERT_EQ(NO_ERROR, mManager->stopOutput(portId));
+    EXPECT_FALSE(outputDesc->isActive());
+
+    // 1. Clear preferred role: verify idle output immediately re-routes off SCO to EARPIECE
+    // because isChangingDevice == true forces routing.
+    ASSERT_EQ(NO_ERROR,
+              mManager->clearDevicesRoleForStrategy(phoneStrategy, DEVICE_ROLE_PREFERRED));
+    EXPECT_EQ(1u, outputDesc->devices().size());
+    EXPECT_TRUE(outputDesc->devices().containsDeviceWithType(AUDIO_DEVICE_OUT_EARPIECE));
+    const audio_patch_handle_t earpiecePatchHandle = outputDesc->getPatchHandle();
+
+    const size_t patchUpdateCountBefore = mClient->getAudioPortListUpdateCount();
+
+    // 2. Mode change to NORMAL: verify no redundant re-patching occurs (force == false)
+    mManager->setPhoneState(AUDIO_MODE_NORMAL);
+    EXPECT_EQ(patchUpdateCountBefore, mClient->getAudioPortListUpdateCount());
+    EXPECT_EQ(earpiecePatchHandle, outputDesc->getPatchHandle());
+    EXPECT_EQ(1u, outputDesc->devices().size());
+    EXPECT_TRUE(outputDesc->devices().containsDeviceWithType(AUDIO_DEVICE_OUT_EARPIECE));
+
+    mManager->releaseOutput(portId);
+}
+
 TEST_F_WITH_FLAGS(
         AudioPolicyManagerPhoneTest,
         AshaRingerVibrateRouting,
