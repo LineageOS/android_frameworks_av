@@ -65,6 +65,16 @@ flag {
 }
 
 flag {
+  name: "codec_onerror_ack"
+  namespace: "codec_fwk"
+  description: "Bugfix flag for keeping codec buffers mapped until error callback is acknowledged"
+  bug: "294504864"
+  metadata {
+    purpose: PURPOSE_BUGFIX
+  }
+}
+
+flag {
   name: "dataspace_v0_partial"
   namespace: "codec_fwk"
   description: "Bugfix flag for using V0 dataspace in some cases"
