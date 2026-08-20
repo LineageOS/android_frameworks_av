@@ -2547,7 +2547,8 @@ public:
 
     void toAudioPortConfig(struct audio_port_config* config) final;
 
-    status_t getObservablePosition(uint64_t* position, int64_t* timeNanos) const final;
+    status_t getObservablePosition(uint64_t* position, int64_t* timeNanos) const
+            final EXCLUDES_ThreadBase_Mutex;
 
     status_t reportData(const void* buffer, size_t frameCount) final;
 
@@ -2598,7 +2599,8 @@ public:
 
     void toAudioPortConfig(struct audio_port_config* config) final;
 
-    status_t getObservablePosition(uint64_t* position, int64_t* timeNanos) const final;
+    status_t getObservablePosition(uint64_t* position, int64_t* timeNanos) const
+            final EXCLUDES_ThreadBase_Mutex;
 };
 
 class BitPerfectThread : public MixerThread {
