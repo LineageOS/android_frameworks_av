@@ -105,15 +105,6 @@ flag {
 }
 
 flag {
-    name: "equal_sco_lea_vc_index_range"
-    namespace: "media_audio"
-    description:
-        "Introduce the same index range for voice calls over SCO and "
-        "LE audio"
-    bug: "364364777"
-}
-
-flag {
     name: "filter_call_on_listener_hint"
     namespace: "media_audio"
     description: "Filter call on listener hint"
