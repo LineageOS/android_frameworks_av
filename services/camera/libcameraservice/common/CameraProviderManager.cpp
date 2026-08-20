@@ -29,10 +29,6 @@
 
 #include <algorithm>
 #include <chrono>
-#include <condition_variable>
-#include <pthread.h>
-#include <queue>
-#include <thread>
 #include "common/DepthPhotoProcessor.h"
 #include "hidl/HidlProviderInfo.h"
 #include "aidl/AidlProviderInfo.h"
@@ -1054,6 +1050,24 @@ void CameraProviderManager::ProviderInfo::initializeProviderInfoCommon(
 
     ALOGI("Camera provider %s ready with %zu camera devices",
             mProviderName.c_str(), mDevices.size());
+
+    // Process cached status callbacks
+    {
+        std::lock_guard<std::mutex> lock(mInitLock);
+
+        for (auto& statusInfo : mCachedStatus) {
+            std::string id, physicalId;
+            if (statusInfo.isPhysicalCameraStatus) {
+                physicalCameraDeviceStatusChangeLocked(&id, &physicalId,
+                    statusInfo.cameraId, statusInfo.physicalCameraId, statusInfo.status);
+            } else {
+                cameraDeviceStatusChangeLocked(&id, statusInfo.cameraId, statusInfo.status);
+            }
+        }
+        mCachedStatus.clear();
+
+        mInitialized = true;
+    }
 }
 
 CameraProviderManager::ProviderInfo::DeviceInfo* CameraProviderManager::findDeviceInfoLocked(
@@ -2631,95 +2645,18 @@ status_t CameraProviderManager::removeProvider(const std::string& provider) {
 sp<CameraProviderManager::StatusListener> CameraProviderManager::getStatusListener() const {
     return mListener.promote();
 }
+/**** Methods for ProviderInfo ****/
 
-/**
- * The callback handler's main purpose is to handle HAL callbacks that should have been oneway.
- *
- * Example:
- *   - CameraService acquires mInterfaceLock and call setTorchMode
- *   - HAL handles setTorchMode, and calls torchModeStatusChange in the same binder thread
- *   - CameraService handles torchModeStatusChange and tries to acquire the same mInterfaceLock
- *
- * The callbacks using this handler include: cameraDeviceStatusChange, torchModeStatusChange,
- * and physicalCameraDeviceStatusChange.
- */
-class CameraProviderManager::ProviderInfo::CallbackHandler
-        : public std::enable_shared_from_this<CallbackHandler> {
-  public:
-    static std::shared_ptr<CallbackHandler> create(const char* threadName) {
-        auto handler = std::shared_ptr<CallbackHandler>(new CallbackHandler(threadName));
-        handler->start();
-        return handler;
-    }
-
-    ~CallbackHandler() = default;
-
-    void post(std::function<void()> task) {
-        std::lock_guard<std::mutex> lock(mMutex);
-        if (!mStopped) {
-            mQueue.push(std::move(task));
-            mCv.notify_one();
-        }
-    }
-
-    void stop() {
-        std::lock_guard<std::mutex> lock(mMutex);
-        mStopped = true;
-        std::queue<std::function<void()>> empty;
-        std::swap(mQueue, empty);
-        mCv.notify_one();
-    }
-
-  private:
-    explicit CallbackHandler(const char* threadName) : mThreadName(threadName) {}
-
-    void start() {
-        std::thread([self = shared_from_this()]() {
-            self->runLoop();
-        }).detach();
-    }
-
-    void runLoop() {
-        pthread_setname_np(pthread_self(), mThreadName.c_str());
-        while (true) {
-            std::function<void()> task;
-            {
-                std::unique_lock<std::mutex> lock(mMutex);
-                mCv.wait(lock, [this]() {
-                    return mStopped || !mQueue.empty();
-                });
-                if (mStopped || mQueue.empty()) {
-                    break;
-                }
-                task = std::move(mQueue.front());
-                mQueue.pop();
-            }
-            if (task) {
-                task();
-            }
-        }
-    }
-
-    std::string mThreadName;
-    std::mutex mMutex;
-    std::condition_variable mCv;
-    std::queue<std::function<void()>> mQueue;
-    bool mStopped = false;
-};
 
 CameraProviderManager::ProviderInfo::ProviderInfo(
         const std::string &providerName,
         const std::string &providerInstance,
-        [[maybe_unused]] CameraProviderManager *manager,
-        IPCTransport transport) :
+        [[maybe_unused]] CameraProviderManager *manager) :
         mProviderName(providerName),
         mProviderInstance(providerInstance),
         mProviderTagid(generateVendorTagId(providerName)),
         mUniqueDeviceCount(0),
         mManager(manager) {
-    const char* threadName =
-            (transport == IPCTransport::HIDL) ? "HidlCamProvCb" : "AidlCamProvCb";
-    mCallbackHandler = CallbackHandler::create(threadName);
 }
 
 const std::string& CameraProviderManager::ProviderInfo::getType() const {
@@ -2823,26 +2760,25 @@ void CameraProviderManager::ProviderInfo::removeDevice(const std::string &id) {
 }
 
 void CameraProviderManager::ProviderInfo::removeAllDevices() {
-    while (true) {
-        std::string id;
-        std::string deviceName;
-        {
-            std::lock_guard<std::mutex> lockInterface(mManager->mInterfaceMutex);
-            if (mDevices.empty()) {
-                break;
-            }
-            id = mDevices.front()->mId;
-            deviceName = mDevices.front()->mName;
-            removeDevice(id);
-        }
+    std::lock_guard<std::mutex> lock(mLock);
 
-        // notify CameraService of status change
+    auto itDevices = mDevices.begin();
+    while (itDevices != mDevices.end()) {
+        std::string id = (*itDevices)->mId;
+        std::string deviceName = (*itDevices)->mName;
+        removeDevice(id);
+        // device was removed, reset iterator
+        itDevices = mDevices.begin();
+
+        //notify CameraService of status change
         sp<StatusListener> listener = mManager->getStatusListener();
         if (listener != nullptr) {
+            mLock.unlock();
             ALOGV("%s: notify device not_present: %s",
                   __FUNCTION__,
                   deviceName.c_str());
             listener->onDeviceStatusChanged(id, CameraDeviceStatus::NOT_PRESENT);
+            mLock.lock();
         }
     }
 }
@@ -2947,13 +2883,26 @@ status_t CameraProviderManager::ProviderInfo::dump(int fd, const Vector<String16
     return OK;
 }
 
+std::vector<std::unordered_set<std::string>>
+CameraProviderManager::ProviderInfo::getConcurrentCameraIdCombinations() {
+    std::lock_guard<std::mutex> lock(mLock);
+    return mConcurrentCameraIdCombinations;
+}
+
 void CameraProviderManager::ProviderInfo::cameraDeviceStatusChangeInternal(
         const std::string& cameraDeviceName, CameraDeviceStatus newStatus) {
     sp<StatusListener> listener;
     std::string id;
+    std::lock_guard<std::mutex> lock(mInitLock);
     CameraDeviceStatus internalNewStatus = newStatus;
+    if (!mInitialized) {
+        mCachedStatus.emplace_back(false /*isPhysicalCameraStatus*/,
+                cameraDeviceName, std::string(), internalNewStatus);
+        return;
+    }
+
     {
-        std::lock_guard<std::mutex> lockInterface(mManager->mInterfaceMutex);
+        std::lock_guard<std::mutex> lock(mLock);
         if (OK != cameraDeviceStatusChangeLocked(&id, cameraDeviceName, newStatus)) {
             return;
         }
@@ -3016,11 +2965,18 @@ void CameraProviderManager::ProviderInfo::physicalCameraDeviceStatusChangeIntern
         const std::string& cameraDeviceName,
         const std::string& physicalCameraDeviceName,
         CameraDeviceStatus newStatus) {
+    sp<StatusListener> listener;
     std::string id;
     std::string physicalId;
-    sp<StatusListener> listener;
+    std::lock_guard<std::mutex> lock(mInitLock);
+    if (!mInitialized) {
+        mCachedStatus.emplace_back(true /*isPhysicalCameraStatus*/, cameraDeviceName,
+                physicalCameraDeviceName, newStatus);
+        return;
+    }
+
     {
-        std::lock_guard<std::mutex> lockInterface(mManager->mInterfaceMutex);
+        std::lock_guard<std::mutex> lock(mLock);
 
         if (OK != physicalCameraDeviceStatusChangeLocked(&id, &physicalId, cameraDeviceName,
                 physicalCameraDeviceName, newStatus)) {
@@ -3094,7 +3050,8 @@ void CameraProviderManager::ProviderInfo::torchModeStatusChangeInternal(
     std::string id;
     bool known = false;
     {
-        std::lock_guard<std::mutex> lockInterface(mManager->mInterfaceMutex);
+        // Hold mLock for accessing mDevices
+        std::lock_guard<std::mutex> lock(mLock);
         for (auto& deviceInfo : mDevices) {
             if (deviceInfo->mName == cameraDeviceName) {
                 ALOGI("Camera device %s torch status is now %s", cameraDeviceName.c_str(),
@@ -3119,6 +3076,11 @@ void CameraProviderManager::ProviderInfo::torchModeStatusChangeInternal(
         listener = mManager->getStatusListener();
      }
     // Call without lock held to allow reentrancy into provider manager
+    // The problem with holding mLock here is that we
+    // might be limiting re-entrancy : CameraService::onTorchStatusChanged calls
+    // back into CameraProviderManager which might try to hold mLock again (eg:
+    // findDeviceInfo, which should be holding mLock while iterating through
+    // each provider's devices).
     if (listener != nullptr) {
         listener->onTorchStatusChanged(id, newStatus, systemCameraKind);
     }
@@ -3127,6 +3089,7 @@ void CameraProviderManager::ProviderInfo::torchModeStatusChangeInternal(
 
 void CameraProviderManager::ProviderInfo::notifyDeviceInfoStateChangeLocked(
         int64_t newDeviceState) {
+    std::lock_guard<std::mutex> lock(mLock);
     for (auto it = mDevices.begin(); it != mDevices.end(); it++) {
         (*it)->notifyDeviceStateChange(newDeviceState);
     }
@@ -3646,15 +3609,6 @@ status_t CameraProviderManager::ProviderInfo::parseDeviceName(const std::string&
 CameraProviderManager::ProviderInfo::~ProviderInfo() {
     // Destruction of ProviderInfo is only supposed to happen when the respective
     // CameraProvider interface dies, so do not unregister callbacks.
-    if (mCallbackHandler != nullptr) {
-        mCallbackHandler->stop();
-    }
-}
-
-void CameraProviderManager::ProviderInfo::postCallback(std::function<void()> task) {
-    if (mCallbackHandler != nullptr) {
-        mCallbackHandler->post(std::move(task));
-    }
 }
 
 // Expects to have mInterfaceMutex locked
@@ -3663,7 +3617,7 @@ CameraProviderManager::getConcurrentCameraIds() const {
     std::vector<std::unordered_set<std::string>> deviceIdCombinations;
     std::lock_guard<std::mutex> lock(mInterfaceMutex);
     for (auto &provider : mProviders) {
-        for (auto &combinations : provider->mConcurrentCameraIdCombinations) {
+        for (auto &combinations : provider->getConcurrentCameraIdCombinations()) {
             deviceIdCombinations.push_back(combinations);
         }
     }
@@ -3713,7 +3667,7 @@ status_t CameraProviderManager::isConcurrentSessionConfigurationSupported(
     // TODO: we should also do a findDeviceInfoLocked here ?
     for (auto &provider : mProviders) {
         if (checkIfSetContainsAll(cameraIdsAndSessionConfigs,
-                provider->mConcurrentCameraIdCombinations)) {
+                provider->getConcurrentCameraIdCombinations())) {
             return provider->isConcurrentSessionConfigurationSupported(
                     cameraIdsAndSessionConfigs, perfClassPrimaryCameraIds, targetSdkVersion,
                     isSupported);

@@ -23,8 +23,6 @@
 #include <set>
 #include <string>
 #include <mutex>
-#include <functional>
-#include <memory>
 
 #include <camera/camera2/ConcurrentCamera.h>
 #include <android/content/res/CameraCompatibilityInfo.h>
@@ -492,8 +490,7 @@ public:
     static const bool kFrameworkHeicAllowSWCodecs;
 
 private:
-    // All private members (unless otherwise noted) and `mProviders` expect
-    // mInterfaceMutex to be locked before use.
+    // All private members, unless otherwise noted, expect mInterfaceMutex to be locked before use
     mutable std::mutex mInterfaceMutex;
 
     wp<StatusListener> mListener;
@@ -560,10 +557,9 @@ private:
         sp<VendorTagDescriptor> mVendorTagDescriptor;
         bool mSetTorchModeSupported;
         bool mIsRemote;
-        std::vector<std::unordered_set<std::string>> mConcurrentCameraIdCombinations;
 
         ProviderInfo(const std::string &providerName, const std::string &providerInstance,
-                CameraProviderManager *manager, IPCTransport transport);
+                CameraProviderManager *manager);
         ~ProviderInfo();
 
         virtual IPCTransport getIPCTransport() const = 0;
@@ -592,6 +588,8 @@ private:
         virtual bool successfullyStartedProviderInterface() = 0;
 
         virtual int64_t getDeviceState() = 0;
+
+        std::vector<std::unordered_set<std::string>> getConcurrentCameraIdCombinations();
 
         /**
          * Notify 'DeviceInfo' instanced about top-level device physical state changes
@@ -841,6 +839,8 @@ private:
         std::string mType;
         uint32_t mId;
 
+        std::mutex mLock;
+
         CameraProviderManager *mManager;
 
         struct CameraStatusInfoT {
@@ -855,12 +855,20 @@ private:
                     physicalCameraId(physicalId), status(s) {}
         };
 
+        // Lock to synchronize between initialize() and camera status callbacks
+        std::mutex mInitLock;
+        bool mInitialized = false;
+        std::vector<CameraStatusInfoT> mCachedStatus;
+        // End of scope for mInitLock
+
         std::unique_ptr<ProviderInfo::DeviceInfo>
         virtual initializeDeviceInfo(
                 const std::string &name, const metadata_vendor_id_t tagId,
                 const std::string &id, uint16_t minorVersion) = 0;
 
         virtual status_t reCacheConcurrentStreamingCameraIdsLocked() = 0;
+
+        std::vector<std::unordered_set<std::string>> mConcurrentCameraIdCombinations;
 
         // Parse provider instance name for type and id
         static status_t parseProviderName(const std::string& name,
@@ -899,12 +907,6 @@ private:
 
         void removeDevice(const std::string &id);
 
-      protected:
-        void postCallback(std::function<void()> task);
-
-      private:
-        class CallbackHandler;
-        std::shared_ptr<CallbackHandler> mCallbackHandler;
     };
 
     template <class ProviderInfoType, class HalCameraProviderType>
