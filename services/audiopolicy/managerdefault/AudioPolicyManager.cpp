@@ -4860,9 +4860,7 @@ void AudioPolicyManager::updateCallAndOutputRouting(bool forceVolumeReeval, uint
     for (size_t i = 0; i < mOutputs.size(); i++) {
         sp<SwAudioOutputDescriptor> outputDesc = mOutputs.valueAt(i);
         DeviceVector newDevices = getNewOutputDevices(outputDesc, true /*fromCache*/);
-        if (std::any_of(newDevices.begin(), newDevices.end(), [](const auto& x) {
-                return audio_is_bluetooth_out_sco_device(x->type());
-            })) {
+        if (newDevices.containsDeviceAmongTypes(getAudioDeviceOutAllScoSet())) {
             willRouteToSco = true;
             break;
         }
@@ -4873,9 +4871,7 @@ void AudioPolicyManager::updateCallAndOutputRouting(bool forceVolumeReeval, uint
             sp<SwAudioOutputDescriptor> outputDesc = mOutputs.valueAt(i);
             if (outputDesc == mPrimaryOutput) continue;
             const auto oldDevices = outputDesc->devices();
-            if (std::any_of(oldDevices.begin(), oldDevices.end(), [](const auto&x) {
-                            return audio_is_a2dp_out_device(x->type());
-                        })) {
+            if (oldDevices.containsDeviceAmongTypes(getAudioDeviceOutAllA2dpSet())) {
                 ALOGI("%s clearing A2DP patch preemptively %d", __func__, outputDesc->mIoHandle);
                 resetOutputDevice(outputDesc, /* delayMs= */ 0, nullptr);
             }
@@ -4893,11 +4889,16 @@ void AudioPolicyManager::updateCallAndOutputRouting(bool forceVolumeReeval, uint
         if ((mEngine->getPhoneState() != AUDIO_MODE_IN_CALL) ||
                 (!(outputDesc == mPrimaryOutput && mCallRxSourceClient == nullptr) &&
                  !isTelephonyRxOrTx(outputDesc))) {
-            // As done in setDeviceConnectionState, we could also fix default device issue by
-            // preventing the force re-routing in case of default dev that distinguishes on address.
-            // Let's give back to engine full device choice decision however.
-            bool newDevicesNotEmpty = !newDevices.isEmpty();
-            if (outputDesc->mPreferredAttrInfo != nullptr && newDevices != outputDesc->devices()
+            // Only force routing if active or device changed to avoid redundant HAL repatching.
+            const bool newDevicesNotEmpty = !newDevices.isEmpty();
+            const bool isChangingDevice = (newDevices != outputDesc->devices());
+            const bool force = outputDesc->isActive() || (newDevicesNotEmpty && isChangingDevice);
+
+            ALOGV("%s io %d: isActive=%d, isChangingDevice=%d (new=%s, prev=%s) -> force=%d",
+                  __func__, outputDesc->mIoHandle, outputDesc->isActive(), isChangingDevice,
+                  newDevices.toString().c_str(), outputDesc->devices().toString().c_str(), force);
+
+            if (outputDesc->mPreferredAttrInfo != nullptr && isChangingDevice
                 && newDevicesNotEmpty) {
                 // If the device is using preferred mixer attributes, the output need to reopen
                 // with default configuration when the new selected devices are different from
@@ -4907,7 +4908,7 @@ void AudioPolicyManager::updateCallAndOutputRouting(bool forceVolumeReeval, uint
             }
 
             waitMs = setOutputDevices(__func__, outputDesc, newDevices,
-                                      newDevicesNotEmpty /*force*/, delayMs,
+                                      force, delayMs,
                                       nullptr /*patchHandle*/, !skipDelays /*requiresMuteCheck*/,
                                       !newDevicesNotEmpty /*requiresVolumeCheck*/, skipDelays);
             // Only apply special touch sound delay once
@@ -8791,10 +8792,8 @@ uint32_t AudioPolicyManager::setOutputDevices(const char *caller,
         // SCO/A2DP is an exception: we should never restore the previous route to SCO, since it has
         // implications for the overall HAL state. In that case, we proceed and reset the route,
         // similar to explicitly setting the device to NONE.
-        if (std::any_of(availPrevDevices.begin(), availPrevDevices.end(), [](const auto& x) {
-                return audio_is_bluetooth_out_sco_device(x->type()) ||
-                       audio_is_a2dp_out_device(x->type());
-            })) {
+        if (availPrevDevices.containsDeviceAmongTypes(getAudioDeviceOutAllScoSet()) ||
+            availPrevDevices.containsDeviceAmongTypes(getAudioDeviceOutAllA2dpSet())) {
             ALOGV("%s: %s unsupported device %s for output %s with %d clients. However, force "
                   "clearing prev device",
                   __func__, logPrefix.c_str(), devices.toString().c_str(),
@@ -8818,9 +8817,9 @@ uint32_t AudioPolicyManager::setOutputDevices(const char *caller,
     //  AND the output is connected by a valid audio patch.
     // Doing this check here allows the caller to call setOutputDevices() without conditions
     if ((filteredDevices.isEmpty() || filteredDevices == prevDevices) && !force && outputRouted) {
-        ALOGV("%s %s setting same device %s or null device, force=%d, patch handle=%d",
+        ALOGV("%s %s skipping re-patch for same/null device %s (force=%d, patch=%d, active=%d)",
               __func__, logPrefix.c_str(), filteredDevices.toString().c_str(), force,
-              outputDesc->getPatchHandle());
+              outputDesc->getPatchHandle(), outputDesc->isActive());
         if (requiresVolumeCheck && !filteredDevices.isEmpty()) {
             ALOGV("%s %s setting same device on routed output, force apply volumes",
                   __func__, logPrefix.c_str());
