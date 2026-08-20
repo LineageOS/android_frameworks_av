@@ -74,14 +74,6 @@ status_t HidlProviderInfo::mapToStatusT(const Status& s)  {
     return INVALID_OPERATION;
 }
 
-HidlProviderInfo::HidlProviderInfo(
-            const std::string &providerName,
-            const std::string &providerInstance,
-            CameraProviderManager *manager) :
-            CameraProviderManager::ProviderInfo(
-                    providerName, providerInstance, manager, IPCTransport::HIDL) {
-}
-
 static hardware::hidl_bitfield<DeviceState> mapToHidlDeviceState(int64_t newState) {
     hardware::hidl_bitfield<DeviceState> newDeviceState{};
     if (newState & ICameraService::DEVICE_STATE_BACK_COVERED) {
@@ -436,17 +428,7 @@ HidlProviderInfo::startProviderInterface() {
 hardware::Return<void> HidlProviderInfo::cameraDeviceStatusChange(
         const hardware::hidl_string& cameraDeviceName,
         HalDeviceStatusType newStatus) {
-    // cameraDeviceStatusChange should have been oneway. But it's too late to
-    // change it now. Mimic a oneway call by dispatching the callback to a
-    // dedicated worker thread to preserve FIFO order and prevent blocking/deadlocks.
-    postCallback([thisWp = wp<HidlProviderInfo>(this),
-                  cameraDeviceName = std::string(cameraDeviceName.c_str()), newStatus]() {
-        sp<HidlProviderInfo> thisSp = thisWp.promote();
-        if (thisSp != nullptr) {
-            thisSp->cameraDeviceStatusChangeInternal(
-                    cameraDeviceName, HalToFrameworkCameraDeviceStatus(newStatus));
-        }
-    });
+    cameraDeviceStatusChangeInternal(cameraDeviceName, HalToFrameworkCameraDeviceStatus(newStatus));
     return hardware::Void();
 }
 
@@ -454,37 +436,16 @@ hardware::Return<void> HidlProviderInfo::physicalCameraDeviceStatusChange(
         const hardware::hidl_string& cameraDeviceName,
         const hardware::hidl_string& physicalCameraDeviceName,
         HalDeviceStatusType newStatus) {
-    // physicalCameraDeviceStatusChange should have been oneway. But it's too late to
-    // change it now. Mimic a oneway call by dispatching the callback to a
-    // dedicated worker thread to preserve FIFO order and prevent blocking/deadlocks.
-    postCallback([thisWp = wp<HidlProviderInfo>(this),
-                  cameraDeviceName = std::string(cameraDeviceName.c_str()),
-                  physicalCameraDeviceName = std::string(physicalCameraDeviceName.c_str()),
-                  newStatus]() {
-        sp<HidlProviderInfo> thisSp = thisWp.promote();
-        if (thisSp != nullptr) {
-            thisSp->physicalCameraDeviceStatusChangeInternal(
-                    cameraDeviceName, physicalCameraDeviceName,
-                    HalToFrameworkCameraDeviceStatus(newStatus));
-        }
-    });
+    physicalCameraDeviceStatusChangeInternal(cameraDeviceName, physicalCameraDeviceName,
+            HalToFrameworkCameraDeviceStatus(newStatus));
     return hardware::Void();
 }
 
 hardware::Return<void> HidlProviderInfo::torchModeStatusChange(
         const hardware::hidl_string& cameraDeviceName,
         hardware::camera::common::V1_0::TorchModeStatus newStatus) {
-    // torchModeStatusChange should have been oneway. But it's too late to
-    // change it now. Mimic a oneway call by dispatching the callback to a
-    // dedicated worker thread to preserve FIFO order and prevent blocking/deadlocks.
-    postCallback([thisWp = wp<HidlProviderInfo>(this),
-                  cameraDeviceName = std::string(cameraDeviceName.c_str()), newStatus]() {
-        sp<HidlProviderInfo> thisSp = thisWp.promote();
-        if (thisSp != nullptr) {
-            thisSp->torchModeStatusChangeInternal(
-                    cameraDeviceName, HalToFrameworkTorchModeStatus(newStatus));
-        }
-    });
+
+    torchModeStatusChangeInternal(cameraDeviceName, HalToFrameworkTorchModeStatus(newStatus));
     return hardware::Void();
 }
 

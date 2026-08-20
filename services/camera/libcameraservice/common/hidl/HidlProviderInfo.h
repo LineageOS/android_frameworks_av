@@ -19,9 +19,6 @@
 
 #include "common/CameraProviderManager.h"
 
-#include <functional>
-#include <memory>
-
 namespace android {
 
 struct HidlProviderInfo : public CameraProviderManager::ProviderInfo,
@@ -37,7 +34,10 @@ struct HidlProviderInfo : public CameraProviderManager::ProviderInfo,
     HidlProviderInfo(
             const std::string &providerName,
             const std::string &providerInstance,
-            CameraProviderManager *manager);
+            CameraProviderManager *manager) :
+            CameraProviderManager::ProviderInfo(providerName, providerInstance, manager) {}
+
+    virtual ~HidlProviderInfo() {}
 
     static status_t mapToStatusT(const hardware::camera::common::V1_0::Status &status);
 
@@ -121,7 +121,7 @@ struct HidlProviderInfo : public CameraProviderManager::ProviderInfo,
             uint16_t ) override;
     virtual status_t reCacheConcurrentStreamingCameraIdsLocked() override;
 
-    // Expects to have mManager->mInterfaceMutex locked
+    //Expects to have mLock locked
     status_t getConcurrentCameraIdsInternalLocked(
             sp<hardware::camera::provider::V2_6::ICameraProvider> &);
 
