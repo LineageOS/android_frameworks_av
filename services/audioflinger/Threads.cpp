@@ -6438,9 +6438,13 @@ PlaybackThread::mixer_state MixerThread::prepareTracks_l(
                 // Remove it from the list of active tracks.
                 // TODO: use actual buffer filling status instead of latency when available from
                 // audio HAL
-                size_t audioHALFrames = (latency_l() * mSampleRate) / 1000;
+                // For duplicating threads, data rendering and HAL latency are handled
+                // downstream by the destination playback threads.
+                size_t audioHALFrames = mType == DUPLICATING ? 0
+                                                             : (latency_l() * mSampleRate) / 1000;
                 int64_t framesWritten = mBytesWritten / mFrameSize;
-                if (mStandby || track->presentationComplete(framesWritten, audioHALFrames)) {
+                if (mStandby || track->isTerminated() ||
+                        track->presentationComplete(framesWritten, audioHALFrames)) {
                     if (track->isStopped()) {
                         track->reset();
                     }
