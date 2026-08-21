@@ -187,7 +187,6 @@ status_t fixupManualFlashStrengthControlTags(CameraMetadata& resultMetadata) {
 }
 
 status_t fixupDeviceTypeTag(const CameraMetadata& staticInfo, CameraMetadata& resultMetadata) {
-    if (!flags::camera_device_type_api()) return OK;
     status_t res = OK;
     if (!resultMetadata.exists(ANDROID_INFO_DEVICE_TYPE)) {
         uint8_t deviceType = ANDROID_INFO_DEVICE_TYPE_BUILT_IN;

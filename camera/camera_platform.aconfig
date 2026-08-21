@@ -259,17 +259,6 @@ flag {
 }
 
 flag {
-     namespace: "camera_platform"
-     name: "camera_device_type_api"
-     is_exported: true
-     description: "Add APIs for camera devices to report their type, such as internal or remote"
-     bug: "447688067"
-     metadata {
-         purpose: PURPOSE_FEATURE
-    }
-}
-
-flag {
     namespace: "camera_platform"
     name: "multi_resolution_concurrent_readers"
     is_exported: true
