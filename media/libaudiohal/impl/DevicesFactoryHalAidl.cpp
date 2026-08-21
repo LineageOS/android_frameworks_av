@@ -24,9 +24,7 @@
 //#define LOG_NDEBUG 0
 
 #include <aidl/android/hardware/audio/core/IModule.h>
-#include <aidl/android/media/audio/BnHalAdapterVendorExtension.h>
 #include <android/binder_manager.h>
-#include <cutils/properties.h>
 #include <media/AidlConversionNdkCpp.h>
 #include <media/AidlConversionUtil.h>
 #include <utils/Log.h>
@@ -34,14 +32,13 @@
 #include "AidlUtils.h"
 #include "DeviceHalAidl.h"
 #include "DevicesFactoryHalAidl.h"
+#include "HalAdapterVendorExtensionWrapper.h"
 
 using aidl::android::aidl_utils::statusTFromBinderStatus;
 using aidl::android::hardware::audio::core::IConfig;
 using aidl::android::hardware::audio::core::IModule;
 using aidl::android::hardware::audio::core::SurroundSoundConfig;
-using aidl::android::hardware::audio::core::VendorParameter;
 using aidl::android::media::audio::common::AudioHalEngineConfig;
-using aidl::android::media::audio::IHalAdapterVendorExtension;
 using android::detail::AudioHalVersionInfo;
 
 namespace android {
@@ -66,79 +63,6 @@ ndk2cpp_SurroundSoundConfig(const SurroundSoundConfig& ndk) {
                     ndk2cpp_SurroundSoundConfigFormatFamily));
     return cpp;
 }
-
-class HalAdapterVendorExtensionWrapper :
-            public ::aidl::android::media::audio::BnHalAdapterVendorExtension {
-  private:
-    template<typename F>
-    ndk::ScopedAStatus callWithRetryOnCrash(F method) {
-        ndk::ScopedAStatus status = ndk::ScopedAStatus::ok();
-        for (auto service = getService(); service != nullptr; service = getService(true)) {
-            status = method(service);
-            if (status.getStatus() != STATUS_DEAD_OBJECT) break;
-        }
-        return status;
-    }
-
-    ndk::ScopedAStatus parseVendorParameterIds(const ParameterScope& in_scope,
-                                               const std::string& in_rawKeys,
-                                               std::vector<std::string>* _aidl_return) override {
-        return callWithRetryOnCrash([&](auto service) {
-            return service->parseVendorParameterIds(in_scope, in_rawKeys, _aidl_return);
-        });
-    }
-
-    ndk::ScopedAStatus parseVendorParameters(
-            const ParameterScope& in_scope, const std::string& in_rawKeysAndValues,
-            std::vector<VendorParameter>* out_syncParameters,
-            std::vector<VendorParameter>* out_asyncParameters) override {
-        return callWithRetryOnCrash([&](auto service) {
-            return service->parseVendorParameters(in_scope, in_rawKeysAndValues,
-                    out_syncParameters, out_asyncParameters);
-        });
-    }
-
-    ndk::ScopedAStatus parseBluetoothA2dpReconfigureOffload(
-            const std::string& in_rawValue, std::vector<VendorParameter>* _aidl_return) override {
-        return callWithRetryOnCrash([&](auto service) {
-            return service->parseBluetoothA2dpReconfigureOffload(in_rawValue, _aidl_return);
-        });
-    }
-
-    ndk::ScopedAStatus parseBluetoothLeReconfigureOffload(const std::string& in_rawValue,
-            std::vector<VendorParameter>* _aidl_return) override {
-        return callWithRetryOnCrash([&](auto service) {
-            return service->parseBluetoothLeReconfigureOffload(in_rawValue, _aidl_return);
-        });
-    }
-
-    ndk::ScopedAStatus processVendorParameters(const ParameterScope& in_scope,
-                                               const std::vector<VendorParameter>& in_parameters,
-                                               std::string* _aidl_return) override {
-        return callWithRetryOnCrash([&](auto service) {
-            return service->processVendorParameters(in_scope, in_parameters, _aidl_return);
-        });
-    }
-
-    std::shared_ptr<IHalAdapterVendorExtension> getService(bool reset = false) {
-        std::lock_guard l(mLock);
-        if (reset || !mVendorExt.has_value()) {
-            if (property_get_bool("ro.audio.ihaladaptervendorextension_enabled", false)) {
-                auto serviceName = std::string(IHalAdapterVendorExtension::descriptor) + "/default";
-                mVendorExt = std::shared_ptr<IHalAdapterVendorExtension>(
-                        IHalAdapterVendorExtension::fromBinder(ndk::SpAIBinder(
-                                        AServiceManager_waitForService(serviceName.c_str()))));
-            } else {
-                mVendorExt = nullptr;
-            }
-        }
-        return mVendorExt.value();
-    }
-
-    std::mutex mLock;
-    std::optional<std::shared_ptr<::aidl::android::media::audio::IHalAdapterVendorExtension>>
-            mVendorExt GUARDED_BY(mLock);
-};
 
 }  // namespace
 
