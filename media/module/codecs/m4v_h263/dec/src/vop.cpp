@@ -1594,7 +1594,7 @@ return_point:
 PV_STATUS PV_DecodeVop(VideoDecData *video)
 {
     Vol *currVol = video->vol[video->currLayer];
-    PV_STATUS status;
+    PV_STATUS status = PV_SUCCESS;
     uint32 tmpvar;
 
     /*****
@@ -1634,6 +1634,11 @@ PV_STATUS PV_DecodeVop(VideoDecData *video)
 #else
         status = DecodeFrameCombinedMode(video);
 #endif
+    }
+
+    if (status != PV_SUCCESS)
+    {
+        return status;
     }
 
     /* This part is for consuming Visual_object_sequence_end_code and EOS Code */   /*  10/15/01 */

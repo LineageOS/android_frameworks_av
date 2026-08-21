@@ -363,6 +363,7 @@ c2_status_t C2SoftMpeg4Dec::ensureDecoderState(const std::shared_ptr<C2BlockPool
             if (!mOutputBuffer[i]) {
                 return C2_NO_MEMORY;
             }
+            memset(mOutputBuffer[i], 0, mOutputBufferSize);
         }
     }
     if (mOutBlock &&

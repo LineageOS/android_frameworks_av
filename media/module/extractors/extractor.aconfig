@@ -13,13 +13,6 @@ flag {
     bug: "370061501"
 }
 
-flag {
-    name: "extractor_mp4_enable_iamf"
-    namespace: "media_solutions"
-    description: "Enable IAMF in mp4 extractor."
-    bug: "411204259"
-}
-
 
 flag {
     name: "extractor_mp4_enable_hevc_400_444"

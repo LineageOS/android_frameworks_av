@@ -42,9 +42,11 @@ cc_test {
         "libbinder",
         "libcameracompatbilityinfo",
     ],
+    header_libs: [
+        "camera_metadata_tests_fake_vendor_headers",
+    ],
     include_dirs: [
         "system/media/private/camera/include",
-        "system/media/camera/tests",
         "frameworks/av/services/camera/libcameraservice",
     ],
 }

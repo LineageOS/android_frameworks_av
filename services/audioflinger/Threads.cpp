@@ -6438,9 +6438,13 @@ PlaybackThread::mixer_state MixerThread::prepareTracks_l(
                 // Remove it from the list of active tracks.
                 // TODO: use actual buffer filling status instead of latency when available from
                 // audio HAL
-                size_t audioHALFrames = (latency_l() * mSampleRate) / 1000;
+                // For duplicating threads, data rendering and HAL latency are handled
+                // downstream by the destination playback threads.
+                size_t audioHALFrames = mType == DUPLICATING ? 0
+                                                             : (latency_l() * mSampleRate) / 1000;
                 int64_t framesWritten = mBytesWritten / mFrameSize;
-                if (mStandby || track->presentationComplete(framesWritten, audioHALFrames)) {
+                if (mStandby || track->isTerminated() ||
+                        track->presentationComplete(framesWritten, audioHALFrames)) {
                     if (track->isStopped()) {
                         track->reset();
                     }
@@ -9627,12 +9631,12 @@ status_t RecordThread::getActiveMicrophones(
         std::vector<media::MicrophoneInfoFw>* activeMicrophones) const
 {
     ALOGV("RecordThread::getActiveMicrophones");
-     audio_utils::lock_guard _l(mutex());
-    if (!isStreamInitialized_l()) {
+    const sp<StreamInHalInterface> stream = getStreamIfInitialized();
+    if (stream == nullptr) {
         return NO_INIT;
     }
     std::vector<MicrophoneInfoHal> halMicrophones;
-    status_t status = mInput->stream->getActiveMicrophones(&halMicrophones);
+    status_t status = stream->getActiveMicrophones(&halMicrophones);
     if (status == NO_ERROR) {
         activeMicrophones->clear();
         activeMicrophones->reserve(halMicrophones.size());
@@ -9651,21 +9655,15 @@ status_t RecordThread::setPreferredMicrophoneDirection(
             audio_microphone_direction_t direction)
 {
     ALOGV("setPreferredMicrophoneDirection(%d)", direction);
-     audio_utils::lock_guard _l(mutex());
-    if (!isStreamInitialized_l()) {
-        return NO_INIT;
-    }
-    return mInput->stream->setPreferredMicrophoneDirection(direction);
+    const sp<StreamInHalInterface> stream = getStreamIfInitialized();
+    return stream != nullptr ? stream->setPreferredMicrophoneDirection(direction) : NO_INIT;
 }
 
 status_t RecordThread::setPreferredMicrophoneFieldDimension(float zoom)
 {
     ALOGV("setPreferredMicrophoneFieldDimension(%f)", zoom);
-     audio_utils::lock_guard _l(mutex());
-    if (!isStreamInitialized_l()) {
-        return NO_INIT;
-    }
-    return mInput->stream->setPreferredMicrophoneFieldDimension(zoom);
+    const sp<StreamInHalInterface> stream = getStreamIfInitialized();
+    return stream != nullptr ? stream->setPreferredMicrophoneFieldDimension(zoom) : NO_INIT;
 }
 
 status_t RecordThread::shareAudioHistory(
