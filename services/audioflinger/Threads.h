@@ -2230,6 +2230,11 @@ public:
     void setRecordSilenced(audio_port_handle_t portId, bool silenced) final
             EXCLUDES_ThreadBase_Mutex;
 
+    sp<StreamInHalInterface> getStreamIfInitialized() const EXCLUDES_ThreadBase_Mutex {
+        audio_utils::lock_guard _l(mutex());
+        return isStreamInitialized_l() ? mInput->stream : nullptr;
+    }
+
     status_t getActiveMicrophones(
             std::vector<media::MicrophoneInfoFw>* activeMicrophones) const final
             EXCLUDES_ThreadBase_Mutex;
