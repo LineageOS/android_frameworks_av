@@ -7885,7 +7885,9 @@ void AudioPolicyManager::closeOutput(audio_io_handle_t output)
     mPolicyMixes.closeOutput(closingOutput, mOutputs);
 
     // look for duplicated outputs connected to the output being removed.
-    for (size_t i = 0; i < mOutputs.size(); i++) {
+    // Note: removeOutput() mutates mOutputs in-place, shifting subsequent
+    // items left. Advance index i only when no removal occurs.
+    for (size_t i = 0; i < mOutputs.size(); ) {
         sp<SwAudioOutputDescriptor> dupOutput = mOutputs.valueAt(i);
         if (dupOutput->isDuplicated() &&
                 (dupOutput->mOutput1 == closingOutput || dupOutput->mOutput2 == closingOutput)) {
@@ -7908,6 +7910,8 @@ void AudioPolicyManager::closeOutput(audio_io_handle_t output)
 
             mpClientInterface->closeOutput(duplicatedOutput);
             removeOutput(duplicatedOutput);
+        } else {
+            i++;
         }
     }
 
