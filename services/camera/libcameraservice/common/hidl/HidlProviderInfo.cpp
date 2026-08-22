@@ -17,7 +17,6 @@
 #include "common/HalConversionsTemplated.h"
 #include "common/CameraProviderInfoTemplated.h"
 
-#include <com_android_internal_camera_flags.h>
 #include <cutils/properties.h>
 
 #include <android/hardware/ICameraService.h>
@@ -46,7 +45,6 @@ using hardware::camera2::utils::CameraIdAndSessionConfiguration;
 
 using StatusListener = CameraProviderManager::StatusListener;
 using HalDeviceStatusType = android::hardware::camera::common::V1_0::CameraDeviceStatus;
-namespace flags = com::android::internal::camera::flags;
 
 using hardware::camera::provider::V2_5::DeviceState;
 using hardware::ICameraService;
@@ -692,12 +690,10 @@ HidlProviderInfo::HidlDeviceInfo3::HidlDeviceInfo3(
                 __FUNCTION__, strerror(-res), res);
     }
 
-    if (flags::camera_device_type_api()) {
-        res = addDeviceTypeTag(mCameraCharacteristics);
-        if (OK != res) {
-            ALOGE("%s: Unable to add device type tag: %s (%d)",
-                __FUNCTION__, strerror(-res), res);
-        }
+    res = addDeviceTypeTag(mCameraCharacteristics);
+    if (OK != res) {
+        ALOGE("%s: Unable to add device type tag: %s (%d)",
+            __FUNCTION__, strerror(-res), res);
     }
 
     camera_metadata_entry flashAvailable =
@@ -816,12 +812,10 @@ HidlProviderInfo::HidlDeviceInfo3::HidlDeviceInfo3(
                         __FUNCTION__, strerror(-res), res);
             }
 
-            if (flags::camera_device_type_api()) {
-                res = addDeviceTypeTag(mPhysicalCameraCharacteristics[id]);
-                if (OK != res) {
-                    ALOGE("%s: Unable to add device type tag: %s (%d)",
-                        __FUNCTION__, strerror(-res), res);
-                }
+            res = addDeviceTypeTag(mPhysicalCameraCharacteristics[id]);
+            if (OK != res) {
+                ALOGE("%s: Unable to add device type tag: %s (%d)",
+                    __FUNCTION__, strerror(-res), res);
             }
         }
     }
