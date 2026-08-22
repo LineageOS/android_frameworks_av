@@ -76,10 +76,6 @@ cc_library {
     ],
     export_header_lib_headers: ["libaudiopolicycommon"],
 
-    include_dirs: [
-        "frameworks/av/services/audiopolicy",
-    ],
-
     export_include_dirs: ["include"],
 
     cflags: [
