@@ -21,11 +21,11 @@
 #include "AudioRecordClient.h"
 
 #include <android/content/AttributionSourceState.h>
+#include <android/sharedmem.h>
 #include <android_media_audiopolicy.h>
 #include <android_media_audio.h>
 #include <binder/Enums.h>
 #include <com_android_media_audio.h>
-#include <cutils/ashmem.h>
 #include <cutils/properties.h>
 #include <error/expected_utils.h>
 #include <media/AidlConversion.h>
@@ -1489,7 +1489,7 @@ Status AudioPolicyService::getRoutingCache(::android::os::ParcelFileDescriptor* 
         if (dupFd < 0) {
             return binderStatusFromStatusT(-errno);
         }
-        if (ashmem_set_prot_region(dupFd, PROT_READ) < 0) {
+        if (ASharedMemory_setProt(dupFd, PROT_READ) < 0) {
             ALOGE("%s: Failed to set PROT_READ on routing cache: %s", __func__, strerror(errno));
             close(dupFd);
             return binderStatusFromStatusT(-errno);
