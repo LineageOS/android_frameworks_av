@@ -43,13 +43,13 @@
 
 #include <AudioPolicyConfig.h>
 #include <AudioPolicyManager.h>
+#include <android/sharedmem.h>
 #include <audio_utils/clock.h>
 #include <binder/IPCThreadState.h>
 #include <binder/IResultReceiver.h>
 #include <binder/IServiceManager.h>
 #include <binder/PermissionController.h>
 #include <com_android_media_audio.h>
-#include <cutils/ashmem.h>
 #include <cutils/properties.h>
 #include <fcntl.h>
 #include <hardware_legacy/power.h>
@@ -325,10 +325,10 @@ void AudioPolicyService::onFirstRef()
         if (mAudioPolicyManager != nullptr
                 && com::android::media::audio::audio_service_routing_cache_shared_memory()) {
             mRoutingCacheFd.reset(
-                    ashmem_create_region("AudioRoutingCache",
+                    ASharedMemory_create("AudioRoutingCache",
                                          sizeof(AudioRoutingStateQueueLayout)));
             if (mRoutingCacheFd.get() >= 0) {
-                ashmem_set_prot_region(mRoutingCacheFd.get(), PROT_READ | PROT_WRITE);
+                ASharedMemory_setProt(mRoutingCacheFd.get(), PROT_READ | PROT_WRITE);
                 mAudioPolicyManager->initRoutingCache(mRoutingCacheFd.get());
                 if (fcntl(mRoutingCacheFd.get(), F_ADD_SEALS, F_SEAL_FUTURE_WRITE) == -1) {
                     ALOGW("%s: Failed to seal routing cache: %s", __func__, strerror(errno));
