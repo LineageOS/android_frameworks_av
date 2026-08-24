@@ -800,9 +800,7 @@ ndk::ScopedAStatus VirtualCameraSession::flush() {
 
   ALOGV("%s", __func__);
   std::lock_guard<std::mutex> lock(mLock);
-  if (mRenderThread != nullptr) {
-    mRenderThread->flush(flushFrame);
-  }
+  flushRenderThreadsLocked(flushFrame);
   return ndk::ScopedAStatus::ok();
 }
 
@@ -859,11 +857,58 @@ ndk::ScopedAStatus VirtualCameraSession::processCaptureRequest(
 
 ndk::ScopedAStatus VirtualCameraSession::signalStreamFlush(
     const std::vector<int32_t>& in_streamIds, int32_t in_streamConfigCounter) {
-  ALOGV("%s", __func__);
+  ALOGV("%s: stream count: %zu", __func__, in_streamIds.size());
 
-  (void)in_streamIds;
   (void)in_streamConfigCounter;
+
+  // In the VirtualCamera HAL, each input stream is backed by an asynchronous
+  // render thread. When the framework signals a stream flush during dynamic
+  // output reconfiguration (such as surface swaps), active and queued render
+  // tasks targeting the old or invalidated surfaces must be aborted
+  // immediately by returning buffers in BufferStatus::ERROR. This prevents the
+  // HAL from attempting EGL/GL rendering onto disconnected native windows.
+  std::lock_guard<std::mutex> lock(mLock);
+  if (mSessionContext.isMultiInputStreamEnabled() && !in_streamIds.empty()) {
+    // Case 1: Targeted flush for multi-input stream mode.
+    // Map each specified output stream ID to its backing input stream ID and
+    // flush only the associated render thread(s). Any unaffected render threads
+    // (such as continuous preview on a separate input stream) continue running
+    // without dropping frames or experiencing stutter.
+    std::set<int> inputStreamsToFlush;
+    for (int32_t streamId : in_streamIds) {
+      int inputStreamId =
+          mSessionContext.getInputStreamIdForOutputStreamId(streamId);
+      if (inputStreamId != kInvalidStreamId) {
+        inputStreamsToFlush.insert(inputStreamId);
+      }
+    }
+    for (int inputStreamId : inputStreamsToFlush) {
+      auto it = mRenderThreads.find(inputStreamId);
+      if (it != mRenderThreads.end() && it->second != nullptr) {
+        it->second->flush(VirtualCameraRenderThread::kFlushAllFrames);
+      }
+    }
+  } else {
+    // Case 2: Global flush.
+    // Handles two situations:
+    // a) in_streamIds is empty: the framework requested a global session flush.
+    // b) Single-input stream mode: all output streams share the single
+    //    mRenderThread and task queue, so flushing mRenderThread safely drains
+    //    all in-flight tasks targeting the invalidated native windows.
+    flushRenderThreadsLocked(VirtualCameraRenderThread::kFlushAllFrames);
+  }
   return ndk::ScopedAStatus::ok();
+}
+
+void VirtualCameraSession::flushRenderThreadsLocked(int frameNumber) {
+  if (mRenderThread != nullptr) {
+    mRenderThread->flush(frameNumber);
+  }
+  for (auto& [streamId, renderThread] : mRenderThreads) {
+    if (renderThread != nullptr) {
+      renderThread->flush(frameNumber);
+    }
+  }
 }
 
 ndk::ScopedAStatus VirtualCameraSession::switchToOffline(
