@@ -32,7 +32,6 @@ cc_defaults {
         "com.android.media.audioserver-aconfig-cc",
         "framework-permission-aidl-cpp",
         "libactivitymanager_aidl",
-        "libandroid",
         "libaudiobase",
         "libaudioclient",
         "libaudioclient_aidl_conversion",
