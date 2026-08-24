@@ -51,6 +51,7 @@ cc_library {
 
     header_libs: [
         "libaudioclient_headers_system",
+        "libaudioflinger_headers",
         "libaudiohal_headers_system",
         "liberror_headers",
     ],
@@ -68,9 +69,5 @@ cc_library {
         "liblog",
         "libnbaio",
         "libutils", // refbase
-    ],
-
-    include_dirs: [
-        "frameworks/av/services/audioflinger", // for configuration
     ],
 }
