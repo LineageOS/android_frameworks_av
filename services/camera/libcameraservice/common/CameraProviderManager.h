@@ -606,11 +606,6 @@ private:
                     const std::set<std::string>& perfClassPrimaryCameraIds,
                     int targetSdkVersion, bool *isSupported) = 0;
 
-        /**
-         * Remove all devices associated with this provider and notify listeners
-         * with NOT_PRESENT state.
-         */
-        void removeAllDevices();
 
         /**
          * Provider is an external lazy HAL
@@ -936,10 +931,6 @@ private:
     bool isCompositeHeicDisabledLocked(const std::string &id) const;
     bool isCompositeHeicUltraHDRDisabledLocked(const std::string &id) const;
 
-    // Map external providers to USB devices in order to handle USB hotplug
-    // events for lazy HALs
-    std::pair<std::vector<std::string>, sp<ProviderInfo>>
-        mExternalUsbDevicesForProvider;
     sp<ProviderInfo> startExternalLazyProviderLocked() const;
 
     status_t addHidlProviderLocked(const std::string& newProvider, bool preexisting = false);
@@ -989,7 +980,6 @@ private:
             std::vector<std::string>& normalDeviceIds,
             std::vector<std::string>& systemCameraDeviceIds) const;
 
-    status_t usbDeviceDetachedLocked(const std::string &usbDeviceId);
 
     static bool isVirtualCameraHalEnabled();
 };
