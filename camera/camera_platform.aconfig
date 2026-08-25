@@ -394,3 +394,13 @@ flag {
         purpose: PURPOSE_FEATURE
     }
 }
+
+flag {
+    namespace: "camera_platform"
+    name: "cct_results_for_auto_awb"
+    description: "Populate CCT result keys in AUTO AWB mode"
+    bug: "517327771"
+    metadata {
+        purpose: PURPOSE_FEATURE
+    }
+}
