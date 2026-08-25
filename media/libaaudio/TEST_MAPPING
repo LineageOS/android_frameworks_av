@@ -1,28 +1,49 @@
 {
   "presubmit": [
     {
-      "name": "test_aaudio_marshalling"
+      "name": "aaudio_test_atomic_fifo"
     },
     {
-      "name": "test_atomic_fifo"
+      "name": "aaudio_test_attributes"
     },
     {
-      "name": "test_block_adapter"
+      "name": "aaudio_test_block_adapter"
     },
     {
-      "name": "test_clock_model"
+      "name": "aaudio_test_callback_race"
     },
     {
-      "name": "test_flowgraph"
+      "name": "aaudio_test_clock_model"
     },
     {
-      "name": "test_histogram"
+      "name": "aaudio_test_flowgraph"
     },
     {
-      "name": "test_monotonic_counter"
+      "name": "aaudio_test_full_queue"
     },
     {
-      "name": "test_resampler"
+      "name": "aaudio_test_histogram"
+    },
+    {
+      "name": "aaudio_test_interference"
+    },
+    {
+      "name": "aaudio_test_marshalling"
+    },
+    {
+      "name": "aaudio_test_mmap_path"
+    },
+    {
+      "name": "aaudio_test_monotonic_counter"
+    },
+    {
+      "name": "aaudio_test_open_params"
+    },
+    {
+      "name": "aaudio_test_resampler"
+    },
+    {
+      "name": "aaudio_test_session_id"
     },
     {
       "name": "CtsNativeMediaAAudioTestCases",
@@ -31,6 +52,53 @@
           "instrumentation-arg": "tests_regex:=android\\.nativemedia\\.aaudio\\.AAudioTests#(?!AAudioTestXRuns).*$"
         }
       ]
+    }
+  ],
+  "postsubmit": [
+    {
+      "name": "aaudio_test_atomic_fifo"
+    },
+    {
+      "name": "aaudio_test_attributes"
+    },
+    {
+      "name": "aaudio_test_block_adapter"
+    },
+    {
+      "name": "aaudio_test_callback_race"
+    },
+    {
+      "name": "aaudio_test_clock_model"
+    },
+    {
+      "name": "aaudio_test_flowgraph"
+    },
+    {
+      "name": "aaudio_test_full_queue"
+    },
+    {
+      "name": "aaudio_test_histogram"
+    },
+    {
+      "name": "aaudio_test_interference"
+    },
+    {
+      "name": "aaudio_test_marshalling"
+    },
+    {
+      "name": "aaudio_test_mmap_path"
+    },
+    {
+      "name": "aaudio_test_monotonic_counter"
+    },
+    {
+      "name": "aaudio_test_open_params"
+    },
+    {
+      "name": "aaudio_test_resampler"
+    },
+    {
+      "name": "aaudio_test_session_id"
     }
   ]
 }
