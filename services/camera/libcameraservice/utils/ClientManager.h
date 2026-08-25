@@ -529,8 +529,16 @@ ClientManager<KEY, VALUE, LISTENER>::wouldEvictLocked(
     int32_t owner = client->getOwnerId();
     bool sharedMode = client->getSharedMode();
 
-
-    int64_t totalCost = getCurrentCostLocked() + cost;
+    int32_t incrementalCost = cost;
+    if (sharedMode) {
+        for (const auto& i : mClients) {
+            if (i->getKey() == key && i->getSharedMode()) {
+                incrementalCost = 0;
+                break;
+            }
+        }
+    }
+    int64_t totalCost = getCurrentCostLocked() + incrementalCost;
 
     // Determine the MRU of the owners tied for having the highest priority
     int32_t highestPriorityOwner = owner;
@@ -548,6 +556,22 @@ ClientManager<KEY, VALUE, LISTENER>::wouldEvictLocked(
         highestPriorityOwner = owner;
     }
 
+    // Pre-calculate effective priority for shared clients (highest priority among clients
+    // on that key)
+    std::map<KEY, ClientPriority> sharedClientEffectivePriority;
+    for (const auto& i : mClients) {
+        if (i->getSharedMode()) {
+            const KEY& curKey = i->getKey();
+            auto it = sharedClientEffectivePriority.find(curKey);
+            if (it == sharedClientEffectivePriority.end()) {
+                sharedClientEffectivePriority.emplace(curKey, i->getPriority());
+            } else if (i->getPriority() < it->second) {
+                it->second = i->getPriority();
+            }
+        }
+    }
+    std::set<KEY> evictedSharedKeys;
+
     // Build eviction list of clients to remove
     for (const auto& i : mClients) {
         const KEY& curKey = i->getKey();
@@ -560,6 +584,11 @@ ClientManager<KEY, VALUE, LISTENER>::wouldEvictLocked(
         conflicting = (((!sharedMode || !curSharedMode || (owner == curOwner)) && curKey == key)
                 || i->isConflicting(key) || client->isConflicting(curKey));
 
+        // Prevent eviction among shared clients opening the same device
+        if (!conflicting && sharedMode && curSharedMode && (curKey == key)) {
+            continue;
+        }
+
         if (!returnIncompatibleClients) {
             // Find evicted clients
 
@@ -568,10 +597,12 @@ ClientManager<KEY, VALUE, LISTENER>::wouldEvictLocked(
                 // Open the same device twice -> most recent open wins
                 // Otherwise let the existing client wins to avoid behaviors difference
                 // due to how HAL advertising conflicting devices (which is hidden from
-                // application)
+                // application) and deducting resource cost exactly once per shared device key
                 if (curKey == key) {
                     evictList.push_back(i);
-                    totalCost -= curCost;
+                    if (!curSharedMode || evictedSharedKeys.insert(curKey).second) {
+                        totalCost -= curCost;
+                    }
                 } else {
                     evictList.clear();
                     evictList.push_back(client);
@@ -582,22 +613,35 @@ ClientManager<KEY, VALUE, LISTENER>::wouldEvictLocked(
                 evictList.clear();
                 evictList.push_back(client);
                 return evictList;
-            } else if (conflicting || ((totalCost > mMaxCost && curCost > 0) &&
-                    (curPriority >= priority) &&
-                    !(highestPriorityOwner == owner && owner == curOwner))) {
-                // Add a pre-existing client to the eviction list if:
+            } else {
+                ClientPriority effectivePriority = curSharedMode ?
+                        sharedClientEffectivePriority.find(curKey)->second : curPriority;
+                bool isEvictedShared = curSharedMode &&
+                        (evictedSharedKeys.find(curKey) != evictedSharedKeys.end());
+
+                // Add pre-existing client(s) to the eviction list if:
+                // - An earlier shared client on the same key was evicted (evict all shared clients
+                //   together).
                 // - We are adding a client with higher priority that conflicts with this one.
                 // - The total cost including the incoming client's is more than the allowable
-                //   maximum, and the client has a non-zero cost, lower priority, and a different
-                //   owner than the incoming client when the incoming client has the
-                //   highest priority.
-                evictList.push_back(i);
-                totalCost -= curCost;
+                //   maximum, and the client/shared group has a non-zero cost, lower priority,
+                //   and a different owner than the incoming client when the incoming client has
+                //   the highest priority.
+                if (isEvictedShared || conflicting || ((totalCost > mMaxCost && curCost > 0) &&
+                        (effectivePriority >= priority) &&
+                        !(highestPriorityOwner == owner && owner == curOwner))) {
+                    evictList.push_back(i);
+                    if (!curSharedMode || evictedSharedKeys.insert(curKey).second) {
+                        totalCost -= curCost;
+                    }
+                }
             }
         } else {
             // Find clients preventing the incoming client from being added
-
-            if (curPriority < priority && (conflicting || (totalCost > mMaxCost && curCost > 0))) {
+            ClientPriority effectivePriority = curSharedMode ?
+                    sharedClientEffectivePriority.find(curKey)->second : curPriority;
+            if (effectivePriority < priority &&
+                    (conflicting || (totalCost > mMaxCost && curCost > 0))) {
                 // Pre-existing conflicting client with higher priority exists
                 evictList.push_back(i);
             }
@@ -631,22 +675,15 @@ ClientManager<KEY, VALUE, LISTENER>::addAndEvict(
         return evicted;
     }
 
-    auto iter = evicted.cbegin();
-
-    if (iter != evicted.cend()) {
-
-        if (mListener != nullptr) mListener->onClientRemoved(**iter);
-
-        // Remove evicted clients from list
-        mClients.erase(std::remove_if(mClients.begin(), mClients.end(),
-            [&iter] (std::shared_ptr<ClientDescriptor<KEY, VALUE>>& curClientPtr) {
-                if (curClientPtr->getKey() == (*iter)->getKey()) {
-                    iter++;
-                    return true;
-                }
-                return false;
-            }), mClients.end());
+    for (const auto& ev : evicted) {
+        if (mListener != nullptr) mListener->onClientRemoved(*ev);
     }
+
+    // Remove evicted clients from list
+    mClients.erase(std::remove_if(mClients.begin(), mClients.end(),
+        [&evicted] (const std::shared_ptr<ClientDescriptor<KEY, VALUE>>& curClientPtr) {
+            return std::find(evicted.begin(), evicted.end(), curClientPtr) != evicted.end();
+        }), mClients.end());
 
     if (mListener != nullptr) mListener->onClientAdded(*client);
     mClients.push_back(client);
@@ -843,8 +880,15 @@ void ClientManager<KEY, VALUE, LISTENER>::remove(
 template<class KEY, class VALUE, class LISTENER>
 int64_t ClientManager<KEY, VALUE, LISTENER>::getCurrentCostLocked() const {
     int64_t totalCost = 0;
+    std::set<KEY> countedSharedKeys;
     for (const auto& x : mClients) {
+        if (x->getSharedMode()) {
+            if (countedSharedKeys.insert(x->getKey()).second) {
+                totalCost += x->getCost();
+            }
+        } else {
             totalCost += x->getCost();
+        }
     }
     return totalCost;
 }
