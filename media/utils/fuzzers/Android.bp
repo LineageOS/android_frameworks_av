@@ -24,6 +24,17 @@ cc_defaults {
     cflags: [
         "-Wno-c++2a-extensions",
     ],
+    fuzz_config: {
+        cc: [
+            "android-fwk-audio@google.com",
+        ],
+        componentid: 48436,
+        description: "The fuzzer targets the APIs of libmediautils",
+        vector: "local_no_privileges_required",
+        service_privilege: "constrained",
+        users: "multi_user",
+        fuzzed_code_usage: "shipped",
+    },
 }
 
 cc_fuzz {
