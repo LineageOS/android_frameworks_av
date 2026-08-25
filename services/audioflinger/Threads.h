@@ -967,14 +967,13 @@ protected:
         void clearDeletedTrackIds() { mDeletedTrackIds.clear(); }
 
     private:
-        // Tracks pending deletion for MIXER type threads
+        // Tracks pending deletion for hasMixer() threads
         const bool mSaveDeletedTrackIds; // true to enable tracking
         std::set<int> mDeletedTrackIds;
         std::set<sp<IAfTrackBase>> mTracks;
     };
 
-    // TODO(b/410038399) should be any mixer enabled thread.
-    Tracks mTracks{mType == MIXER};
+    Tracks mTracks{hasMixer(mType)};
 
     sp<IAfTrackBase> getTrackById_l(audio_port_handle_t trackId) final REQUIRES(mutex());
 
@@ -1364,7 +1363,7 @@ public:
                     mDownStreamPatch = *patch;
                 }
 
-    bool hasMixer() const override { return false; }
+    bool hasMixer() const override { return IAfThreadBase::hasMixer(mType); }
 
     status_t setRequestedLatencyMode(
             audio_latency_mode_t /* mode */) override { return INVALID_OPERATION; }
@@ -1825,7 +1824,6 @@ private:
 
                 std::atomic_bool mMasterMono;
 public:
-    bool hasMixer() const final { return true; }
     virtual     bool        hasFastMixer() const { return mFastMixer != 0; }
     virtual     FastTrackUnderruns getFastTrackUnderruns(size_t fastIndex) const {
                               ALOG_ASSERT(fastIndex < FastMixerState::sMaxFastTracks);
