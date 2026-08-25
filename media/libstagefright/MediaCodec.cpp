@@ -7805,6 +7805,9 @@ status_t MediaCodec::handleSetSurface(const sp<Surface> &surface) {
 }
 
 void MediaCodec::onInputBufferAvailable() {
+    if (mCallback == nullptr) {
+        return;
+    }
     int32_t index;
     std::shared_ptr<BufferEvent> event;
     if (mTracer) {
@@ -7822,6 +7825,9 @@ void MediaCodec::onInputBufferAvailable() {
 }
 
 void MediaCodec::onOutputBufferAvailable() {
+    if (mCallback == nullptr) {
+        return;
+    }
     ScopedTrace trace(ATRACE_TAG, "MediaCodec::onOutputBufferAvailable#native");
     int32_t index;
     std::shared_ptr<BufferEvent> event;

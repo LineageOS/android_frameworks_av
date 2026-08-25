@@ -44,6 +44,7 @@ cc_test {
         "libgui",
         "libmedia",
         "libmedia_codeclist",
+        "libmedia_omx",
         "libmediametrics",
         "libmediandk",
         "libstagefright",
