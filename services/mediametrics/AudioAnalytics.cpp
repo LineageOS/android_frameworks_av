@@ -520,7 +520,7 @@ AudioAnalytics::AudioAnalytics(const std::shared_ptr<StatsdLog>& statsdLog)
 
     // Handle volume index changes from AudioService
     mActions.addAction(
-        "audio.volume.*.index",
+        "audio.volume.*.*.index",
         std::monostate{}, /* match any event value */
         std::make_shared<AnalyticsActions::Function>(
             [this](const std::shared_ptr<const android::mediametrics::Item> &item){

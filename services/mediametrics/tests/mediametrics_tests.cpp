@@ -1454,11 +1454,12 @@ TEST(mediametrics_tests, audio_analytics_volume_index) {
   android::mediametrics::AudioAnalytics audioAnalytics{statsdLog};
 
   // 1. Test invalid keys/properties (early exits)
-  auto invalidItem1 = std::make_shared<mediametrics::Item>("audio.volume.STREAM_MUSIC.index"); // Missing device
+  // Missing device (3 parts instead of 4)
+  auto invalidItem1 = std::make_shared<mediametrics::Item>("audio.volume.STREAM_MUSIC");
   (*invalidItem1).set("index", (int32_t)10).set("maxIndex", (int32_t)100);
   ASSERT_EQ(NO_ERROR, audioAnalytics.submit(invalidItem1, true));
 
-  auto invalidItem2 = std::make_shared<mediametrics::Item>("audio.volume.STREAM_MUSIC.speaker.index");
+  auto invalidItem2 = std::make_shared<mediametrics::Item>("audio.volume.STREAM_MUSIC.speaker");
   (*invalidItem2).set("index", (int32_t)10); // Missing maxIndex
   ASSERT_EQ(NO_ERROR, audioAnalytics.submit(invalidItem2, true));
 
@@ -1468,15 +1469,15 @@ TEST(mediametrics_tests, audio_analytics_volume_index) {
       "mediametrics_audio_volume_index_changed"));
 
   // 2. Test debouncing (rapid consecutive changes)
-  auto item1 = std::make_shared<mediametrics::Item>("audio.volume.STREAM_MUSIC.speaker.index");
+  auto item1 = std::make_shared<mediametrics::Item>("audio.volume.STREAM_MUSIC.speaker");
   (*item1).set("index", (int32_t)10).set("maxIndex", (int32_t)100);
   ASSERT_EQ(NO_ERROR, audioAnalytics.submit(item1, true));
 
-  auto item2 = std::make_shared<mediametrics::Item>("audio.volume.STREAM_MUSIC.speaker.index");
+  auto item2 = std::make_shared<mediametrics::Item>("audio.volume.STREAM_MUSIC.speaker");
   (*item2).set("index", (int32_t)15).set("maxIndex", (int32_t)100);
   ASSERT_EQ(NO_ERROR, audioAnalytics.submit(item2, true));
 
-  auto item3 = std::make_shared<mediametrics::Item>("audio.volume.STREAM_MUSIC.speaker.index");
+  auto item3 = std::make_shared<mediametrics::Item>("audio.volume.STREAM_MUSIC.speaker");
   (*item3).set("index", (int32_t)20).set("maxIndex", (int32_t)100);
   ASSERT_EQ(NO_ERROR, audioAnalytics.submit(item3, true));
 
