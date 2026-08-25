@@ -62,9 +62,6 @@ cc_library {
 
     header_libs: [
         "libaaudio_headers", // PropertyUtils.cpp
-    ],
-
-    include_dirs: [
-        "frameworks/av/services/audioflinger", // for configuration
+        "libaudioflinger_headers",
     ],
 }

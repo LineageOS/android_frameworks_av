@@ -31,10 +31,13 @@
 
 namespace android {
 
-// Maximum limits to ensure fixed-size shared memory structure
-inline constexpr uint32_t kMaxDevicesPerAttribute = 16;
-inline constexpr uint32_t kMaxDevicesAddressLen = 64;
-inline constexpr uint32_t kMaxCachedAttributes = 256;
+// Maximum limits to ensure fixed-size shared memory structure.
+// NOTE: If any of these constants are changed, the corresponding memory size constants
+// (QUEUE_BYTE_SIZE and MIN_LAYOUT_SIZE) in AudioRoutingCache.java and relevant test
+// fixtures (AudioRoutingCacheTest, AudioServiceTest) MUST also be updated.
+inline constexpr uint32_t kMaxDevicesPerAttribute = 4;
+inline constexpr uint32_t kMaxDevicesAddressLen = AUDIO_DEVICE_MAX_ADDRESS_LEN;
+inline constexpr uint32_t kMaxCachedAttributes = 64;
 
 /**
  * Structure representing a single AudioAttributes entry in shared memory,

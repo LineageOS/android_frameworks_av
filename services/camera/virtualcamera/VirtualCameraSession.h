@@ -189,6 +189,13 @@ class VirtualCameraSession
   void closeUnusedRenderThreads() EXCLUDES(mLock);
 
   void notifyInputStreamClosed(int streamId) EXCLUDES(mLock);
+
+  // Flushes in-flight and queued capture requests in all active render threads.
+  // Passes frameNumber to each render thread to abort tasks <= frameNumber.
+  // Must be called with mLock held.
+  void flushRenderThreadsLocked(
+      int frameNumber = VirtualCameraRenderThread::kFlushAllFrames)
+      REQUIRES(mLock);
 };
 
 }  // namespace virtualcamera
