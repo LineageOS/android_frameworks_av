@@ -21,7 +21,7 @@
 #include <android/binder_process.h>
 #include <mediautils/Library.h>
 
-#include <audioparameterparser/ParameterParser.h>
+#include "ParameterParser.h"
 
 using vendor::audio::parserservice::ParameterParser;
 
