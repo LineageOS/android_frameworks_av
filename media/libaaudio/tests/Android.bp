@@ -20,7 +20,7 @@ cc_defaults {
 }
 
 cc_test {
-    name: "test_aaudio_marshalling",
+    name: "aaudio_test_marshalling",
     defaults: ["libaaudio_tests_defaults"],
     srcs: ["test_marshalling.cpp"],
     shared_libs: [
@@ -38,7 +38,7 @@ cc_test {
 }
 
 cc_test {
-    name: "test_clock_model",
+    name: "aaudio_test_clock_model",
     defaults: ["libaaudio_tests_defaults"],
     srcs: ["test_clock_model.cpp"],
     shared_libs: [
@@ -54,7 +54,7 @@ cc_test {
 }
 
 cc_test {
-    name: "test_block_adapter",
+    name: "aaudio_test_block_adapter",
     defaults: ["libaaudio_tests_defaults"],
     srcs: ["test_block_adapter.cpp"],
     test_suites: [
@@ -71,10 +71,13 @@ cc_binary {
 }
 
 cc_test {
-    name: "test_open_params",
+    name: "aaudio_test_open_params",
     defaults: ["libaaudio_tests_defaults"],
     srcs: ["test_open_params.cpp"],
     shared_libs: ["libaaudio"],
+    test_suites: [
+        "general-tests",
+    ],
 }
 
 cc_binary {
@@ -106,17 +109,20 @@ cc_binary {
 }
 
 cc_test {
-    name: "test_various",
+    name: "aaudio_test_various",
     defaults: ["libaaudio_tests_defaults"],
     srcs: ["test_various.cpp"],
     shared_libs: ["libaaudio"],
 }
 
 cc_test {
-    name: "test_session_id",
+    name: "aaudio_test_session_id",
     defaults: ["libaaudio_tests_defaults"],
     srcs: ["test_session_id.cpp"],
     shared_libs: ["libaaudio"],
+    test_suites: [
+        "general-tests",
+    ],
 }
 
 cc_binary {
@@ -128,21 +134,27 @@ cc_binary {
 }
 
 cc_test {
-    name: "test_attributes",
+    name: "aaudio_test_attributes",
     defaults: ["libaaudio_tests_defaults"],
     srcs: ["test_attributes.cpp"],
     shared_libs: ["libaaudio"],
+    test_suites: [
+        "general-tests",
+    ],
 }
 
 cc_test {
-    name: "test_interference",
+    name: "aaudio_test_interference",
     defaults: ["libaaudio_tests_defaults"],
     srcs: ["test_interference.cpp"],
     shared_libs: ["libaaudio"],
+    test_suites: [
+        "general-tests",
+    ],
 }
 
 cc_test {
-    name: "test_atomic_fifo",
+    name: "aaudio_test_atomic_fifo",
     defaults: ["libaaudio_tests_defaults"],
     srcs: ["test_atomic_fifo.cpp"],
     test_suites: [
@@ -151,7 +163,7 @@ cc_test {
 }
 
 cc_test {
-    name: "test_flowgraph",
+    name: "aaudio_test_flowgraph",
     defaults: ["libaaudio_tests_defaults"],
     srcs: ["test_flowgraph.cpp"],
     shared_libs: [
@@ -168,7 +180,7 @@ cc_test {
 }
 
 cc_test {
-    name: "test_monotonic_counter",
+    name: "aaudio_test_monotonic_counter",
     defaults: ["libaaudio_tests_defaults"],
     srcs: ["test_monotonic_counter.cpp"],
     shared_libs: [
@@ -191,24 +203,30 @@ cc_binary {
 }
 
 cc_test {
-    name: "test_callback_race",
+    name: "aaudio_test_callback_race",
     defaults: ["libaaudio_tests_defaults"],
     srcs: ["test_callback_race.cpp"],
     shared_libs: ["libaaudio"],
+    test_suites: [
+        "general-tests",
+    ],
 }
 
 cc_test {
-    name: "test_full_queue",
+    name: "aaudio_test_full_queue",
     defaults: ["libaaudio_tests_defaults"],
     srcs: ["test_full_queue.cpp"],
     shared_libs: [
         "libaaudio",
         "liblog",
     ],
+    test_suites: [
+        "general-tests",
+    ],
 }
 
 cc_test {
-    name: "test_histogram",
+    name: "aaudio_test_histogram",
     defaults: ["libaaudio_tests_defaults"],
     srcs: ["test_histogram.cpp"],
     shared_libs: [
@@ -254,10 +272,13 @@ cc_test {
         "liblog",
         // go/keep-sorted end
     ],
+    test_suites: [
+        "general-tests",
+    ],
 }
 
 cc_test {
-    name: "test_resampler",
+    name: "aaudio_test_resampler",
     defaults: ["libaaudio_tests_defaults"],
     srcs: ["test_resampler.cpp"],
     test_suites: [
@@ -273,7 +294,7 @@ cc_binary {
 }
 
 cc_test {
-    name: "test_multiple_close_simultaneously",
+    name: "aaudio_test_multiple_close_simultaneously",
     defaults: [
         "system_android_media_audio_common_types_cpp_shared",
         "libaaudio_tests_defaults",

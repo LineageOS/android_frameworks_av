@@ -151,8 +151,12 @@ public:
         SPATIALIZER,    //
         BIT_PERFECT,    // Thread class for BitPerfectThread
         DIRECT_RECORD,  // Thread class for DirectRecordThread
-        // When adding a value, also update IAfThreadBase::threadTypeToString()
+        // When adding a value, also update IAfThreadBase::threadTypeToString() and hasMixer()
     };
+
+    static constexpr bool hasMixer(type_t type) {
+        return type == MIXER || type == DUPLICATING || type == SPATIALIZER || type == BIT_PERFECT;
+    }
 
     static const char* threadTypeToString(type_t type);
     static std::string formatToString(audio_format_t format);  // compliant for MediaMetrics
