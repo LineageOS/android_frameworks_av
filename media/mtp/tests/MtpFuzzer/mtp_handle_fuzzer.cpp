@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 #include <MtpDescriptors.h>
-#include <MtpFfsCompatHandle.h>
+#include <MtpFfsHandle.h>
 #include <android-base/file.h>
 #include <fcntl.h>
 #include <fuzzer/FuzzedDataProvider.h>
@@ -125,14 +125,7 @@ void MtpFfsHandleFuzzer::invokeMtpFfsHandle() {
         int32_t controlFd = open(kFuzzerTestFile.c_str(), O_CREAT | O_RDWR | O_NONBLOCK);
         writeInputFile(controlFd);
 
-        std::unique_ptr<IMtpHandle> handle;
-        if (mFdp.ConsumeBool()) {
-            std::unique_ptr<IMtpHandle> mtpCompactHandle(new MtpFfsCompatHandle(controlFd));
-            handle = std::move(mtpCompactHandle);
-        } else {
-            std::unique_ptr<IMtpHandle> mtpHandle(new MtpFfsHandle(controlFd));
-            handle = std::move(mtpHandle);
-        }
+        std::unique_ptr<IMtpHandle> handle(new MtpFfsHandle(controlFd));
 
         int32_t mtpHandle = mFdp.ConsumeIntegralInRange<size_t>(kMinAPICase, kMaxMtpHandleAPI);
         switch (mtpHandle) {
