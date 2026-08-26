@@ -212,6 +212,7 @@ aaudio_result_t AAudioServiceEndpointMMAP::openWithConfig(
     }
 
     const std::lock_guard<std::mutex> lock(mMmapStreamLock);
+    const int64_t token = IPCThreadState::self()->clearCallingIdentity();
     const status_t status = MmapStreamInterface::openMmapStream(
             isOutput,
             attributes,
@@ -223,6 +224,7 @@ aaudio_result_t AAudioServiceEndpointMMAP::openWithConfig(
             info,
             mMmapStream,
             &mPortHandle);
+    IPCThreadState::self()->restoreCallingIdentity(token);
     ALOGD("%s() mMapClient.attributionSource = %s => portHandle = %d\n",
           __func__, mMmapClient.attributionSource.toString().c_str(), mPortHandle);
     if (status != OK) {

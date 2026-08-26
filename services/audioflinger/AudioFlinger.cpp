@@ -528,6 +528,12 @@ status_t AudioFlinger::openMmapStream(const media::OpenMmapRequest& request,
         return status;
     }
 
+    const uid_t callingUid = IPCThreadState::self()->getCallingUid();
+    if (!isAudioServerOrMediaServerOrSystemServerOrRootUid(callingUid)) {
+        ALOGE("%s rejected: calling uid %u is not authorized", __func__, callingUid);
+        return PERMISSION_DENIED;
+    }
+
     sp<media::IMmapStream> interface;
     audio_port_handle_t portId;
     status = openMmapStreamImpl(isOutput, attr, &config, client, &deviceIds,
