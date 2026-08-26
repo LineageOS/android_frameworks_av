@@ -31,7 +31,6 @@
 
 #include "MtpDescriptors.h"
 #include "MtpFfsHandle.h"
-#include "MtpFfsCompatHandle.h"
 
 namespace android {
 
@@ -107,7 +106,7 @@ protected:
     }
 };
 
-typedef ::testing::Types<MtpFfsHandle, MtpFfsCompatHandle> mtpHandles;
+typedef ::testing::Types<MtpFfsHandle> mtpHandles;
 TYPED_TEST_CASE(MtpFfsHandleTest, mtpHandles);
 
 TYPED_TEST(MtpFfsHandleTest, testMtpControl) {
