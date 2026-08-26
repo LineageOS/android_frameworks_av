@@ -17,6 +17,7 @@
 #define LOG_TAG "EffectDP"
 //#define LOG_NDEBUG 0
 
+#include <algorithm>
 #include <assert.h>
 #include <math.h>
 #include <stdlib.h>
@@ -37,6 +38,10 @@
 #else
 #define ALOGVV(a...) do { } while (false)
 #endif
+
+// Maximum cutoff frequency accepted for validation; frequencies beyond the active
+// device Nyquist limit are clamped internally in the DSP frequency stage.
+static constexpr float kMaxCutoffFrequencyHz = 24000.0f;
 
 // union to hold command values
 using value_t = union {
@@ -1091,7 +1096,8 @@ int DP_setParameter(DynamicsProcessingContext *pContext,
         const float gain = values[2].f;
 
         if (!std::isfinite(cutoffFrequency) || cutoffFrequency < 0 ||
-                cutoffFrequency > (float)pContext->mConfig.inputCfg.samplingRate / 2) {
+                cutoffFrequency > std::max(kMaxCutoffFrequencyHz,
+                                           (float)pContext->mConfig.inputCfg.samplingRate / 2)) {
             status = -EINVAL;
             break;
         }
@@ -1187,7 +1193,8 @@ int DP_setParameter(DynamicsProcessingContext *pContext,
         const float postGain = values[10].f;
 
         if (!std::isfinite(cutoffFrequency) || cutoffFrequency < 0 ||
-                cutoffFrequency > (float)pContext->mConfig.inputCfg.samplingRate / 2) {
+                cutoffFrequency > std::max(kMaxCutoffFrequencyHz,
+                                           (float)pContext->mConfig.inputCfg.samplingRate / 2)) {
             status = -EINVAL;
             break;
         }
