@@ -42,13 +42,23 @@ cc_defaults {
         "libbase",
         "libbinder_ndk",
         "libmedia_helper",
-        "libmediautils",
         "libutils",
     ],
 
     cflags: [
         "-Wthread-safety",
     ],
+}
+
+cc_library {
+    name: "libaudioparameterparser",
+    defaults: [
+        "android.hardware.audio.parameter_parser.example_defaults",
+    ],
+    srcs: [
+        "ParameterParser.cpp",
+    ],
+    export_include_dirs: ["include"],
 }
 
 cc_binary {
@@ -62,8 +72,12 @@ cc_binary {
         "android.hardware.audio.parameter_parser.example_defaults",
     ],
 
+    shared_libs: [
+        "libaudioparameterparser",
+        "libmediautils",
+    ],
+
     srcs: [
-        "ParameterParser.cpp",
         "main.cpp",
     ],
 }
