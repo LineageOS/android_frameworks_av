@@ -612,7 +612,7 @@ void AudioPowerUsage::checkVolumeIndex(const std::shared_ptr<const mediametrics:
     const std::string key = item->getKey();
     std::vector<std::string> parts = android::base::Split(key, ".");
 
-    if (parts.size() != 5) {
+    if (parts.size() != 4) {
         ALOGW("%s: invalid key %s", __func__, key.c_str());
         return;
     }
