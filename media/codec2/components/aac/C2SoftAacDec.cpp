@@ -393,7 +393,7 @@ status_t C2SoftAacDec::initDecoder() {
     }
 
     mOutputDelayCompensated = 0;
-    mOutputDelayRingBufferSize = 2048 * MAX_CHANNEL_COUNT * kNumDelayBlocksMax;
+    mOutputDelayRingBufferSize = kMaxNumSamplesPerChannel * MAX_CHANNEL_COUNT * kNumDelayBlocksMax;
     mOutputDelayRingBuffer.reset(new short[mOutputDelayRingBufferSize]);
     mOutputDelayRingBufferWritePos = 0;
     mOutputDelayRingBufferReadPos = 0;
@@ -644,7 +644,7 @@ void C2SoftAacDec::process(
     UINT inBufferLength[FILEREAD_MAX_LAYERS] = {0};
     UINT bytesValid[FILEREAD_MAX_LAYERS] = {0};
 
-    INT_PCM tmpOutBuffer[2048 * MAX_CHANNEL_COUNT];
+    INT_PCM tmpOutBuffer[kMaxNumSamplesPerChannel * MAX_CHANNEL_COUNT];
     C2ReadView view = mDummyReadView;
     size_t offset = 0u;
     size_t size = 0u;
@@ -821,7 +821,7 @@ void C2SoftAacDec::process(
             int numConsumed = mStreamInfo->numTotalBytes;
             decoderErr = aacDecoder_DecodeFrame(mAACDecoder,
                                        tmpOutBuffer,
-                                       2048 * MAX_CHANNEL_COUNT,
+                                       kMaxNumSamplesPerChannel * MAX_CHANNEL_COUNT,
                                        0 /* flags */);
 
             numConsumed = mStreamInfo->numTotalBytes - numConsumed;
@@ -1122,7 +1122,7 @@ void C2SoftAacDec::drainDecoder() {
     // flush decoder until outputDelay is compensated
     while (mOutputDelayCompensated > 0) {
         // a buffer big enough for MAX_CHANNEL_COUNT channels of decoded HE-AAC
-        INT_PCM tmpOutBuffer[2048 * MAX_CHANNEL_COUNT];
+        INT_PCM tmpOutBuffer[kMaxNumSamplesPerChannel * MAX_CHANNEL_COUNT];
 
         // run DRC check
         mDrcWrap.submitStreamData(mStreamInfo);
@@ -1131,7 +1131,7 @@ void C2SoftAacDec::drainDecoder() {
         AAC_DECODER_ERROR decoderErr =
             aacDecoder_DecodeFrame(mAACDecoder,
                                    tmpOutBuffer,
-                                   2048 * MAX_CHANNEL_COUNT,
+                                   kMaxNumSamplesPerChannel * MAX_CHANNEL_COUNT,
                                    AACDEC_FLUSH);
         if (decoderErr != AAC_DEC_OK) {
             ALOGW("aacDecoder_DecodeFrame decoderErr = 0x%4.4x", decoderErr);

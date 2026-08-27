@@ -295,6 +295,220 @@ TEST_F(C2SoftAacDecTest, QueueWorkWhenRunning) {
     ASSERT_NO_FATAL_FAILURE(comp->reset());
 }
 
+// Test CDrcPresModeWrapper with 4096-frame USAC / xHE-AAC and 8-channel configurations
+TEST_F(C2SoftAacDecTest, DrcWrapperMultichannelAndUSACConfigurations) {
+    CDrcPresModeWrapper drcWrap;
+
+    CStreamInfo streamInfo{};
+    streamInfo.frameSize = 4096;
+    streamInfo.numChannels = 8;
+    streamInfo.aacNumChannels = 8;
+    streamInfo.drcProgRefLev = 96;
+    streamInfo.drcPresMode = 1;
+
+    drcWrap.setParam(DRC_PRES_MODE_WRAP_DESIRED_TARGET, 96);
+    drcWrap.setParam(DRC_PRES_MODE_WRAP_DESIRED_ATT_FACTOR, 127);
+    drcWrap.setParam(DRC_PRES_MODE_WRAP_DESIRED_BOOST_FACTOR, 127);
+    drcWrap.setParam(DRC_PRES_MODE_WRAP_DESIRED_HEAVY, 1);
+    drcWrap.setParam(DRC_PRES_MODE_WRAP_ENCODER_TARGET, 96);
+
+    ASSERT_NO_FATAL_FAILURE(drcWrap.submitStreamData(&streamInfo));
+    ASSERT_NO_FATAL_FAILURE(drcWrap.update());
+
+    // Test 6-channel configuration (5.1 surround)
+    streamInfo.frameSize = 2048;
+    streamInfo.numChannels = 6;
+    streamInfo.aacNumChannels = 6;
+    ASSERT_NO_FATAL_FAILURE(drcWrap.submitStreamData(&streamInfo));
+    ASSERT_NO_FATAL_FAILURE(drcWrap.update());
+
+    // Test downmix from 8 channels to stereo
+    streamInfo.frameSize = 4096;
+    streamInfo.aacNumChannels = 8;
+    streamInfo.numChannels = 2;
+    ASSERT_NO_FATAL_FAILURE(drcWrap.submitStreamData(&streamInfo));
+    ASSERT_NO_FATAL_FAILURE(drcWrap.update());
+}
+
+// Stress test: Multiple start, flush, stop, and reset cycles in a loop
+TEST_F(C2SoftAacDecTest, RepeatedStartFlushStopCycles) {
+    std::shared_ptr<C2Component> comp;
+    c2_status_t status = createComponent(&comp);
+    ASSERT_EQ(status, C2_OK);
+    ASSERT_NE(comp, nullptr);
+
+    comp->setListener_vb(std::make_shared<DummyListener>(), C2_MAY_BLOCK);
+
+    for (int i = 0; i < 5; ++i) {
+        status = comp->start();
+        EXPECT_EQ(status, C2_OK);
+
+        std::list<std::unique_ptr<C2Work>> flushedWork;
+        ASSERT_NO_FATAL_FAILURE(comp->flush_sm(C2Component::FLUSH_COMPONENT, &flushedWork));
+
+        ASSERT_NO_FATAL_FAILURE(comp->stop());
+        ASSERT_NO_FATAL_FAILURE(comp->reset());
+    }
+}
+
+// Work processing test: Queue work with CODEC_CONFIG flag
+TEST_F(C2SoftAacDecTest, QueueCodecConfigWork) {
+    std::shared_ptr<C2Component> comp;
+    c2_status_t status = createComponent(&comp);
+    ASSERT_EQ(status, C2_OK);
+    ASSERT_NE(comp, nullptr);
+
+    auto listener = std::make_shared<WorkListener>();
+    comp->setListener_vb(listener, C2_MAY_BLOCK);
+    status = comp->start();
+    EXPECT_EQ(status, C2_OK);
+
+    std::list<std::unique_ptr<C2Work>> workList;
+    std::unique_ptr<C2Work> work(new C2Work);
+    work->input.flags = C2FrameData::FLAG_CODEC_CONFIG;
+    work->input.ordinal.timestamp = 0;
+    work->input.ordinal.frameIndex = 0;
+    work->worklets.emplace_back(new C2Worklet);
+    workList.push_back(std::move(work));
+
+    status = comp->queue_nb(&workList);
+    EXPECT_EQ(status, C2_OK);
+
+    EXPECT_TRUE(listener->waitForWorkDone(1));
+
+    ASSERT_NO_FATAL_FAILURE(comp->stop());
+    ASSERT_NO_FATAL_FAILURE(comp->reset());
+}
+
+// Work processing test: Queue multiple consecutive work items
+TEST_F(C2SoftAacDecTest, QueueMultipleWorkItems) {
+    std::shared_ptr<C2Component> comp;
+    c2_status_t status = createComponent(&comp);
+    ASSERT_EQ(status, C2_OK);
+    ASSERT_NE(comp, nullptr);
+
+    auto listener = std::make_shared<WorkListener>();
+    comp->setListener_vb(listener, C2_MAY_BLOCK);
+    status = comp->start();
+    EXPECT_EQ(status, C2_OK);
+
+    constexpr size_t kNumWorks = 5;
+    std::list<std::unique_ptr<C2Work>> workList;
+    for (size_t i = 0; i < kNumWorks; ++i) {
+        std::unique_ptr<C2Work> work(new C2Work);
+        work->input.flags = (i == kNumWorks - 1) ? C2FrameData::FLAG_END_OF_STREAM
+                                                 : (C2FrameData::flags_t)0;
+        work->input.ordinal.timestamp = i * 20000;
+        work->input.ordinal.frameIndex = i;
+        work->worklets.emplace_back(new C2Worklet);
+        workList.push_back(std::move(work));
+    }
+
+    status = comp->queue_nb(&workList);
+    EXPECT_EQ(status, C2_OK);
+
+    EXPECT_TRUE(listener->waitForWorkDone(kNumWorks));
+
+    ASSERT_NO_FATAL_FAILURE(comp->stop());
+    ASSERT_NO_FATAL_FAILURE(comp->reset());
+}
+
+// Work processing test: Stop component immediately after queueing work
+// (tests mid-stream stop & drain)
+TEST_F(C2SoftAacDecTest, StopMidStreamAfterQueueingWork) {
+    std::shared_ptr<C2Component> comp;
+    c2_status_t status = createComponent(&comp);
+    ASSERT_EQ(status, C2_OK);
+    ASSERT_NE(comp, nullptr);
+
+    auto listener = std::make_shared<WorkListener>();
+    comp->setListener_vb(listener, C2_MAY_BLOCK);
+    status = comp->start();
+    EXPECT_EQ(status, C2_OK);
+
+    std::list<std::unique_ptr<C2Work>> workList;
+    for (size_t i = 0; i < 3; ++i) {
+        std::unique_ptr<C2Work> work(new C2Work);
+        work->input.flags = (C2FrameData::flags_t)0;
+        work->input.ordinal.timestamp = i * 20000;
+        work->input.ordinal.frameIndex = i;
+        work->worklets.emplace_back(new C2Worklet);
+        workList.push_back(std::move(work));
+    }
+
+    status = comp->queue_nb(&workList);
+    EXPECT_EQ(status, C2_OK);
+
+    // Stop immediately without waiting for all work items to complete
+    ASSERT_NO_FATAL_FAILURE(comp->stop());
+    ASSERT_NO_FATAL_FAILURE(comp->reset());
+}
+
+// Work processing test: Flush component immediately after queueing work
+// (tests mid-stream flush & drain)
+TEST_F(C2SoftAacDecTest, FlushMidStreamAfterQueueingWork) {
+    std::shared_ptr<C2Component> comp;
+    c2_status_t status = createComponent(&comp);
+    ASSERT_EQ(status, C2_OK);
+    ASSERT_NE(comp, nullptr);
+
+    auto listener = std::make_shared<WorkListener>();
+    comp->setListener_vb(listener, C2_MAY_BLOCK);
+    status = comp->start();
+    EXPECT_EQ(status, C2_OK);
+
+    std::list<std::unique_ptr<C2Work>> workList;
+    for (size_t i = 0; i < 3; ++i) {
+        std::unique_ptr<C2Work> work(new C2Work);
+        work->input.flags = (C2FrameData::flags_t)0;
+        work->input.ordinal.timestamp = i * 20000;
+        work->input.ordinal.frameIndex = i;
+        work->worklets.emplace_back(new C2Worklet);
+        workList.push_back(std::move(work));
+    }
+
+    status = comp->queue_nb(&workList);
+    EXPECT_EQ(status, C2_OK);
+
+    std::list<std::unique_ptr<C2Work>> flushedWork;
+    ASSERT_NO_FATAL_FAILURE(comp->flush_sm(C2Component::FLUSH_COMPONENT, &flushedWork));
+
+    ASSERT_NO_FATAL_FAILURE(comp->stop());
+    ASSERT_NO_FATAL_FAILURE(comp->reset());
+}
+
+// Lifecycle test: Start, queue work, stop, reset, repeated multiple times
+TEST_F(C2SoftAacDecTest, MultipleStartStopCyclesWithWork) {
+    std::shared_ptr<C2Component> comp;
+    c2_status_t status = createComponent(&comp);
+    ASSERT_EQ(status, C2_OK);
+    ASSERT_NE(comp, nullptr);
+
+    auto listener = std::make_shared<WorkListener>();
+    comp->setListener_vb(listener, C2_MAY_BLOCK);
+
+    for (int cycle = 0; cycle < 3; ++cycle) {
+        status = comp->start();
+        EXPECT_EQ(status, C2_OK);
+
+        std::list<std::unique_ptr<C2Work>> workList;
+        std::unique_ptr<C2Work> work(new C2Work);
+        work->input.flags = C2FrameData::FLAG_END_OF_STREAM;
+        work->input.ordinal.timestamp = cycle * 100000;
+        work->input.ordinal.frameIndex = cycle;
+        work->worklets.emplace_back(new C2Worklet);
+        workList.push_back(std::move(work));
+
+        status = comp->queue_nb(&workList);
+        EXPECT_EQ(status, C2_OK);
+
+        EXPECT_TRUE(listener->waitForWorkDone(cycle + 1));
+
+        ASSERT_NO_FATAL_FAILURE(comp->stop());
+        ASSERT_NO_FATAL_FAILURE(comp->reset());
+    }
+}
+
 int main(int argc, char** argv) {
     ::testing::InitGoogleTest(&argc, argv);
     int status = RUN_ALL_TESTS();
