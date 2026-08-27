@@ -16,6 +16,7 @@ package {
     default_applicable_licenses: [
         "frameworks_av_services_camera_libcameraservice_license",
     ],
+    default_team: "trendy_team_camera_framework",
 }
 
 cc_defaults {
