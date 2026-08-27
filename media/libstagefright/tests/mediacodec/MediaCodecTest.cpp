@@ -14,6 +14,9 @@
  * limitations under the License.
  */
 
+#include <media/MediaCodecBuffer.h>
+#include <media/stagefright/foundation/ABuffer.h>
+
 #include "MediaCodecTestCommon.h"
 
 using namespace android;
@@ -321,3 +324,181 @@ TEST(MediaCodecTest, VideoEncodedDurationOverflow) {
     looper->stop();
 }
 
+struct CallbackTestHandler : public AHandler {
+    explicit CallbackTestHandler(std::function<void(const sp<AMessage> &)> cb)
+        : mCb(std::move(cb)) {}
+
+protected:
+    void onMessageReceived(const sp<AMessage> &msg) override {
+        if (mCb) {
+            mCb(msg);
+        }
+    }
+
+private:
+    std::function<void(const sp<AMessage> &)> mCb;
+};
+
+TEST(MediaCodecTest, InputBufferAvailableWithCallback) {
+    static const AString kCodecName{"test.codec"};
+    static const AString kCodecOwner{"nobody"};
+    static const AString kMediaType{"video/x-test"};
+
+    sp<MockCodec> mockCodec;
+    std::function<sp<CodecBase>(const AString &name, const char *owner)> getCodecBase =
+            [&mockCodec](const AString &, const char *) {
+                mockCodec = new MockCodec([](const std::shared_ptr<MockBufferChannel> &) {});
+                ON_CALL(*mockCodec, initiateAllocateComponent(_))
+                        .WillByDefault([mockCodec](const sp<AMessage> &) {
+                            mockCodec->callback()->onComponentAllocated(kCodecName.c_str());
+                        });
+                ON_CALL(*mockCodec, initiateShutdown(_)).WillByDefault([mockCodec](bool) {
+                    mockCodec->callback()->onReleaseCompleted();
+                });
+                return mockCodec;
+            };
+
+    sp<ALooper> looper{new ALooper};
+    sp<MediaCodec> codec =
+            SetupMediaCodec(kCodecOwner, kCodecName, kMediaType, looper, getCodecBase);
+    ASSERT_NE(nullptr, codec) << "Codec must not be null";
+
+    sp<ALooper> cbLooper{new ALooper};
+    cbLooper->start();
+    std::promise<int32_t> initialIndexPromise;
+    std::promise<int32_t> lateIndexPromise;
+    std::atomic<int32_t> callbackCount = 0;
+    sp<CallbackTestHandler> cbHandler = new CallbackTestHandler(
+            [&initialIndexPromise, &lateIndexPromise, &callbackCount](const sp<AMessage> &msg) {
+                int32_t callbackID;
+                if (msg->findInt32("callbackID", &callbackID) &&
+                    callbackID == MediaCodec::CB_INPUT_AVAILABLE) {
+                    int32_t index;
+                    if (msg->findInt32("index", &index)) {
+                        int32_t count = ++callbackCount;
+                        if (count == 1) {
+                            initialIndexPromise.set_value(index);
+                        } else if (count == 2) {
+                            lateIndexPromise.set_value(index);
+                        }
+                    }
+                }
+            });
+    cbLooper->registerHandler(cbHandler);
+
+    sp<AMessage> cb = new AMessage(0, cbHandler);
+    codec->setCallback(cb);
+
+    // 1) Verify normal buffer notification with callback succeeds
+    sp<MediaCodecBuffer> buffer = new MediaCodecBuffer(new AMessage, new ABuffer(1024));
+    buffer->meta()->setInt64("timeUs", 0);
+    buffer->meta()->setInt32("flags", 0);
+    // Push buffer at input buffer index 0
+    MediaTestHelper::PushInputBuffer(codec, 0, buffer);
+
+    MediaTestHelper::OnInputBufferAvailable(codec);
+
+    std::future<int32_t> initialFuture = initialIndexPromise.get_future();
+    ASSERT_EQ(std::future_status::ready, initialFuture.wait_for(std::chrono::seconds(1)));
+    // Expect the received index in callback to match index 0 set earlier
+    EXPECT_EQ(0, initialFuture.get());
+
+    // 2) Release the codec, which clears mCallback (mCallback = nullptr)
+    codec->release();
+
+    // 3) Simulate in-flight buffer notification arriving after release.
+    // Push buffer at input buffer index 1
+    std::future<int32_t> lateFuture = lateIndexPromise.get_future();
+    MediaTestHelper::PushInputBuffer(codec, 1, buffer);
+    // Without the fix, this dereferences nullptr mCallback and crashes with SIGSEGV.
+    MediaTestHelper::OnInputBufferAvailable(codec);
+
+    // Ensure that no callback is received for this case as the codec is already reset/released
+    EXPECT_EQ(std::future_status::timeout, lateFuture.wait_for(std::chrono::milliseconds(50)));
+    EXPECT_EQ(1, callbackCount.load());
+
+    cbLooper->stop();
+    looper->stop();
+}
+
+TEST(MediaCodecTest, OutputBufferAvailableWithCallback) {
+    static const AString kCodecName{"test.codec"};
+    static const AString kCodecOwner{"nobody"};
+    static const AString kMediaType{"video/x-test"};
+
+    sp<MockCodec> mockCodec;
+    std::function<sp<CodecBase>(const AString &name, const char *owner)> getCodecBase =
+            [&mockCodec](const AString &, const char *) {
+                mockCodec = new MockCodec([](const std::shared_ptr<MockBufferChannel> &) {});
+                ON_CALL(*mockCodec, initiateAllocateComponent(_))
+                        .WillByDefault([mockCodec](const sp<AMessage> &) {
+                            mockCodec->callback()->onComponentAllocated(kCodecName.c_str());
+                        });
+                ON_CALL(*mockCodec, initiateShutdown(_)).WillByDefault([mockCodec](bool) {
+                    mockCodec->callback()->onReleaseCompleted();
+                });
+                return mockCodec;
+            };
+
+    sp<ALooper> looper{new ALooper};
+    sp<MediaCodec> codec =
+            SetupMediaCodec(kCodecOwner, kCodecName, kMediaType, looper, getCodecBase);
+    ASSERT_NE(nullptr, codec) << "Codec must not be null";
+
+    sp<ALooper> cbLooper{new ALooper};
+    cbLooper->start();
+    std::promise<int32_t> initialIndexPromise;
+    std::promise<int32_t> lateIndexPromise;
+    std::atomic<int32_t> callbackCount = 0;
+    sp<CallbackTestHandler> cbHandler = new CallbackTestHandler(
+            [&initialIndexPromise, &lateIndexPromise, &callbackCount](const sp<AMessage> &msg) {
+                int32_t callbackID;
+                if (msg->findInt32("callbackID", &callbackID) &&
+                    callbackID == MediaCodec::CB_OUTPUT_AVAILABLE) {
+                    int32_t index;
+                    if (msg->findInt32("index", &index)) {
+                        int32_t count = ++callbackCount;
+                        if (count == 1) {
+                            initialIndexPromise.set_value(index);
+                        } else if (count == 2) {
+                            lateIndexPromise.set_value(index);
+                        }
+                    }
+                }
+            });
+    cbLooper->registerHandler(cbHandler);
+
+    sp<AMessage> cb = new AMessage(0, cbHandler);
+    codec->setCallback(cb);
+
+    // 1) Verify normal buffer notification with callback succeeds
+    sp<MediaCodecBuffer> buffer = new MediaCodecBuffer(new AMessage, new ABuffer(1024));
+    buffer->meta()->setInt64("timeUs", 0);
+    buffer->meta()->setInt32("flags", 0);
+    // Push buffer at output buffer index 0
+    MediaTestHelper::PushOutputBuffer(codec, 0, buffer);
+
+    MediaTestHelper::OnOutputBufferAvailable(codec);
+
+    std::future<int32_t> initialFuture = initialIndexPromise.get_future();
+    ASSERT_EQ(std::future_status::ready, initialFuture.wait_for(std::chrono::seconds(1)));
+    // Expect the received index in callback to match index 0 set earlier
+    EXPECT_EQ(0, initialFuture.get());
+
+    // 2) Release the codec, which clears mCallback (mCallback = nullptr)
+    codec->release();
+
+    // 3) Simulate in-flight buffer notification arriving after release.
+    // Push buffer at output buffer index 1
+    std::future<int32_t> lateFuture = lateIndexPromise.get_future();
+    MediaTestHelper::PushOutputBuffer(codec, 1, buffer);
+    // Without the fix, this dereferences nullptr mCallback and crashes with SIGSEGV.
+    MediaTestHelper::OnOutputBufferAvailable(codec);
+
+    // Ensure that no callback is received for this case as the codec is already reset/released
+    EXPECT_EQ(std::future_status::timeout, lateFuture.wait_for(std::chrono::milliseconds(50)));
+    EXPECT_EQ(1, callbackCount.load());
+
+    cbLooper->stop();
+    looper->stop();
+}
