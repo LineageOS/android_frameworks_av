@@ -61,10 +61,6 @@ cc_library {
         "libaidlcommonsupport",
     ],
 
-    include_dirs: [
-        "frameworks/av/include",
-    ],
-
     export_include_dirs: ["."],
 }
 
