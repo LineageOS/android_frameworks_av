@@ -40,10 +40,6 @@ cc_test {
     defaults: [
         "aconfig_lib_cc_shared_link.defaults",
     ],
-    include_dirs: [
-        "frameworks/av/include",
-        "frameworks/av/services/mediaresourcemanager",
-    ],
 }
 
 cc_test {
@@ -58,10 +54,6 @@ cc_test {
         "liblog",
         "libmedia",
         "libutils",
-    ],
-    include_dirs: [
-        "frameworks/av/include",
-        "frameworks/av/services/mediaresourcemanager",
     ],
 }
 
@@ -100,10 +92,6 @@ cc_test {
     defaults: [
         "aconfig_lib_cc_shared_link.defaults",
     ],
-    include_dirs: [
-        "frameworks/av/include",
-        "frameworks/av/services/mediaresourcemanager",
-    ],
 }
 
 cc_test {
@@ -121,10 +109,6 @@ cc_test {
         "liblog",
         "libmedia",
         "libutils",
-    ],
-    include_dirs: [
-        "frameworks/av/include",
-        "frameworks/av/services/mediaresourcemanager",
     ],
 }
 
@@ -146,9 +130,5 @@ cc_test {
         "libstats_media_metrics",
         "libstatssocket",
         "libutils",
-    ],
-    include_dirs: [
-        "frameworks/av/include",
-        "frameworks/av/services/mediaresourcemanager",
     ],
 }

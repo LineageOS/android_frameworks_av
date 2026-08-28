@@ -42,9 +42,6 @@ cc_defaults {
 
     header_libs: [
         "av-headers",
-        // this is only needed for the vendor variant that removes libbinder, but vendor
-        // target below does not allow adding header_libs.
-        "libbinder_headers",
         "libstagefright_foundation_headers",
         "media_ndk_headers",
         "media_plugin_headers",
@@ -97,7 +94,9 @@ cc_defaults {
 
     target: {
         vendor: {
-            // TODO: add libbinder_headers here instead of above when it becomes supported
+            header_libs: [
+                "libbinder_headers",
+            ],
             exclude_shared_libs: [
                 "libbinder",
             ],
@@ -173,9 +172,6 @@ cc_library_static {
     ],
 
     header_libs: [
-        // this is only needed for the vendor variant that removes libbinder, but vendor
-        // target below does not allow adding header_libs.
-        "libbinder_headers",
         "libstagefright_foundation_headers",
         "media_ndk_headers",
         "media_plugin_headers",
