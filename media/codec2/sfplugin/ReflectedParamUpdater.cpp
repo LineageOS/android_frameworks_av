@@ -352,7 +352,8 @@ void ReflectedParamUpdater::updateParamsFromMessage(
                             // size too long or offset too early - abandon
                             return;
                         }
-                        C2Param *newParam = (C2Param *)::operator new(offset + size);
+                        C2Param *newParam = (C2Param *)::operator new(
+                                std::max(sizeof(C2Param), offset + size));
                         new (newParam) _C2Param(offset + size, param->get()->index());
                         if (offset > sizeof(C2Param)) {
                             memcpy(newParam + 1, param->get() + 1, offset - sizeof(C2Param));
