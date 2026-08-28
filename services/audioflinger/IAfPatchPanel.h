@@ -143,6 +143,7 @@ public:
                 REQUIRES(audio_utils::AudioFlinger_Mutex)
                 NO_THREAD_SAFETY_ANALYSIS // this is broken in clang
         {
+            clearTrackPeer();
             if (mHandle != AUDIO_PATCH_HANDLE_NONE) {
                 // Reset mHandle before invoking releaseAudioPatch_l to avoid re-entry / double
                 // release and ensure concurrent queries do not observe an active handle while
@@ -159,7 +160,6 @@ public:
                     panel->closeThreadInternal_l(mThread);
                 }
             }
-            clearTrackPeer();
             mTrack = nullptr;
             mThread = nullptr;
         }
@@ -173,10 +173,9 @@ public:
             mTrack = track;
             mThread->addPatchTrack(mTrack);
             mTrack->setPeerProxy(peer, holdReference);
-            mClearPeerProxy = holdReference;
         }
         void clearTrackPeer() {
-            if (mClearPeerProxy && mTrack) mTrack->clearPeerProxy();
+            if (mTrack) mTrack->clearPeerProxy();
         }
         void stopTrack() {
             if (mTrack) mTrack->stop();
@@ -186,7 +185,6 @@ public:
             using std::swap;
             swap(mThread, other.mThread);
             swap(mCloseThread, other.mCloseThread);
-            swap(mClearPeerProxy, other.mClearPeerProxy);
             swap(mHandle, other.mHandle);
             swap(mTrack, other.mTrack);
         }
@@ -196,7 +194,6 @@ public:
     private:
         sp<ThreadType> mThread;
         bool mCloseThread = true;
-        bool mClearPeerProxy = true;
         audio_patch_handle_t mHandle = AUDIO_PATCH_HANDLE_NONE;
         sp<TrackType> mTrack;
     };

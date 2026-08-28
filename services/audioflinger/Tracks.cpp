@@ -2788,7 +2788,8 @@ PatchTrack::~PatchTrack()
 
 size_t PatchTrack::framesReady() const
 {
-    if (mPeerProxy && mPeerProxy->producesBufferOnDemand()) {
+    const auto [peerTrack, peerProxy] = getPeerProxyPair();
+    if (peerProxy && peerProxy->producesBufferOnDemand()) {
         return std::numeric_limits<size_t>::max();
     } else {
         return Track::framesReady();
@@ -2810,7 +2811,12 @@ status_t PatchTrack::start(AudioSystem::sync_event_t event,
 status_t PatchTrack::getNextBuffer(
         AudioBufferProvider::Buffer* buffer)
 {
-    ALOG_ASSERT(mPeerProxy != 0, "%s(%d): called without peer proxy", __func__, mId);
+    const auto [peerTrack, peerProxy] = pinActiveBufferPeer();
+    if (peerProxy == nullptr) {
+        buffer->frameCount = 0;
+        buffer->raw = nullptr;
+        return NO_INIT;
+    }
     Proxy::Buffer buf;
     buf.mFrameCount = buffer->frameCount;
     if (ATRACE_ENABLED()) {
@@ -2818,7 +2824,7 @@ status_t PatchTrack::getNextBuffer(
         traceName += std::to_string(id());
         ATRACE_INT(traceName.c_str(), buf.mFrameCount);
     }
-    status_t status = mPeerProxy->obtainBuffer(&buf, &mPeerTimeout);
+    status_t status = peerProxy->obtainBuffer(&buf, &mPeerTimeout);
     ALOGV_IF(status != NO_ERROR, "%s(%d): getNextBuffer status %d", __func__, mId, status);
     buffer->frameCount = buf.mFrameCount;
     if (ATRACE_ENABLED()) {
@@ -2827,19 +2833,25 @@ status_t PatchTrack::getNextBuffer(
         ATRACE_INT(traceName.c_str(), buf.mFrameCount);
     }
     if (buf.mFrameCount == 0) {
+        unpinActiveBufferPeer();
         return WOULD_BLOCK;
     }
     status = Track::getNextBuffer(buffer);
+    if (status != NO_ERROR) {
+        unpinActiveBufferPeer();
+    }
     return status;
 }
 
 void PatchTrack::releaseBuffer(AudioBufferProvider::Buffer* buffer)
 {
-    ALOG_ASSERT(mPeerProxy != 0, "%s(%d): called without peer proxy", __func__, mId);
-    Proxy::Buffer buf;
-    buf.mFrameCount = buffer->frameCount;
-    buf.mRaw = buffer->raw;
-    mPeerProxy->releaseBuffer(&buf);
+    const auto [peerTrack, peerProxy] = unpinActiveBufferPeer();
+    if (peerProxy != nullptr) {
+        Proxy::Buffer buf;
+        buf.mFrameCount = buffer->frameCount;
+        buf.mRaw = buffer->raw;
+        peerProxy->releaseBuffer(&buf);
+    }
     TrackBase::releaseBuffer(buffer); // Note: this is the base class.
 }
 
@@ -3543,12 +3555,17 @@ size_t PatchRecord::writeFrames(
 status_t PatchRecord::getNextBuffer(
                                                   AudioBufferProvider::Buffer* buffer)
 {
-    ALOG_ASSERT(mPeerProxy != 0, "%s(%d): called without peer proxy", __func__, mId);
+    const auto [peerTrack, peerProxy] = pinActiveBufferPeer();
+    if (peerProxy == nullptr) {
+        buffer->frameCount = 0;
+        buffer->raw = nullptr;
+        return NO_INIT;
+    }
     Proxy::Buffer buf;
     buf.mFrameCount = buffer->frameCount;
-    status_t status = mPeerProxy->obtainBuffer(&buf, &mPeerTimeout);
+    status_t status = peerProxy->obtainBuffer(&buf, &mPeerTimeout);
     ALOGV_IF(status != NO_ERROR,
-             "%s(%d): mPeerProxy->obtainBuffer status %d", __func__, mId, status);
+             "%s(%d): peerProxy->obtainBuffer status %d", __func__, mId, status);
     buffer->frameCount = buf.mFrameCount;
     if (ATRACE_ENABLED()) {
         std::string traceName("PRnObt");
@@ -3556,19 +3573,25 @@ status_t PatchRecord::getNextBuffer(
         ATRACE_INT(traceName.c_str(), buf.mFrameCount);
     }
     if (buf.mFrameCount == 0) {
+        unpinActiveBufferPeer();
         return WOULD_BLOCK;
     }
     status = RecordTrack::getNextBuffer(buffer);
+    if (status != NO_ERROR) {
+        unpinActiveBufferPeer();
+    }
     return status;
 }
 
 void PatchRecord::releaseBuffer(AudioBufferProvider::Buffer* buffer)
 {
-    ALOG_ASSERT(mPeerProxy != 0, "%s(%d): called without peer proxy", __func__, mId);
-    Proxy::Buffer buf;
-    buf.mFrameCount = buffer->frameCount;
-    buf.mRaw = buffer->raw;
-    mPeerProxy->releaseBuffer(&buf);
+    const auto [peerTrack, peerProxy] = unpinActiveBufferPeer();
+    if (peerProxy != nullptr) {
+        Proxy::Buffer buf;
+        buf.mFrameCount = buffer->frameCount;
+        buf.mRaw = buffer->raw;
+        peerProxy->releaseBuffer(&buf);
+    }
     TrackBase::releaseBuffer(buffer);
 }
 
