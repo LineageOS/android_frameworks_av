@@ -237,6 +237,7 @@ class StreamHalAidl : public virtual StreamHalInterface, public ConversionHelper
             StreamContextAidl&& context,
             const std::shared_ptr<::aidl::android::hardware::audio::core::IStreamCommon>& stream,
             const std::shared_ptr<::aidl::android::media::audio::IHalAdapterVendorExtension>& vext,
+            const std::string& moduleName,
             const sp<StreamCloseHandler>& streamCloseHandler);
 
     ~StreamHalAidl() override;
@@ -507,6 +508,7 @@ class StreamOutHalAidl : public virtual StreamOutHalInterface,
             const audio_config& config, StreamContextAidl&& context, int32_t nominalLatency,
             const std::shared_ptr<::aidl::android::hardware::audio::core::IStreamOut>& stream,
             const std::shared_ptr<::aidl::android::media::audio::IHalAdapterVendorExtension>& vext,
+            const std::string& moduleName,
             const sp<CallbackBroker>& callbackBroker);
 
     ~StreamOutHalAidl() override;
@@ -564,6 +566,7 @@ class StreamInHalAidl : public StreamInHalInterface, public StreamHalAidl {
             const audio_config& config, StreamContextAidl&& context, int32_t nominalLatency,
             const std::shared_ptr<::aidl::android::hardware::audio::core::IStreamIn>& stream,
             const std::shared_ptr<::aidl::android::media::audio::IHalAdapterVendorExtension>& vext,
+            const std::string& moduleName,
             const sp<MicrophoneInfoProvider>& micInfoProvider);
 
     ~StreamInHalAidl() override = default;
