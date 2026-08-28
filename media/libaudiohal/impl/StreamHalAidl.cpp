@@ -51,6 +51,13 @@ using ::aidl::android::media::audio::common::MicrophoneDynamicInfo;
 using ::aidl::android::hardware::audio::core::VendorParameter;
 using ::aidl::android::media::audio::IHalAdapterVendorExtension;
 
+#define RETURN_STATUS_IF_ERROR_EXCLUDE(exp, exclude) \
+    do {                                             \
+        auto _status_tmp = (exp);                           \
+        if (_status_tmp == (exclude)) return _status_tmp;          \
+        RETURN_STATUS_IF_ERROR(_status_tmp);                \
+    } while (0)
+
 /**
  * Notes on the position handling implementation. First, please consult
  * "On position reporting" comment in StreamHalInterface.h for the context.
@@ -528,8 +535,14 @@ status_t StreamHalAidl::getObservablePosition(int64_t* frames, int64_t* timestam
     RETURN_STATUS_IF_ERROR(updateCountersIfNeeded(&reply, statePositions));
     if (reply.observable.frames == StreamDescriptor::Position::UNKNOWN ||
         reply.observable.timeNs == StreamDescriptor::Position::UNKNOWN) {
+        int64_t const last = mLastObservableFrames.exchange(
+                StreamDescriptor::Position::UNKNOWN, std::memory_order_relaxed);
+        if (last != StreamDescriptor::Position::UNKNOWN) {
+            AUGMENT_LOG(W, "Observable position has become UNKNOWN (was %jd)", last);
+        }
         return NOT_ENOUGH_DATA;
     }
+    mLastObservableFrames.store(reply.observable.frames, std::memory_order_relaxed);
     *frames = reply.observable.frames;
     *timestamp = reply.observable.timeNs;
     return OK;
@@ -1195,8 +1208,8 @@ status_t StreamOutHalAidl::getRenderPosition(uint64_t *dspFrames) {
     }
     int64_t aidlFrames = 0, aidlTimestamp = 0;
     StatePositions statePositions{};
-    RETURN_STATUS_IF_ERROR(
-            getObservablePosition(&aidlFrames, &aidlTimestamp, &statePositions));
+    RETURN_STATUS_IF_ERROR_EXCLUDE(
+            getObservablePosition(&aidlFrames, &aidlTimestamp, &statePositions), NOT_ENOUGH_DATA);
     // Number of audio frames since the stream has exited standby.
     // See the table at the start of 'StreamHalInterface' on when it needs to reset.
     int64_t mostRecentResetPoint;
@@ -1274,7 +1287,8 @@ status_t StreamOutHalAidl::getPresentationPosition(uint64_t *frames, struct time
     }
     int64_t aidlFrames = 0, aidlTimestamp = 0;
     StatePositions statePositions{};
-    RETURN_STATUS_IF_ERROR(getObservablePosition(&aidlFrames, &aidlTimestamp, &statePositions));
+    RETURN_STATUS_IF_ERROR_EXCLUDE(
+            getObservablePosition(&aidlFrames, &aidlTimestamp, &statePositions), NOT_ENOUGH_DATA);
     // See the table at the start of 'StreamHalInterface'.
     if (!mContext.isAsynchronous() &&
         !mContext.isDirect() &&
