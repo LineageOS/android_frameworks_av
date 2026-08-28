@@ -365,6 +365,194 @@ TEST(IOProfileTest, IsCompatibleProfileForFlags) {
     }
 }
 
+struct MmapVoipFlagsCompatParam {
+    const char* profileName;
+    audio_output_flags_t profileFlags;
+    audio_output_flags_t requestedFlags;
+    bool expectedMatch;
+    const char* testName;
+
+    MmapVoipFlagsCompatParam(const char* name, uint32_t pFlags, uint32_t rFlags, bool match,
+                             const char* tName)
+        : profileName(name),
+          profileFlags(static_cast<audio_output_flags_t>(pFlags)),
+          requestedFlags(static_cast<audio_output_flags_t>(rFlags)),
+          expectedMatch(match),
+          testName(tName) {}
+};
+
+class IOProfileMmapAndVoipFlagsCompatibilityTest
+    : public ::testing::TestWithParam<MmapVoipFlagsCompatParam> {};
+
+TEST_P(IOProfileMmapAndVoipFlagsCompatibilityTest, CheckFlagCompatibility) {
+    const auto& param = GetParam();
+    sp<IOProfile> profile = new IOProfile(param.profileName, AUDIO_PORT_ROLE_SOURCE);
+    profile->setFlags(param.profileFlags);
+    EXPECT_EQ(param.expectedMatch, profile->isCompatibleProfileForFlags(param.requestedFlags))
+            << "Profile: " << param.profileName << ", ProfileFlags: 0x" << std::hex
+            << param.profileFlags << ", RequestedFlags: 0x" << std::hex << param.requestedFlags;
+}
+
+INSTANTIATE_TEST_SUITE_P(
+        IOProfileTest, IOProfileMmapAndVoipFlagsCompatibilityTest,
+        ::testing::Values(
+                MmapVoipFlagsCompatParam{"generic_mmap",
+                                         AUDIO_OUTPUT_FLAG_DIRECT | AUDIO_OUTPUT_FLAG_MMAP_NOIRQ,
+                                         AUDIO_OUTPUT_FLAG_DIRECT | AUDIO_OUTPUT_FLAG_MMAP_NOIRQ,
+                                         true, "GenericMmap_ExactMmapMatch"},
+                MmapVoipFlagsCompatParam{
+                        "generic_mmap", AUDIO_OUTPUT_FLAG_DIRECT | AUDIO_OUTPUT_FLAG_MMAP_NOIRQ,
+                        AUDIO_OUTPUT_FLAG_MMAP_NOIRQ, false, "GenericMmap_MissingDirectFlag"},
+                MmapVoipFlagsCompatParam{"generic_mmap",
+                                         AUDIO_OUTPUT_FLAG_DIRECT | AUDIO_OUTPUT_FLAG_MMAP_NOIRQ,
+                                         AUDIO_OUTPUT_FLAG_NONE, false, "GenericMmap_NoFlags"},
+                MmapVoipFlagsCompatParam{"generic_mmap",
+                                         AUDIO_OUTPUT_FLAG_DIRECT | AUDIO_OUTPUT_FLAG_MMAP_NOIRQ,
+                                         AUDIO_OUTPUT_FLAG_DIRECT, false, "GenericMmap_DirectOnly"},
+                MmapVoipFlagsCompatParam{"generic_mmap",
+                                         AUDIO_OUTPUT_FLAG_DIRECT | AUDIO_OUTPUT_FLAG_MMAP_NOIRQ,
+                                         AUDIO_OUTPUT_FLAG_VOIP_RX, false, "GenericMmap_VoipOnly"},
+                MmapVoipFlagsCompatParam{"generic_mmap",
+                                         AUDIO_OUTPUT_FLAG_DIRECT | AUDIO_OUTPUT_FLAG_MMAP_NOIRQ,
+                                         AUDIO_OUTPUT_FLAG_VOIP_RX | AUDIO_OUTPUT_FLAG_DIRECT,
+                                         false, "GenericMmap_VoipDirect"},
+                MmapVoipFlagsCompatParam{"generic_mmap",
+                                         AUDIO_OUTPUT_FLAG_DIRECT | AUDIO_OUTPUT_FLAG_MMAP_NOIRQ,
+                                         AUDIO_OUTPUT_FLAG_DIRECT | AUDIO_OUTPUT_FLAG_MMAP_NOIRQ |
+                                                 AUDIO_OUTPUT_FLAG_VOIP_RX,
+                                         false, "GenericMmap_MmapAndVoipNoMatch"},
+                MmapVoipFlagsCompatParam{"voip_mmap",
+                                         AUDIO_OUTPUT_FLAG_DIRECT | AUDIO_OUTPUT_FLAG_MMAP_NOIRQ |
+                                                 AUDIO_OUTPUT_FLAG_VOIP_RX,
+                                         AUDIO_OUTPUT_FLAG_DIRECT | AUDIO_OUTPUT_FLAG_MMAP_NOIRQ |
+                                                 AUDIO_OUTPUT_FLAG_VOIP_RX,
+                                         true, "VoipMmap_ExactMmapAndVoipMatch"},
+                MmapVoipFlagsCompatParam{"voip_mmap",
+                                         AUDIO_OUTPUT_FLAG_DIRECT | AUDIO_OUTPUT_FLAG_MMAP_NOIRQ |
+                                                 AUDIO_OUTPUT_FLAG_VOIP_RX,
+                                         AUDIO_OUTPUT_FLAG_DIRECT | AUDIO_OUTPUT_FLAG_MMAP_NOIRQ,
+                                         false, "VoipMmap_StandardMmapMatch"},
+                MmapVoipFlagsCompatParam{"voip_mmap",
+                                         AUDIO_OUTPUT_FLAG_DIRECT | AUDIO_OUTPUT_FLAG_MMAP_NOIRQ |
+                                                 AUDIO_OUTPUT_FLAG_VOIP_RX,
+                                         AUDIO_OUTPUT_FLAG_MMAP_NOIRQ, false,
+                                         "VoipMmap_MissingDirectFlag"},
+                MmapVoipFlagsCompatParam{"voip_mmap",
+                                         AUDIO_OUTPUT_FLAG_DIRECT | AUDIO_OUTPUT_FLAG_MMAP_NOIRQ |
+                                                 AUDIO_OUTPUT_FLAG_VOIP_RX,
+                                         AUDIO_OUTPUT_FLAG_VOIP_RX, false,
+                                         "VoipMmap_MissingMmapFlag"},
+                MmapVoipFlagsCompatParam{"voip_mmap",
+                                         AUDIO_OUTPUT_FLAG_DIRECT | AUDIO_OUTPUT_FLAG_MMAP_NOIRQ |
+                                                 AUDIO_OUTPUT_FLAG_VOIP_RX,
+                                         AUDIO_OUTPUT_FLAG_VOIP_RX | AUDIO_OUTPUT_FLAG_DIRECT,
+                                         false, "VoipMmap_VoipDirectMissingMmap"},
+                MmapVoipFlagsCompatParam{"standard_voip", AUDIO_OUTPUT_FLAG_VOIP_RX,
+                                         AUDIO_OUTPUT_FLAG_VOIP_RX, true,
+                                         "StandardVoip_ExactVoipMatch"},
+                MmapVoipFlagsCompatParam{"standard_voip", AUDIO_OUTPUT_FLAG_VOIP_RX,
+                                         AUDIO_OUTPUT_FLAG_MMAP_NOIRQ, false,
+                                         "StandardVoip_MmapRequestNoMatch"},
+                MmapVoipFlagsCompatParam{"standard_voip", AUDIO_OUTPUT_FLAG_VOIP_RX,
+                                         AUDIO_OUTPUT_FLAG_VOIP_RX | AUDIO_OUTPUT_FLAG_DIRECT,
+                                         false, "StandardVoip_DirectRequestedNoMatch"},
+                MmapVoipFlagsCompatParam{"direct_voip",
+                                         AUDIO_OUTPUT_FLAG_DIRECT | AUDIO_OUTPUT_FLAG_VOIP_RX,
+                                         AUDIO_OUTPUT_FLAG_DIRECT | AUDIO_OUTPUT_FLAG_VOIP_RX, true,
+                                         "DirectVoip_ExactDirectVoipMatch"},
+                MmapVoipFlagsCompatParam{
+                        "direct_voip", AUDIO_OUTPUT_FLAG_DIRECT | AUDIO_OUTPUT_FLAG_VOIP_RX,
+                        AUDIO_OUTPUT_FLAG_DIRECT, false, "DirectVoip_DirectOnlyMatch"},
+                MmapVoipFlagsCompatParam{
+                        "direct_voip", AUDIO_OUTPUT_FLAG_DIRECT | AUDIO_OUTPUT_FLAG_VOIP_RX,
+                        AUDIO_OUTPUT_FLAG_MMAP_NOIRQ, false, "DirectVoip_MmapRequestNoMatch"}),
+        [](const ::testing::TestParamInfo<MmapVoipFlagsCompatParam>& info) {
+            return info.param.testName;
+        });
+
+struct MmapVoipScoreParam {
+    const char* profileName;
+    audio_output_flags_t profileFlags;
+    audio_output_flags_t requestedFlags;
+    IOProfile::CompatibilityScore expectedScore;
+    const char* testName;
+
+    MmapVoipScoreParam(const char* name, uint32_t pFlags, uint32_t rFlags,
+                       IOProfile::CompatibilityScore score, const char* tName)
+        : profileName(name),
+          profileFlags(static_cast<audio_output_flags_t>(pFlags)),
+          requestedFlags(static_cast<audio_output_flags_t>(rFlags)),
+          expectedScore(score),
+          testName(tName) {}
+};
+
+class IOProfileMmapAndVoipCompatibilityScoreTest
+    : public ::testing::TestWithParam<MmapVoipScoreParam> {};
+
+TEST_P(IOProfileMmapAndVoipCompatibilityScoreTest, CheckCompatibilityScore) {
+    const auto& param = GetParam();
+    sp<DeviceDescriptor> speaker = new DeviceDescriptor(AUDIO_DEVICE_OUT_SPEAKER);
+    DeviceVector devices;
+    devices.add(speaker);
+
+    sp<IOProfile> profile = new IOProfile(param.profileName, AUDIO_PORT_ROLE_SOURCE);
+    profile->setFlags(param.profileFlags);
+    profile->addSupportedDevice(speaker);
+    profile->addAudioProfile(
+            new AudioProfile(AUDIO_FORMAT_PCM_16_BIT, AUDIO_CHANNEL_OUT_STEREO, 48000));
+
+    EXPECT_EQ(param.expectedScore,
+              profile->getCompatibilityScore(devices, 48000, nullptr, AUDIO_FORMAT_PCM_16_BIT,
+                                             nullptr, AUDIO_CHANNEL_OUT_STEREO, nullptr,
+                                             param.requestedFlags))
+            << "Profile: " << param.profileName << ", ProfileFlags: 0x" << std::hex
+            << param.profileFlags << ", RequestedFlags: 0x" << std::hex << param.requestedFlags;
+}
+
+INSTANTIATE_TEST_SUITE_P(
+        IOProfileTest, IOProfileMmapAndVoipCompatibilityScoreTest,
+        ::testing::Values(
+                MmapVoipScoreParam{"generic_mmap",
+                                   AUDIO_OUTPUT_FLAG_DIRECT | AUDIO_OUTPUT_FLAG_MMAP_NOIRQ,
+                                   AUDIO_OUTPUT_FLAG_DIRECT | AUDIO_OUTPUT_FLAG_MMAP_NOIRQ,
+                                   IOProfile::EXACT_MATCH, "GenericMmap_ExactMmapMatch"},
+                MmapVoipScoreParam{"generic_mmap",
+                                   AUDIO_OUTPUT_FLAG_DIRECT | AUDIO_OUTPUT_FLAG_MMAP_NOIRQ,
+                                   AUDIO_OUTPUT_FLAG_DIRECT | AUDIO_OUTPUT_FLAG_MMAP_NOIRQ |
+                                           AUDIO_OUTPUT_FLAG_VOIP_RX,
+                                   IOProfile::NO_MATCH, "GenericMmap_MmapAndVoipNoMatch"},
+                MmapVoipScoreParam{
+                        "generic_mmap", AUDIO_OUTPUT_FLAG_DIRECT | AUDIO_OUTPUT_FLAG_MMAP_NOIRQ,
+                        AUDIO_OUTPUT_FLAG_NONE, IOProfile::NO_MATCH, "GenericMmap_NoFlagsNoMatch"},
+                MmapVoipScoreParam{"generic_mmap",
+                                   AUDIO_OUTPUT_FLAG_DIRECT | AUDIO_OUTPUT_FLAG_MMAP_NOIRQ,
+                                   AUDIO_OUTPUT_FLAG_VOIP_RX | AUDIO_OUTPUT_FLAG_DIRECT,
+                                   IOProfile::NO_MATCH, "GenericMmap_VoipDirectNoMatch"},
+                MmapVoipScoreParam{"voip_mmap",
+                                   AUDIO_OUTPUT_FLAG_DIRECT | AUDIO_OUTPUT_FLAG_MMAP_NOIRQ |
+                                           AUDIO_OUTPUT_FLAG_VOIP_RX,
+                                   AUDIO_OUTPUT_FLAG_DIRECT | AUDIO_OUTPUT_FLAG_MMAP_NOIRQ |
+                                           AUDIO_OUTPUT_FLAG_VOIP_RX,
+                                   IOProfile::EXACT_MATCH, "VoipMmap_ExactMmapAndVoipMatch"},
+                MmapVoipScoreParam{"voip_mmap",
+                                   AUDIO_OUTPUT_FLAG_DIRECT | AUDIO_OUTPUT_FLAG_MMAP_NOIRQ |
+                                           AUDIO_OUTPUT_FLAG_VOIP_RX,
+                                   AUDIO_OUTPUT_FLAG_DIRECT | AUDIO_OUTPUT_FLAG_MMAP_NOIRQ,
+                                   IOProfile::NO_MATCH, "VoipMmap_StandardMmapMatch"},
+                MmapVoipScoreParam{"voip_mmap",
+                                   AUDIO_OUTPUT_FLAG_DIRECT | AUDIO_OUTPUT_FLAG_MMAP_NOIRQ |
+                                           AUDIO_OUTPUT_FLAG_VOIP_RX,
+                                   AUDIO_OUTPUT_FLAG_NONE, IOProfile::NO_MATCH,
+                                   "VoipMmap_NoFlagsNoMatch"},
+                MmapVoipScoreParam{"voip_mmap",
+                                   AUDIO_OUTPUT_FLAG_DIRECT | AUDIO_OUTPUT_FLAG_MMAP_NOIRQ |
+                                           AUDIO_OUTPUT_FLAG_VOIP_RX,
+                                   AUDIO_OUTPUT_FLAG_VOIP_RX | AUDIO_OUTPUT_FLAG_DIRECT,
+                                   IOProfile::NO_MATCH, "VoipMmap_VoipDirectNoMatch"}),
+        [](const ::testing::TestParamInfo<MmapVoipScoreParam>& info) {
+            return info.param.testName;
+        });
+
 TEST(IOProfileTest, RoutableDevicesManagement) {
     sp<IOProfile> profile = new IOProfile("test_profile", AUDIO_PORT_ROLE_SOURCE);
     EXPECT_FALSE(profile->hasRoutableDevices());
