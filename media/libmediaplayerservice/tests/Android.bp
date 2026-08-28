@@ -33,8 +33,4 @@ cc_test {
         "resourcemanager_aidl_interface-ndk",
     ],
 
-    include_dirs: [
-        "frameworks/av/include",
-        "frameworks/av/services/mediaresourcemanager",
-    ],
 }
