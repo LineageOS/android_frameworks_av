@@ -1077,7 +1077,7 @@ class StreamHalAidlTest : public android::StreamHalAidl {
             const std::shared_ptr<::aidl::android::hardware::audio::core::IStreamCommon>& stream,
             const std::shared_ptr<::aidl::android::media::audio::IHalAdapterVendorExtension>& vext)
         : StreamHalAidl(className, isInput, config, nominalLatency, std::move(context), stream,
-                        vext, nullptr /*closeHandler*/) {}
+                        vext, "" /*moduleName*/, nullptr /*closeHandler*/) {}
     android::status_t dump(int /*fd*/,
                            const android::Vector<android::String16>& /*args*/) override {
         return android::OK;

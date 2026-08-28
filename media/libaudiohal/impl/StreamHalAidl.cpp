@@ -122,8 +122,10 @@ StreamHalAidl::StreamHalAidl(std::string_view className, bool isInput, const aud
                              int32_t nominalLatency, StreamContextAidl&& context,
                              const std::shared_ptr<IStreamCommon>& stream,
                              const std::shared_ptr<IHalAdapterVendorExtension>& vext,
+                             const std::string& moduleName,
                              const sp<StreamCloseHandler>& streamCloseHandler)
-    : ConversionHelperAidl(className, std::string(isInput ? "in" : "out") + "|ioHandle:" +
+    : ConversionHelperAidl(className, (moduleName.empty() ? std::string() : moduleName + "|") +
+            std::string(isInput ? "in" : "out") + "|ioHandle:" +
             std::to_string(context.getIoHandle())),
           mIsInput(isInput),
           mConfig(configToBase(config)),
@@ -1111,9 +1113,10 @@ StreamOutHalAidl::StreamOutHalAidl(
         const audio_config& config, StreamContextAidl&& context, int32_t nominalLatency,
         const std::shared_ptr<IStreamOut>& stream,
         const std::shared_ptr<IHalAdapterVendorExtension>& vext,
+        const std::string& moduleName,
         const sp<CallbackBroker>& callbackBroker)
         : StreamHalAidl("StreamOutHalAidl", false /*isInput*/, config, nominalLatency,
-                std::move(context), getStreamCommon(stream), vext, callbackBroker),
+                std::move(context), getStreamCommon(stream), vext, moduleName, callbackBroker),
           mStream(stream), mCallbackBroker(callbackBroker) {
     // Initialize the offload metadata
     mOffloadMetadata.sampleRate = static_cast<int32_t>(config.sample_rate);
@@ -1526,9 +1529,10 @@ StreamInHalAidl::StreamInHalAidl(
         const audio_config& config, StreamContextAidl&& context, int32_t nominalLatency,
         const std::shared_ptr<IStreamIn>& stream,
         const std::shared_ptr<IHalAdapterVendorExtension>& vext,
+        const std::string& moduleName,
         const sp<MicrophoneInfoProvider>& micInfoProvider)
         : StreamHalAidl("StreamInHalAidl", true /*isInput*/, config, nominalLatency,
-                std::move(context), getStreamCommon(stream), vext, micInfoProvider),
+                std::move(context), getStreamCommon(stream), vext, moduleName, micInfoProvider),
           mStream(stream), mMicInfoProvider(micInfoProvider) {}
 
 status_t StreamInHalAidl::setGain(float gain) {
