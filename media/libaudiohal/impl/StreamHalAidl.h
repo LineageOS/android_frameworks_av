@@ -346,6 +346,8 @@ class StreamHalAidl : public virtual StreamHalInterface, public ConversionHelper
     // only accessed by the I/O thread. Also, there is no need to protect lookup operations on the
     // queues as they are thread-safe, only send/receive operation must be protected.
     audio_utils::fair_mutex mCommandReplyLock;
+    std::atomic<int64_t> mLastObservableFrames{
+            ::aidl::android::hardware::audio::core::StreamDescriptor::Position::UNKNOWN};
 
   private:
     static audio_config_base_t configToBase(const audio_config& config) {
