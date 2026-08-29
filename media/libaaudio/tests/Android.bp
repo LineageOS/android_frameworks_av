@@ -113,6 +113,9 @@ cc_test {
     defaults: ["libaaudio_tests_defaults"],
     srcs: ["test_various.cpp"],
     shared_libs: ["libaaudio"],
+    test_suites: [
+        "general-tests",
+    ],
 }
 
 cc_test {
