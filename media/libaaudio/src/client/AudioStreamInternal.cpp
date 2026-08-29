@@ -1019,7 +1019,7 @@ aaudio_result_t AudioStreamInternal::setBufferSize(int32_t requestedFrames) {
         getFramesPerBurst();
 
     // Use at least one burst
-    if (numBursts == 0) {
+    if (numBursts <= 0) {
         numBursts = 1;
     }
 

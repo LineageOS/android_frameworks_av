@@ -46,6 +46,9 @@
       "name": "aaudio_test_session_id"
     },
     {
+      "name": "aaudio_test_various"
+    },
+    {
       "name": "CtsNativeMediaAAudioTestCases",
       "options" : [
         {
@@ -99,6 +102,9 @@
     },
     {
       "name": "aaudio_test_session_id"
+    },
+    {
+      "name": "aaudio_test_various"
     }
   ]
 }
