@@ -6051,6 +6051,7 @@ PlaybackThread::mixer_state MixerThread::prepareTracks_l(
             }
             if (fastTrack->mHapticPlaybackEnabled != track->getHapticPlaybackEnabled()) {
                 fastTrack->mHapticPlaybackEnabled = track->getHapticPlaybackEnabled();
+                fastTrack->mGeneration++;
                 didModify = true;
             }
             continue;
@@ -6482,6 +6483,7 @@ PlaybackThread::mixer_state MixerThread::prepareTracks_l(
         FastTrack *fastTrack = &state->mFastTracks[0];
         if (fastTrack->mHapticPlaybackEnabled != noFastHapticTrack) {
             fastTrack->mHapticPlaybackEnabled = noFastHapticTrack;
+            fastTrack->mGeneration++;
             didModify = true;
         }
     }
