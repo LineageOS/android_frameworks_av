@@ -71,10 +71,21 @@ cc_library {
         "//packages/modules/Media/apex/framework",
     ],
 
+    // enumerate stable entry points, for apex use
+    stubs: {
+        symbol_file: "libmediametrics.map.txt",
+        versions: [
+            "1",
+        ],
+    },
+
+    header_abi_checker: {
+        enabled: true,
+        symbol_file: "libmediametrics.map.txt",
+    },
+
     apex_available: [
         "//apex_available:platform",
-        "com.android.media",
-        "com.android.media.swcodec",
     ],
     min_sdk_version: "29",
 }
