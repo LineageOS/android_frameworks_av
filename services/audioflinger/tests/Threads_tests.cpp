@@ -17,21 +17,29 @@
 #define LOG_TAG "AfThreads_tests"
 
 // go/keep-sorted start
+#include <atomic>
+#include <chrono>
 #include <com_android_media_audioserver.h>
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
 #include <media/AidlConversionCppNdk.h>
 #include <media/IPermissionProvider.h>
 #include <system/audio.h>
+#include <thread>
 // go/keep-sorted end
 
 #include <datapath/AudioHwDevice.h>
+#include <datapath/AudioStreamIn.h>
+#include <media/PatchBuilder.h>
 #include <media/audiohal/EffectsFactoryHalInterface.h>
 #include "IAfEffect.h"
 #include "IAfPatchPanel.h"
 #include "IAfThread.h"
 #include "MelReporter.h"
+#include "PatchCommandThread.h"
+#include "PatchPanel.h"
 #include "Threads.h"
+#include "TrackBase.h"
 
 namespace android {
 namespace {
@@ -121,10 +129,43 @@ public:
     bool isPrimary(const AudioHwDevice* /* device */) const override { return false; }
 
 private:
-    mutable audio_utils::mutex mMutex;
+    mutable audio_utils::mutex mMutex{audio_utils::MutexOrder::kAudioFlinger_Mutex};
     std::shared_ptr<audio_utils::TimerQueue> mTimerQueue =
             std::make_shared<audio_utils::TimerQueue>();
     FakePermissionProvider mPermissionProvider;
+};
+
+class FakePatchPanel : public IAfPatchPanel {
+public:
+    status_t listAudioPorts_l(unsigned int*, struct audio_port*) override { return NO_ERROR; }
+    status_t getAudioPort_l(struct audio_port_v7*) override { return NO_ERROR; }
+    status_t createAudioPatch_l(
+            const struct audio_patch* /*patch*/,
+            audio_patch_handle_t* handle,
+            bool /*endpointPatch*/ = false) override {
+        if (handle != nullptr) {
+            *handle = ++mNextHandle;
+            return NO_ERROR;
+        }
+        return BAD_VALUE;
+    }
+    status_t releaseAudioPatch_l(audio_patch_handle_t /*handle*/) override {
+        return NO_ERROR;
+    }
+    status_t listAudioPatches_l(unsigned int*, struct audio_patch*) override { return NO_ERROR; }
+    status_t getDownstreamSoftwarePatches(audio_io_handle_t,
+            std::vector<SoftwarePatch>*) const override { return NO_ERROR; }
+    void notifyStreamOpened(AudioHwDevice*, audio_io_handle_t, struct audio_patch*) override {}
+    void notifyStreamClosed(audio_io_handle_t) override {}
+    void dump(int) const override {}
+    const std::map<audio_patch_handle_t, Patch>& patches_l() const override { return mPatches; }
+    status_t getLatencyMs_l(audio_patch_handle_t, double*) const override { return NO_ERROR; }
+    void closeThreadInternal_l(const sp<IAfThreadBase>&) const override {}
+    status_t getAudioMixPort_l(const struct audio_port_v7*, struct audio_port_v7*,
+            int32_t) override { return NO_ERROR; }
+
+    audio_patch_handle_t mNextHandle = 1000;
+    std::map<audio_patch_handle_t, Patch> mPatches;
 };
 
 class FakeStreamOutHal : public StreamOutHalInterface {
@@ -175,8 +216,9 @@ public:
     }
     status_t setVolume(float, float) override { return NO_ERROR; }
     status_t selectPresentation(int, int) override { return NO_ERROR; }
-    status_t write(const void*, size_t, size_t *written) override {
-        if (written) *written = 0;
+    status_t write(const void*, size_t bytes, size_t* written) override {
+        if (written) *written = bytes;
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
         return NO_ERROR;
     }
     status_t getRenderPosition(uint64_t *dspFrames) override {
@@ -273,8 +315,9 @@ public:
     status_t legacyReleaseAudioPatch() override { return NO_ERROR; }
 
     status_t setGain(float) override { return NO_ERROR; }
-    status_t read(void*, size_t, size_t *read) override {
-        if (read) *read = 0;
+    status_t read(void*, size_t bytes, size_t* read) override {
+        if (read) *read = bytes;
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
         return NO_ERROR;
     }
     status_t getInputFramesLost(uint32_t *framesLost) override {
@@ -292,6 +335,30 @@ public:
     }
     status_t setPreferredMicrophoneFieldDimension(float) override { return NO_ERROR; }
     status_t updateSinkMetadata(const SinkMetadata&) override { return NO_ERROR; }
+};
+
+class FakeAudioStreamOut : public AudioStreamOut {
+  public:
+    FakeAudioStreamOut(AudioHwDevice* dev, audio_output_flags_t flags) : AudioStreamOut(dev) {
+        this->flags = flags;
+        mHalFormatHasProportionalFrames = true;
+        mHalFrameSize = 4;
+    }
+    size_t getFrameSize() const override { return 4; }
+    status_t getPresentationPosition(uint64_t* frames, struct timespec* timestamp) override {
+        if (stream == nullptr) return NO_INIT;
+        return stream->getPresentationPosition(frames, timestamp);
+    }
+};
+
+class FakeAudioStreamIn : public AudioStreamIn {
+public:
+    FakeAudioStreamIn(AudioHwDevice *dev, audio_input_flags_t flags)
+        : AudioStreamIn(dev, flags) {
+        mHalFormatHasProportionalFrames = true;
+        mHalFrameSize = 4;
+    }
+    size_t getFrameSize() const override { return 4; }
 };
 
 class FakeDeviceHal : public DeviceHalInterface {
@@ -514,6 +581,336 @@ TEST(AfThreadsTest, MmapCaptureThreadParametersAndPositionInvalidAndUninitialize
     captureThread->exit();
 }
 
+using namespace std::chrono_literals;
+
+class FakePatchPeer : public IAfPatchTrackBase, public PatchProxyBufferProvider {
+public:
+    explicit FakePatchPeer(uint8_t tag = 0xAA) : mTag(tag) {
+        memset(mBufferData, tag, sizeof(mBufferData));
+    }
+
+    void setPeerTimeout(std::chrono::nanoseconds timeout) override { mTimeout = timeout; }
+    void setPeerProxy(const sp<IAfPatchTrackBase>& proxy, bool holdReference) override {
+        mPeer = holdReference ? proxy : nullptr;
+        mHoldReference = holdReference;
+    }
+    void clearPeerProxy() override {
+        mPeer.clear();
+        mHoldReference = false;
+    }
+    PatchProxyBufferProvider* asPatchProxyBufferProvider() override { return this; }
+    bool producesBufferOnDemand() const override { return mProducesBufferOnDemand; }
+    status_t obtainBuffer(Proxy::Buffer* buffer, const struct timespec* = nullptr) override {
+        buffer->mFrameCount = mFrameCountToReturn;
+        buffer->mRaw = mBufferData;
+        return NO_ERROR;
+    }
+    void releaseBuffer(Proxy::Buffer* buffer) override {
+        buffer->mFrameCount = 0;
+        buffer->mRaw = nullptr;
+    }
+
+    uint8_t tag() const { return mTag; }
+    const void* bufferData() const { return mBufferData; }
+
+    std::chrono::nanoseconds mTimeout{0};
+    sp<IAfPatchTrackBase> mPeer;
+    bool mHoldReference = false;
+    bool mProducesBufferOnDemand = false;
+    size_t mFrameCountToReturn = 128;
+    uint8_t mTag;
+    uint8_t mBufferData[512];
+};
+
+class TestPatchTrackBase : public PatchTrackBase {
+public:
+    TestPatchTrackBase() : PatchTrackBase(nullptr, nullptr, 0ns) {}
+    sp<IAfPatchTrackBase> getPeerTrack() const { return getPeerProxyPair().first; }
+    bool hasPeerReferenceHold() const {
+        audio_utils::lock_guard _l(mPeerMutex);
+        return mPeerReferenceHold != nullptr;
+    }
+    const struct timespec& getPeerTimeout() const { return mPeerTimeout; }
+    status_t obtainBuffer(Proxy::Buffer* buffer, const struct timespec* = nullptr) override {
+        buffer->mFrameCount = 64;
+        buffer->mRaw = mBufferData;
+        return NO_ERROR;
+    }
+    void releaseBuffer(Proxy::Buffer* buffer) override {
+        buffer->mFrameCount = 0;
+        buffer->mRaw = nullptr;
+    }
+
+    status_t getNextBuffer(AudioBufferProvider::Buffer* buffer) {
+        const auto [peerTrack, peerProxy] = pinActiveBufferPeer();
+        if (peerProxy == nullptr) {
+            buffer->frameCount = 0;
+            buffer->raw = nullptr;
+            return NO_INIT;
+        }
+        Proxy::Buffer buf;
+        buf.mFrameCount = buffer->frameCount;
+        buf.mRaw = nullptr;
+        status_t status = peerProxy->obtainBuffer(&buf, &mPeerTimeout);
+        buffer->frameCount = buf.mFrameCount;
+        buffer->raw = buf.mRaw;
+        if (buf.mFrameCount == 0 || status != NO_ERROR) {
+            unpinActiveBufferPeer();
+        }
+        return status;
+    }
+
+    void releaseBuffer(AudioBufferProvider::Buffer* buffer) {
+        const auto [peerTrack, peerProxy] = unpinActiveBufferPeer();
+        if (peerProxy != nullptr) {
+            Proxy::Buffer buf;
+            buf.mFrameCount = buffer->frameCount;
+            buf.mRaw = buffer->raw;
+            peerProxy->releaseBuffer(&buf);
+        }
+        buffer->frameCount = 0;
+        buffer->raw = nullptr;
+    }
+
+    uint8_t mBufferData[512]{};
+};
+
+inline void assertBufferReset(const AudioBufferProvider::Buffer& buffer) {
+    EXPECT_EQ(0u, buffer.frameCount);
+    EXPECT_EQ(nullptr, buffer.raw);
+}
+
+inline void assertGetNextBufferReturnsNoInit(TestPatchTrackBase& track,
+                                             size_t requestedFrames = 128) {
+    AudioBufferProvider::Buffer buffer{};
+    buffer.frameCount = requestedFrames;
+    buffer.raw = reinterpret_cast<void*>(0x1234);
+    EXPECT_EQ(NO_INIT, track.getNextBuffer(&buffer));
+    assertBufferReset(buffer);
+    track.releaseBuffer(&buffer);
+}
+
+template <typename T>
+void assertGetNextBufferReturnsNoInit(const sp<T>& track, size_t requestedFrames = 128) {
+    AudioBufferProvider::Buffer buffer{};
+    buffer.frameCount = requestedFrames;
+    buffer.raw = reinterpret_cast<void*>(0x1234);
+    EXPECT_EQ(NO_INIT, track->getNextBuffer(&buffer));
+    assertBufferReset(buffer);
+    track->releaseBuffer(&buffer);
+}
+
+struct ConnectedPatchTrackPair {
+    sp<TestPatchTrackBase> recordTrack = sp<TestPatchTrackBase>::make();
+    sp<TestPatchTrackBase> patchTrack = sp<TestPatchTrackBase>::make();
+
+    ConnectedPatchTrackPair() {
+        recordTrack->setPeerProxy(patchTrack, false /*holdReference*/);
+        patchTrack->setPeerProxy(recordTrack, true /*holdReference*/);
+    }
+
+    void verifyInitialConnection() const {
+        EXPECT_FALSE(recordTrack->hasPeerReferenceHold())
+                << "recordTrack should not hold strong reference";
+        EXPECT_TRUE(patchTrack->hasPeerReferenceHold())
+                << "patchTrack should hold strong reference";
+        EXPECT_NE(recordTrack->getPeerTrack(), nullptr)
+                << "recordTrack should have valid peer track initially";
+        EXPECT_NE(patchTrack->getPeerTrack(), nullptr)
+                << "patchTrack should have valid peer track initially";
+    }
+};
+
+TEST(AfTracksTest, PatchTrackBaseDeterministicLifecycle) {
+    TestPatchTrackBase track;
+
+    // 1. Initial disconnected state
+    EXPECT_EQ(track.getPeerTrack(), nullptr)
+            << "Initial peer track should be null";
+    EXPECT_FALSE(track.hasPeerReferenceHold())
+            << "Should not hold strong reference initially";
+    EXPECT_FALSE(track.producesBufferOnDemand())
+            << "Default producesBufferOnDemand should be false";
+    EXPECT_EQ(track.asPatchProxyBufferProvider(), &track)
+            << "Proxy buffer provider pointer should match track instance";
+
+    assertGetNextBufferReturnsNoInit(track);
+
+    // 2. Timeout configuration
+    track.setPeerTimeout(50ms);
+    EXPECT_EQ(0, track.getPeerTimeout().tv_sec)
+            << "Peer timeout seconds mismatch";
+    EXPECT_EQ(50'000'000, track.getPeerTimeout().tv_nsec)
+            << "Peer timeout nanoseconds mismatch";
+
+    // 3. Buffer obtainment with peer1
+    sp<FakePatchPeer> peer1 = sp<FakePatchPeer>::make(0x11);
+    track.setPeerProxy(peer1, true /* holdReference */);
+    EXPECT_EQ(peer1, track.getPeerTrack())
+            << "Peer track should match peer1";
+    EXPECT_TRUE(track.hasPeerReferenceHold())
+            << "Should hold strong reference when holdReference=true";
+
+    AudioBufferProvider::Buffer buffer{};
+    buffer.frameCount = 128;
+    EXPECT_EQ(NO_ERROR, track.getNextBuffer(&buffer))
+            << "getNextBuffer should succeed with valid peer";
+    EXPECT_EQ(128u, buffer.frameCount)
+            << "getNextBuffer returned unexpected frameCount";
+    EXPECT_EQ(peer1->bufferData(), buffer.raw)
+            << "Buffer raw pointer should point to peer1 data";
+
+    // 4. Simulated concurrent disconnection during buffer usage
+    track.clearPeerProxy();
+    EXPECT_EQ(nullptr, track.getPeerTrack())
+            << "Peer track should be null after clearPeerProxy";
+    EXPECT_FALSE(track.hasPeerReferenceHold())
+            << "Strong reference hold should be cleared";
+
+    // 5. Safe releaseBuffer() after clearing peer
+    track.releaseBuffer(&buffer);
+    assertBufferReset(buffer);
+
+    // 6. NO_INIT return on subsequent requests
+    assertGetNextBufferReturnsNoInit(track);
+
+    // 7. Dynamic peer hot-swapping (peer1 -> peer2)
+    track.setPeerProxy(peer1, false /* holdReference */);
+    EXPECT_EQ(peer1, track.getPeerTrack())
+            << "Peer track should be hot-swapped to peer1";
+    EXPECT_FALSE(track.hasPeerReferenceHold())
+            << "Should not hold strong reference when holdReference=false";
+
+    sp<FakePatchPeer> peer2 = sp<FakePatchPeer>::make(0x22);
+    track.setPeerProxy(peer2, true /* holdReference */);
+    EXPECT_EQ(peer2, track.getPeerTrack())
+            << "Peer track should be hot-swapped to peer2";
+    EXPECT_TRUE(track.hasPeerReferenceHold())
+            << "Should hold strong reference to peer2";
+
+    buffer.frameCount = 64;
+    EXPECT_EQ(NO_ERROR, track.getNextBuffer(&buffer))
+            << "getNextBuffer should succeed with peer2";
+    EXPECT_EQ(128u, buffer.frameCount)
+            << "getNextBuffer returned unexpected frameCount with peer2";
+    EXPECT_EQ(peer2->bufferData(), buffer.raw)
+            << "Buffer raw pointer should point to peer2 data";
+    track.releaseBuffer(&buffer);
+    assertBufferReset(buffer);
+
+    // 8. Nullptr clearing
+    track.setPeerProxy(nullptr, true);
+    EXPECT_EQ(nullptr, track.getPeerTrack())
+            << "Peer track should be null after setPeerProxy(nullptr)";
+    EXPECT_FALSE(track.hasPeerReferenceHold())
+            << "Strong reference hold should be cleared after setPeerProxy(nullptr)";
+
+    assertGetNextBufferReturnsNoInit(track);
+}
+
+TEST(AfTracksTest, PatchTrackBaseUnidirectionalDAGLifecycle) {
+    auto recordTrack = sp<FakePatchPeer>::make();
+    auto patchTrack = sp<TestPatchTrackBase>::make();
+
+    // Setup unidirectional references:
+    // recordTrack does not hold patchTrack
+    recordTrack->setPeerProxy(patchTrack, false /*holdReference*/);
+    EXPECT_FALSE(recordTrack->mHoldReference)
+            << "recordTrack should not hold strong reference to patchTrack";
+
+    // patchTrack holds recordTrack
+    patchTrack->setPeerProxy(recordTrack, true /*holdReference*/);
+    EXPECT_TRUE(patchTrack->hasPeerReferenceHold())
+            << "patchTrack should hold strong reference to recordTrack";
+    EXPECT_EQ(patchTrack->getPeerTrack(), recordTrack)
+            << "patchTrack peer should be recordTrack";
+
+    // Even if recordTrack endpoint drops its own reference:
+    // recordTrack is kept alive by patchTrack
+    wp<FakePatchPeer> weakRecord = recordTrack;
+    recordTrack.clear();
+    EXPECT_NE(weakRecord.promote(), nullptr)
+            << "recordTrack should remain alive pinned by patchTrack strong reference hold";
+    EXPECT_EQ(patchTrack->getPeerTrack(), weakRecord.promote())
+            << "patchTrack peer should still be valid promoted recordTrack";
+
+    // When patchTrack is destroyed, recordTrack is dropped cleanly without cycle
+    patchTrack.clear();
+    EXPECT_EQ(weakRecord.promote(), nullptr)
+            << "recordTrack should be deallocated without retain cycle when patchTrack drops it";
+}
+
+TEST(AfTracksTest, PatchTrackBaseReverseTeardownNoUseAfterFree) {
+    ConnectedPatchTrackPair pair;
+    pair.verifyInitialConnection();
+
+    // Verify buffer obtainment before teardown
+    AudioBufferProvider::Buffer buffer{};
+    buffer.frameCount = 64;
+    EXPECT_EQ(NO_ERROR, pair.recordTrack->getNextBuffer(&buffer))
+            << "getNextBuffer should succeed before peer teardown";
+    EXPECT_EQ(64u, buffer.frameCount);
+    EXPECT_NE(nullptr, buffer.raw);
+    pair.recordTrack->releaseBuffer(&buffer);
+    assertBufferReset(buffer);
+
+    // Teardown patchTrack first (reverse teardown order)
+    pair.patchTrack->clearPeerProxy();
+    wp<TestPatchTrackBase> weakPatch = pair.patchTrack;
+    pair.patchTrack.clear();
+
+    // patchTrack should be completely destroyed now because recordTrack held only wp
+    EXPECT_EQ(weakPatch.promote(), nullptr)
+            << "patchTrack should be destroyed because recordTrack held only a weak reference";
+
+    // Calling getNextBuffer on recordTrack when peer is destroyed must safely return NO_INIT
+    // without crashing or triggering Use-After-Free
+    assertGetNextBufferReturnsNoInit(*pair.recordTrack);
+
+    // Calling clearPeerProxy on recordTrack must be safe and idempotent
+    pair.recordTrack->clearPeerProxy();
+    EXPECT_EQ(pair.recordTrack->getPeerTrack(), nullptr)
+            << "getPeerTrack should return nullptr after clearPeerProxy";
+}
+
+TEST(AfTracksTest, PatchTrackBaseTeardownBetweenGetNextBufferAndReleaseBuffer) {
+    ConnectedPatchTrackPair pair;
+    pair.verifyInitialConnection();
+
+    // 1. Obtain buffer from patchTrack while peer is alive
+    AudioBufferProvider::Buffer buffer{};
+    buffer.frameCount = 64;
+    EXPECT_EQ(NO_ERROR, pair.recordTrack->getNextBuffer(&buffer))
+            << "getNextBuffer should succeed when peer is alive";
+    EXPECT_EQ(64u, buffer.frameCount);
+    EXPECT_NE(nullptr, buffer.raw);
+
+    // 2. Teardown peer between getNextBuffer and releaseBuffer while buffer is actively held
+    pair.patchTrack->clearPeerProxy();
+    wp<TestPatchTrackBase> weakPatch = pair.patchTrack;
+    pair.patchTrack.clear();
+
+    // Invariant: patchTrack MUST remain pinned alive because recordTrack actively holds its buffer
+    EXPECT_NE(weakPatch.promote(), nullptr)
+            << "peer track should remain pinned alive while buffer is actively held";
+
+    // 3. Calling releaseBuffer on recordTrack releases the buffer and unpins the peer
+    pair.recordTrack->releaseBuffer(&buffer);
+    assertBufferReset(buffer);
+
+    // Invariant: patchTrack is cleanly deallocated only after releaseBuffer() unpins it
+    EXPECT_EQ(weakPatch.promote(), nullptr)
+            << "peer track should be deallocated after releaseBuffer unpins it";
+
+    // 4. Subsequent getNextBuffer on recordTrack must safely return NO_INIT
+    assertGetNextBufferReturnsNoInit(*pair.recordTrack);
+
+    // 5. Calling clearPeerProxy on recordTrack must be safe and idempotent
+    pair.recordTrack->clearPeerProxy();
+    EXPECT_EQ(pair.recordTrack->getPeerTrack(), nullptr)
+            << "getPeerTrack should return nullptr after clearPeerProxy";
+}
+
 TEST(AfThreadsTest, AmbisonicsIsValidPcmSinkChannelMask) {
     if (!com::android::media::audioserver::ambisonics_updownmix()) {
         GTEST_SKIP() << "ambisonics_updownmix flag disabled";
@@ -529,6 +926,163 @@ TEST(AfThreadsTest, AmbisonicsIsValidPcmSinkChannelMask) {
 
     // 3. Invalid channel mask (e.g. AUDIO_CHANNEL_NONE)
     EXPECT_FALSE(IAfThreadBase::isValidPcmSinkChannelMask(AUDIO_CHANNEL_NONE));
+}
+
+struct DirectPlaybackAndRecordThreads {
+    sp<FakeDeviceHal> fakeDeviceHal = sp<FakeDeviceHal>::make();
+    std::unique_ptr<AudioHwDevice> hwDev = std::make_unique<AudioHwDevice>(
+            1, "primary", fakeDeviceHal, static_cast<AudioHwDevice::Flags>(0));
+    sp<FakeThreadCallback> callback = sp<FakeThreadCallback>::make();
+    sp<FakeStreamOutHal> streamOutHal = sp<FakeStreamOutHal>::make();
+    std::unique_ptr<FakeAudioStreamOut> output;
+    sp<DirectOutputThread> playbackThread;
+    sp<FakeStreamInHal> streamInHal = sp<FakeStreamInHal>::make();
+    std::unique_ptr<FakeAudioStreamIn> input;
+    sp<RecordThread> recordThread;
+
+    DirectPlaybackAndRecordThreads() {
+        output = std::make_unique<FakeAudioStreamOut>(hwDev.get(), AUDIO_OUTPUT_FLAG_DIRECT);
+        output->stream = streamOutHal;
+        playbackThread = sp<DirectOutputThread>::make(
+                callback, output.get(), 1 /* id */, true /* systemReady */, audio_offload_info_t{});
+
+        input = std::make_unique<FakeAudioStreamIn>(hwDev.get(), AUDIO_INPUT_FLAG_NONE);
+        input->stream = streamInHal;
+        recordThread = sp<RecordThread>::make(callback, IAfThreadBase::RECORD, input.get(),
+                                              2 /* id */, true /* systemReady */);
+    }
+
+    ~DirectPlaybackAndRecordThreads() {
+        if (playbackThread != nullptr) playbackThread->exit();
+        if (recordThread != nullptr) recordThread->exit();
+    }
+
+    std::pair<sp<IAfPatchRecord>, sp<IAfPatchTrack>> createConnectedPatchPair(
+            uint32_t sampleRate = 48000, size_t frameCount = 1024) {
+        sp<IAfPatchRecord> patchRecord;
+        {
+            audio_utils::lock_guard _afLock(callback->mutex());
+            audio_utils::lock_guard _thLock(recordThread->mutex());
+            patchRecord = IAfPatchRecord::create(
+                    recordThread.get(), sampleRate, AUDIO_CHANNEL_IN_STEREO,
+                    AUDIO_FORMAT_PCM_16_BIT, frameCount, nullptr /* buffer */, 0 /* bufferSize */,
+                    AUDIO_INPUT_FLAG_NONE, IAfPatchTrackBase::Timeout{} /* timeout */,
+                    AUDIO_SOURCE_MIC);
+        }
+
+        sp<IAfPatchTrack> patchTrack;
+        {
+            audio_utils::lock_guard _afLock(callback->mutex());
+            audio_utils::lock_guard _thLock(playbackThread->mutex());
+            patchTrack = IAfPatchTrack::create(
+                    playbackThread.get(), AUDIO_STREAM_PATCH, sampleRate, AUDIO_CHANNEL_OUT_STEREO,
+                    AUDIO_FORMAT_PCM_16_BIT, frameCount,
+                    patchRecord ? patchRecord->buffer() : nullptr,
+                    patchRecord ? patchRecord->bufferSize() : 0, AUDIO_OUTPUT_FLAG_NONE,
+                    0 /* portId */, IAfPatchTrackBase::Timeout{} /* timeout */,
+                    1 /* frameCountToBeReady */, 1.0f /* speed */);
+        }
+
+        if (patchTrack != nullptr && patchRecord != nullptr) {
+            patchTrack->setPeerProxy(patchRecord, true /* holdReference */);
+            patchRecord->setPeerProxy(patchTrack, false /* holdReference */);
+        }
+
+        return {patchRecord, patchTrack};
+    }
+};
+
+TEST(AfThreadsTest, PatchTrackAndPatchRecordDirectCoverage) {
+    DirectPlaybackAndRecordThreads threads;
+    auto [patchRecord, patchTrack] = threads.createConnectedPatchPair();
+    ASSERT_NE(patchRecord, nullptr);
+    ASSERT_EQ(NO_ERROR, patchRecord->initCheck());
+    ASSERT_NE(patchTrack, nullptr);
+    ASSERT_EQ(NO_ERROR, patchTrack->initCheck());
+
+    // 1. Exercise PatchTrack::framesReady() in Tracks.cpp
+    EXPECT_EQ(0u, patchTrack->framesReady());
+
+    auto assertGetAndReleaseBuffer = [](auto& track, size_t requestedFrames = 64) {
+        AudioBufferProvider::Buffer buf{};
+        buf.frameCount = requestedFrames;
+        status_t status = track->getNextBuffer(&buf);
+        EXPECT_TRUE(status == NO_ERROR || status == WOULD_BLOCK || status == NOT_ENOUGH_DATA);
+        track->releaseBuffer(&buf);
+    };
+
+    // 2. Exercise PatchTrack::getNextBuffer() and releaseBuffer() in Tracks.cpp
+    assertGetAndReleaseBuffer(patchTrack);
+
+    // Exercise PatchTrack with peer providing active buffer frames
+    sp<FakePatchPeer> peerWithData = sp<FakePatchPeer>::make(0x55);
+    peerWithData->mFrameCountToReturn = 64;
+    patchTrack->setPeerProxy(peerWithData, false /* holdReference */);
+    assertGetAndReleaseBuffer(patchTrack);
+
+    // 3. Exercise PatchRecord::getNextBuffer() and releaseBuffer() in Tracks.cpp
+    assertGetAndReleaseBuffer(patchRecord);
+
+    // Exercise PatchRecord with empty peer buffer returning 0 frames
+    sp<FakePatchPeer> peerEmpty = sp<FakePatchPeer>::make(0x00);
+    peerEmpty->mFrameCountToReturn = 0;
+    patchRecord->setPeerProxy(peerEmpty, false /* holdReference */);
+    AudioBufferProvider::Buffer recordBuf{};
+    recordBuf.frameCount = 64;
+    EXPECT_EQ(WOULD_BLOCK, patchRecord->getNextBuffer(&recordBuf));
+    EXPECT_EQ(0u, recordBuf.frameCount);
+    patchRecord->releaseBuffer(&recordBuf);
+
+    // 4. Exercise framesReady() on-demand peer and fallback when peer is cleared
+    sp<FakePatchPeer> peerOnDemand = sp<FakePatchPeer>::make(0x33);
+    peerOnDemand->mProducesBufferOnDemand = true;
+    patchTrack->setPeerProxy(peerOnDemand, false /* holdReference */);
+    EXPECT_EQ(std::numeric_limits<size_t>::max(), patchTrack->framesReady());
+
+    patchTrack->clearPeerProxy();
+    EXPECT_EQ(64u, patchTrack->framesReady());
+
+    // 5. Exercise getNextBuffer() returning NO_INIT when peer is cleared in Tracks.cpp
+    assertGetNextBufferReturnsNoInit(patchTrack, 64);
+    patchRecord->clearPeerProxy();
+    assertGetNextBufferReturnsNoInit(patchRecord, 64);
+}
+
+TEST(AfThreadsTest, PatchPanelSoftwareBridgeCreateAndClearConnections) {
+    DirectPlaybackAndRecordThreads threads;
+    auto panel = sp<FakePatchPanel>::make();
+    ASSERT_NE(panel, nullptr);
+
+    struct audio_patch swAudioPatch{};
+    swAudioPatch.num_sources = 1;
+    swAudioPatch.sources[0].type = AUDIO_PORT_TYPE_DEVICE;
+    swAudioPatch.sources[0].id = 1;
+    swAudioPatch.num_sinks = 1;
+    swAudioPatch.sinks[0].type = AUDIO_PORT_TYPE_DEVICE;
+    swAudioPatch.sinks[0].id = 2;
+
+    IAfPatchPanel::Patch swPatch(swAudioPatch, false /*endpointPatch*/);
+    swPatch.mPlayback.setThread(threads.playbackThread, false /*closeThread*/);
+    swPatch.mRecord.setThread(threads.recordThread, false /*closeThread*/);
+
+    {
+        audio_utils::lock_guard _afLock(threads.callback->mutex());
+        status_t status = swPatch.createConnections_l(panel);
+        EXPECT_EQ(NO_ERROR, status) << "createConnections_l should succeed";
+        EXPECT_TRUE(swPatch.isSoftware()) << "patch should be software patch";
+        EXPECT_NE(nullptr, swPatch.mRecord.track()) << "record track should be created";
+        EXPECT_NE(nullptr, swPatch.mPlayback.track()) << "playback track should be created";
+
+        // Exercise getLatencyMs() on active software patch
+        double latencyMs = 0.0;
+        EXPECT_EQ(INVALID_OPERATION, swPatch.getLatencyMs(&latencyMs));
+
+        // Clear connections, which must safely stop tracks and close connections
+        swPatch.clearConnections_l(panel);
+        EXPECT_FALSE(swPatch.isSoftware()) << "handles should be cleared";
+        EXPECT_EQ(nullptr, swPatch.mRecord.track()) << "record track should be null";
+        EXPECT_EQ(nullptr, swPatch.mPlayback.track()) << "playback track should be null";
+    }
 }
 
 } // namespace android

@@ -22,6 +22,7 @@
 
 #include <afutils/NBAIO_Tee.h>
 #include <android-base/macros.h>  // DISALLOW_COPY_AND_ASSIGN
+#include <audio_utils/mutex.h>
 #include <audio_utils/Trace.h>
 #include <datapath/TrackMetrics.h>
 #include <mediautils/BatteryNotifier.h>
@@ -30,6 +31,7 @@
 #include <atomic>    // avoid transitive dependency
 #include <list>      // avoid transitive dependency
 #include <optional>  // avoid transitive dependency
+#include <utility>   // avoid transitive dependency
 
 namespace android {
 
@@ -441,27 +443,62 @@ public:
                                        const Timeout& timeout);
             void setPeerTimeout(std::chrono::nanoseconds timeout) final;
             void setPeerProxy(const sp<IAfPatchTrackBase>& proxy, bool holdReference) final {
-                if (proxy) {
-                    mPeerReferenceHold = holdReference ? proxy : nullptr;
-                    mPeerProxy = proxy->asPatchProxyBufferProvider();
-                } else {
-                    clearPeerProxy();
+                sp<RefBase> oldHold;
+                {
+                    audio_utils::lock_guard _l(mPeerMutex);
+                    oldHold = std::move(mPeerReferenceHold);
+                    mPeerReferenceHold = nullptr;
+                    mPeerTrack = proxy;
+                    if (proxy && holdReference) {
+                        mPeerReferenceHold = proxy;
+                    }
                 }
             }
             void clearPeerProxy() final {
-                            mPeerReferenceHold.clear();
-                            mPeerProxy = nullptr;
-                        }
+                setPeerProxy(nullptr, false /*holdReference*/);
+            }
 
             PatchProxyBufferProvider* asPatchProxyBufferProvider() final { return this; }
 
             bool        producesBufferOnDemand() const override { return false; }
 
+            std::pair<sp<IAfPatchTrackBase>, PatchProxyBufferProvider*> getPeerProxyPair() const {
+                audio_utils::lock_guard _l(mPeerMutex);
+                sp<IAfPatchTrackBase> peer = mPeerTrack.promote();
+                PatchProxyBufferProvider* proxy =
+                    peer ? peer->asPatchProxyBufferProvider() : nullptr;
+                return {std::move(peer), proxy};
+            }
+
+            std::pair<sp<IAfPatchTrackBase>, PatchProxyBufferProvider*> pinActiveBufferPeer() {
+                audio_utils::lock_guard _l(mPeerMutex);
+                sp<IAfPatchTrackBase> peer = mPeerTrack.promote();
+                PatchProxyBufferProvider* proxy =
+                    peer ? peer->asPatchProxyBufferProvider() : nullptr;
+                if (proxy != nullptr) {
+                    mActiveBufferPeer = peer;
+                    mActiveBufferProxy = proxy;
+                }
+                return {std::move(peer), proxy};
+            }
+
+            std::pair<sp<IAfPatchTrackBase>, PatchProxyBufferProvider*> unpinActiveBufferPeer() {
+                audio_utils::lock_guard _l(mPeerMutex);
+                sp<IAfPatchTrackBase> peer = std::move(mActiveBufferPeer);
+                PatchProxyBufferProvider* proxy = mActiveBufferProxy;
+                mActiveBufferPeer = nullptr;
+                mActiveBufferProxy = nullptr;
+                return {std::move(peer), proxy};
+            }
+
 protected:
-    const sp<ClientProxy>       mProxy;
-    sp<RefBase>                 mPeerReferenceHold;   // keeps mPeerProxy alive during access.
-    PatchProxyBufferProvider*   mPeerProxy = nullptr;
-    struct timespec             mPeerTimeout{};
+    const sp<ClientProxy>                   mProxy;
+    mutable audio_utils::mutex              mPeerMutex{audio_utils::MutexOrder::kOtherMutex};
+    wp<IAfPatchTrackBase>                   mPeerTrack;
+    sp<RefBase>                             mPeerReferenceHold;
+    sp<IAfPatchTrackBase>                   mActiveBufferPeer;
+    PatchProxyBufferProvider*               mActiveBufferProxy = nullptr;
+    struct timespec                         mPeerTimeout{};
 };
 
 } // namespace android

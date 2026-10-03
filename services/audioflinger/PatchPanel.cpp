@@ -718,13 +718,11 @@ status_t PatchPanel::Patch::createConnections_l(const sp<IAfPatchPanel>& panel)
     }
 
     // tie playback and record tracks together
-    // In the case of PassthruPatchRecord no I/O activity happens on RecordThread,
-    // everything is driven from PlaybackThread. Thus AudioBufferProvider methods
-    // of PassthruPatchRecord can only be called if the corresponding PatchTrack
-    // is alive. There is no need to hold a reference, and there is no need
-    // to clear it. In fact, since playback stopping is asynchronous, there is
-    // no proper time when clearing could be done.
-    mRecord.setTrackAndPeer(tempRecordTrack, tempPatchTrack, !usePassthruPatchRecord);
+    // PlaybackThread drives buffer consumption by pulling from RecordTrack/PatchRecord.
+    // To prevent strong reference cycles and ensure topological destruction without
+    // Use-After-Free races during asynchronous playback stopping, only the downstream
+    // PatchTrack holds a strong reference to the upstream PatchRecord, forming a DAG.
+    mRecord.setTrackAndPeer(tempRecordTrack, tempPatchTrack, false /*holdReference*/);
     mPlayback.setTrackAndPeer(tempPatchTrack, tempRecordTrack, true /*holdReference*/);
 
     // start capture and playback
