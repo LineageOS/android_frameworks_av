@@ -97,6 +97,7 @@ private:
     int32_t mVideoWidth;
     int32_t mVideoHeight;
     bool mIsAudio;
+    bool mIsAudioVorbis;
     bool mIsVideoAVC;
     bool mIsSecure;
     bool mIsEncrypted;
