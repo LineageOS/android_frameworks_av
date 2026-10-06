@@ -1224,16 +1224,16 @@ sp<ABuffer> NuPlayer::GenericSource::mediaBufferToABuffer(
         memcpy(ab->data(),
                (const uint8_t *)mb->data() + mb->range_offset(),
                mb->range_length());
-    }
 
-    if (audio && mAudioIsVorbis) {
-        int32_t numPageSamples;
-        if (!mb->meta_data().findInt32(kKeyValidSamples, &numPageSamples)) {
-            numPageSamples = -1;
+        if (audio && mAudioIsVorbis) {
+            int32_t numPageSamples;
+            if (!mb->meta_data().findInt32(kKeyValidSamples, &numPageSamples)) {
+                numPageSamples = -1;
+            }
+
+            uint8_t* abEnd = ab->data() + mb->range_length();
+            memcpy(abEnd, &numPageSamples, sizeof(numPageSamples));
         }
-
-        uint8_t* abEnd = ab->data() + mb->range_length();
-        memcpy(abEnd, &numPageSamples, sizeof(numPageSamples));
     }
 
     sp<AMessage> meta = ab->meta();

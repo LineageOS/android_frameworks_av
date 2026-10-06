@@ -83,6 +83,7 @@ NuPlayer::Decoder::Decoder(
       mVideoWidth(0),
       mVideoHeight(0),
       mIsAudio(true),
+      mIsAudioVorbis(false),
       mIsVideoAVC(false),
       mIsSecure(false),
       mIsEncrypted(false),
@@ -332,6 +333,7 @@ void NuPlayer::Decoder::onConfigure(const sp<AMessage> &format) {
     CHECK(format->findString("mime", &mime));
 
     mIsAudio = !strncasecmp("audio/", mime.c_str(), 6);
+    mIsAudioVorbis = !strcasecmp(MEDIA_MIMETYPE_AUDIO_VORBIS, mime.c_str());
     mIsVideoAVC = !strcasecmp(MEDIA_MIMETYPE_VIDEO_AVC, mime.c_str());
 
     mComponentName = mime;
@@ -1166,16 +1168,71 @@ bool NuPlayer::Decoder::onInputBufferFetched(const sp<AMessage> &msg) {
                         static_cast<MediaBufferHolder*>(holder.get())->mediaBuffer() : nullptr;
                 }
                 if (mediaBuf != NULL) {
-                    if (mediaBuf->range_length() > codecBuffer->capacity()) {
-                        handleError(ERROR_BUFFER_TOO_SMALL);
+                    auto handleInputBufferError = [&](status_t err) {
+                        handleError(err);
                         mDequeuedInputBuffers.push_back(bufferIx);
                         return false;
-                    }
-
-                    codecBuffer->setRange(0, mediaBuf->range_length());
-                    memcpy(codecBuffer->data(), mediaBuf->data(), mediaBuf->range_length());
+                    };
 
                     MetaDataBase &meta_data = mediaBuf->meta_data();
+                    size_t extraBytes = mIsAudioVorbis ? sizeof(int32_t) : 0;
+                    if (mediaBuf->range_length() > codecBuffer->capacity() ||
+                            codecBuffer->capacity() - mediaBuf->range_length() < extraBytes) {
+                        return handleInputBufferError(ERROR_BUFFER_TOO_SMALL);
+                    }
+
+                    codecBuffer->setRange(0, mediaBuf->range_length() + extraBytes);
+                    memcpy(codecBuffer->data(), mediaBuf->data(), mediaBuf->range_length());
+                    if (mIsAudioVorbis) {
+                        int32_t numPageSamples;
+                        if (!meta_data.findInt32(kKeyValidSamples, &numPageSamples)) {
+                            numPageSamples = -1;
+                        }
+                        memcpy(codecBuffer->data() + mediaBuf->range_length(),
+                               &numPageSamples, sizeof(numPageSamples));
+
+                        uint32_t type;
+                        const void *data;
+                        size_t size, size2;
+                        if (meta_data.findData(kKeyEncryptedSizes, &type, &data, &size)) {
+                            // Signal numPageSamples (a plain int32_t) is appended at the end,
+                            // i.e. sizeof(numPageSamples) plain bytes + 0 encrypted bytes
+                            if (SIZE_MAX - size < sizeof(int32_t)) {
+                                return handleInputBufferError(NO_MEMORY);
+                            }
+
+                            size_t newSize = size + sizeof(int32_t);
+                            sp<ABuffer> abuf = new ABuffer(newSize);
+                            uint8_t *adata = static_cast<uint8_t *>(abuf->data());
+                            if (adata == NULL) {
+                                return handleInputBufferError(NO_MEMORY);
+                            }
+
+                            // append 0 to encrypted sizes
+                            int32_t zero = 0;
+                            memcpy(adata, data, size);
+                            memcpy(adata + size, &zero, sizeof(zero));
+                            meta_data.setData(kKeyEncryptedSizes, type, adata, newSize);
+
+                            if (meta_data.findData(kKeyPlainSizes, &type, &data, &size2)) {
+                                if (size2 != size) {
+                                    ALOGE("onInputBufferFetched: plainSizes size(%zu) != "
+                                          "encryptedSizes size(%zu)", size2, size);
+                                    return handleInputBufferError(ERROR_MALFORMED);
+                                }
+                                memcpy(adata, data, size);
+                            } else {
+                                // if sample meta data does not include plain size array, assume
+                                // filled with zeros, i.e. entire buffer is encrypted
+                                memset(adata, 0, size);
+                            }
+                            // append sizeof(numPageSamples) to plain sizes.
+                            int32_t int32Size = sizeof(numPageSamples);
+                            memcpy(adata + size, &int32Size, sizeof(int32Size));
+                            meta_data.setData(kKeyPlainSizes, type, adata, newSize);
+                        }
+                    }
+
                     cryptInfo = NuPlayerDrm::getSampleCryptoInfo(meta_data);
                 } else { // No mediaBuf
                     ALOGE("onInputBufferFetched: buffer->data()/mediaBuf are NULL for %p",
