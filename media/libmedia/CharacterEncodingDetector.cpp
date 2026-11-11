@@ -94,6 +94,57 @@ static bool isPrintableAscii(const char *value, size_t len) {
     return true;
 }
 
+// Returns true if the value is well-formed UTF-8 that contains at least one multibyte
+// sequence.
+static bool isMultibyteUtf8(const char *value, size_t len) {
+    const uint8_t *s = (const uint8_t *)value;
+    bool multibyte = false;
+    size_t i = 0;
+    while (i < len) {
+        uint8_t c = s[i];
+        if (c < 0x80) {
+            i++;
+            continue;
+        }
+        size_t n;
+        uint8_t lo = 0x80, hi = 0xbf; // allowed range of the first continuation byte
+        if (c >= 0xc2 && c <= 0xdf) {
+            n = 1;
+        } else if (c >= 0xe0 && c <= 0xef) {
+            n = 2;
+            if (c == 0xe0) lo = 0xa0;      // overlong
+            if (c == 0xed) hi = 0x9f;      // UTF-16 surrogates
+        } else if (c >= 0xf0 && c <= 0xf4) {
+            n = 3;
+            if (c == 0xf0) lo = 0x90;      // overlong
+            if (c == 0xf4) hi = 0x8f;      // above U+10FFFF
+        } else {
+            return false;
+        }
+        if (len - i <= n) {
+            return false;
+        }
+        if (s[i + 1] < lo || s[i + 1] > hi) {
+            return false;
+        }
+        for (size_t j = 2; j <= n; j++) {
+            if ((s[i + j] & 0xc0) != 0x80) {
+                return false;
+            }
+        }
+        i += n + 1;
+        multibyte = true;
+    }
+    return multibyte;
+}
+
+// Returns true for the single-byte charsets ICU can report. Text in these practically never
+// forms valid multibyte UTF-8, unlike text in double-byte charsets such as GB18030 or Big5.
+static bool isSingleByteCharset(const char *name) {
+    return !strncmp(name, "ISO-8859-", 9) || !strncmp(name, "windows-125", 11) ||
+            !strcmp(name, "KOI8-R") || !strncmp(name, "IBM42", 5);
+}
+
 void CharacterEncodingDetector::detectAndConvert() {
 
     int size = mNames.size();
@@ -110,85 +161,127 @@ void CharacterEncodingDetector::detectAndConvert() {
         bool goodmatch = true;
         int highest = 0;
 
+        // Tags declared as UTF-8 or UTF-16 by the container (ID3v2 encodings 1-3, Vorbis
+        // comments, MP4 atoms) reach the detector already converted to UTF-8. ICU can rank a
+        // single-byte codepage above UTF-8 for short UTF-8 strings and double-encode them, so
+        // keep the tags as-is when every non-ASCII tag of the file is valid multibyte UTF-8.
+        // Legacy single-byte text rarely forms valid multibyte UTF-8, but double-byte text can,
+        // and so can the Thai text a locale fallback encoding exists for.
+        bool anyUtf8 = false;
+        bool anyLegacy = false;
+        for (int i = 0; i < size; i++) {
+            const char *value = mValues.getEntry(i);
+            if (isPrintableAscii(value, strlen(value))) {
+                continue;
+            }
+            if (isMultibyteUtf8(value, strlen(value))) {
+                anyUtf8 = true;
+            } else {
+                anyLegacy = true;
+            }
+        }
+        anyUtf8 = anyUtf8 && mLocaleEnc == NULL;
+        const bool keepUtf8 = anyUtf8 && !anyLegacy;
+        // A file can also mix UTF-8 tags with legacy ones, as ID3v2 frames each declare their
+        // own encoding. Detect the legacy tags on their own first, and all tags together as
+        // before if that gives no single-byte charset. If the legacy tags end up in a single-byte
+        // charset, the UTF-8 tags can be trusted and are kept.
+        const bool mixedUtf8 = anyUtf8 && anyLegacy;
+        bool skipUtf8Tags = mixedUtf8;
+
         // try combined detection of artist/album/title etc.
         char buf[1024];
-        buf[0] = 0;
-        bool allprintable = true;
-        for (int i = 0; i < size; i++) {
-            const char *name = mNames.getEntry(i);
-            const char *value = mValues.getEntry(i);
-            if (!isPrintableAscii(value, strlen(value)) && (
-                        !strcmp(name, "artist") ||
-                        !strcmp(name, "albumartist") ||
-                        !strcmp(name, "composer") ||
-                        !strcmp(name, "genre") ||
-                        !strcmp(name, "album") ||
-                        !strcmp(name, "title"))) {
-                strlcat(buf, value, sizeof(buf));
-                // separate tags by space so ICU's ngram detector can do its job
-                strlcat(buf, " ", sizeof(buf));
-                allprintable = false;
-            }
-        }
-
-        const char *combinedenc = "UTF-8";
-        if (allprintable) {
-            // since 'buf' is empty, ICU would return a UTF-8 matcher with low confidence, so
-            // no need to even call it
-            ALOGV("all tags are printable, assuming ascii (%zu)", strlen(buf));
-        } else {
-            ucsdet_setText(csd, buf, strlen(buf), &status);
-            int32_t matches;
-            const UCharsetMatch** ucma = ucsdet_detectAll(csd, &matches, &status);
-            const UCharsetMatch* bestCombinedMatch = getPreferred(buf, strlen(buf),
-                    ucma, matches, &goodmatch, &highest);
-
-            ALOGV("goodmatch: %s, highest: %d", goodmatch ? "true" : "false", highest);
-            if (!goodmatch && (highest < 15 || strlen(buf) < 20)) {
-                ALOGV("not a good match, trying with more data");
-                // This string might be too short for ICU to do anything useful with.
-                // (real world example: "Björk" in ISO-8859-1 might be detected as GB18030, because
-                //  the ISO detector reports a confidence of 0, while the GB18030 detector reports
-                //  a confidence of 10 with no invalid characters)
-                // Append artist, album and title if they were previously omitted because they
-                // were printable ascii.
-                bool added = false;
-                for (int i = 0; i < size; i++) {
-                    const char *name = mNames.getEntry(i);
-                    const char *value = mValues.getEntry(i);
-                    if (isPrintableAscii(value, strlen(value)) && (
-                                !strcmp(name, "artist") ||
-                                !strcmp(name, "album") ||
-                                !strcmp(name, "title"))) {
-                        strlcat(buf, value, sizeof(buf));
-                        strlcat(buf, " ", sizeof(buf));
-                        added = true;
-                    }
-                }
-                if (added) {
-                    ucsdet_setText(csd, buf, strlen(buf), &status);
-                    ucma = ucsdet_detectAll(csd, &matches, &status);
-                    bestCombinedMatch = getPreferred(buf, strlen(buf),
-                            ucma, matches, &goodmatch, &highest);
-                    if (!goodmatch && highest <= 15) {
-                        ALOGV("still not a good match after adding printable tags");
-                        bestCombinedMatch = NULL;
-                    }
-                } else {
-                    ALOGV("no printable tags to add");
+        bool allprintable;
+        const char *combinedenc;
+        for (;;) {
+            buf[0] = 0;
+            allprintable = true;
+            goodmatch = true;
+            highest = 0;
+            for (int i = 0; i < size; i++) {
+                const char *name = mNames.getEntry(i);
+                const char *value = mValues.getEntry(i);
+                if (!keepUtf8 && !isPrintableAscii(value, strlen(value)) &&
+                        !(skipUtf8Tags && isMultibyteUtf8(value, strlen(value))) && (
+                            !strcmp(name, "artist") ||
+                            !strcmp(name, "albumartist") ||
+                            !strcmp(name, "composer") ||
+                            !strcmp(name, "genre") ||
+                            !strcmp(name, "album") ||
+                            !strcmp(name, "title"))) {
+                    strlcat(buf, value, sizeof(buf));
+                    // separate tags by space so ICU's ngram detector can do its job
+                    strlcat(buf, " ", sizeof(buf));
+                    allprintable = false;
                 }
             }
 
-            if (mLocaleEnc != NULL && !goodmatch && highest < 50) {
-                combinedenc = mLocaleEnc;
-                ALOGV("confidence is low but we have recognized predefined encoding, "
-                        "so try this (%s) instead", mLocaleEnc);
-            } else if (bestCombinedMatch != NULL) {
-                combinedenc = ucsdet_getName(bestCombinedMatch, &status);
+            combinedenc = "UTF-8";
+            if (allprintable) {
+                // since 'buf' is empty, ICU would return a UTF-8 matcher with low confidence, so
+                // no need to even call it
+                ALOGV("all tags are printable, assuming ascii (%zu)", strlen(buf));
             } else {
-                combinedenc = "ISO-8859-1";
+                ucsdet_setText(csd, buf, strlen(buf), &status);
+                int32_t matches;
+                const UCharsetMatch** ucma = ucsdet_detectAll(csd, &matches, &status);
+                const UCharsetMatch* bestCombinedMatch = getPreferred(buf, strlen(buf),
+                        ucma, matches, &goodmatch, &highest);
+
+                ALOGV("goodmatch: %s, highest: %d", goodmatch ? "true" : "false", highest);
+                if (!goodmatch && (highest < 15 || strlen(buf) < 20)) {
+                    ALOGV("not a good match, trying with more data");
+                    // This string might be too short for ICU to do anything useful with.
+                    // (real world example: "Björk" in ISO-8859-1 might be detected as GB18030,
+                    //  because the ISO detector reports a confidence of 0, while the GB18030
+                    //  detector reports a confidence of 10 with no invalid characters)
+                    // Append artist, album and title if they were previously omitted because they
+                    // were printable ascii.
+                    bool added = false;
+                    for (int i = 0; i < size; i++) {
+                        const char *name = mNames.getEntry(i);
+                        const char *value = mValues.getEntry(i);
+                        if (isPrintableAscii(value, strlen(value)) && (
+                                    !strcmp(name, "artist") ||
+                                    !strcmp(name, "album") ||
+                                    !strcmp(name, "title"))) {
+                            strlcat(buf, value, sizeof(buf));
+                            strlcat(buf, " ", sizeof(buf));
+                            added = true;
+                        }
+                    }
+                    if (added) {
+                        ucsdet_setText(csd, buf, strlen(buf), &status);
+                        ucma = ucsdet_detectAll(csd, &matches, &status);
+                        bestCombinedMatch = getPreferred(buf, strlen(buf),
+                                ucma, matches, &goodmatch, &highest);
+                        if (!goodmatch && highest <= 15) {
+                            ALOGV("still not a good match after adding printable tags");
+                            bestCombinedMatch = NULL;
+                        }
+                    } else {
+                        ALOGV("no printable tags to add");
+                    }
+                }
+
+                if (mLocaleEnc != NULL && !goodmatch && highest < 50) {
+                    combinedenc = mLocaleEnc;
+                    ALOGV("confidence is low but we have recognized predefined encoding, "
+                            "so try this (%s) instead", mLocaleEnc);
+                } else if (bestCombinedMatch != NULL) {
+                    combinedenc = ucsdet_getName(bestCombinedMatch, &status);
+                } else {
+                    combinedenc = "ISO-8859-1";
+                }
             }
+            if (skipUtf8Tags && !isSingleByteCharset(combinedenc)) {
+                ALOGV("legacy tags detected as %s, detecting all tags together", combinedenc);
+                skipUtf8Tags = false;
+                continue;
+            }
+            break;
         }
+        const bool keepUtf8Tags = keepUtf8 || (mixedUtf8 && isSingleByteCharset(combinedenc));
 
         for (int i = 0; i < size; i++) {
             const char *name = mNames.getEntry(i);
@@ -202,7 +295,10 @@ void CharacterEncodingDetector::detectAndConvert() {
             // as default if there is no better match found.
             const char *enc = combinedenc;
 
-            if (!allprintable && (!strcmp(name, "artist") ||
+            if (keepUtf8Tags && isMultibyteUtf8(s, inputLength)) {
+                enc = "UTF-8";
+                ALOGV("@@@@ %s kept as UTF-8", name);
+            } else if (!allprintable && (!strcmp(name, "artist") ||
                     !strcmp(name, "albumartist") ||
                     !strcmp(name, "composer") ||
                     !strcmp(name, "genre") ||
