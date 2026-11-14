@@ -1223,7 +1223,12 @@ void CCodecBufferChannel::feedInputBufferIfAvailableInternal() {
         return;
     }
     int64_t numOutputSlots = 0;
-    bool outputFull = [this, &numOutputSlots]() {
+    int maxDequeueCount = 0;
+    {
+        Mutexed<OutputSurface>::Locked outputSurface(mOutputSurface);
+        maxDequeueCount = outputSurface->maxDequeueBuffers;
+    }
+    bool outputFull = [this, &numOutputSlots, maxDequeueCount]() {
         Mutexed<Output>::Locked output(mOutput);
         if (!output->buffers) {
             ALOGV("[%s] feedInputBufferIfAvailableInternal: "
@@ -1231,10 +1236,17 @@ void CCodecBufferChannel::feedInputBufferIfAvailableInternal() {
             return true;
         }
         numOutputSlots = int64_t(output->numSlots);
+        size_t numActiveSlots = output->buffers->numActiveSlots();
         if (output->buffers->hasPending() ||
-                (!output->bounded && output->buffers->numActiveSlots() >= output->numSlots)) {
+                (!output->bounded && numActiveSlots >= output->numSlots)) {
             ALOGV("[%s] feedInputBufferIfAvailableInternal: "
                   "return because there are no room for more output buffers", mName);
+            return true;
+        }
+        if (output->bounded && maxDequeueCount > 0 &&
+                numActiveSlots >= size_t(maxDequeueCount)) {
+            ALOGV("[%s] feedInputBufferIfAvailableInternal: "
+                  "return because output buffers reached max dequeue count", mName);
             return true;
         }
         return false;
