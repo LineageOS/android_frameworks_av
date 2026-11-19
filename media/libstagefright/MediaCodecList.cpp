@@ -535,9 +535,7 @@ bool MediaCodecList::codecHandlesFormat(
                       width, height, minW, minH, maxW, maxH);
                 // at this point, it's a rejection, UNLESS
                 // the codec allows swapping width and height
-                int32_t swappable;
-                if (!details->findInt32("feature-can-swap-width-height", &swappable)
-                    || swappable == 0) {
+                if (!details->contains("feature-can-swap-width-height")) {
                     return false;
                 }
                 // NB: deliberate comparison of height vs width limits (and width vs height)
