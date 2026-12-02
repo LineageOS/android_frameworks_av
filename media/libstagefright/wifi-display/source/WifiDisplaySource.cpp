@@ -26,6 +26,7 @@
 
 #include <binder/IServiceManager.h>
 #include <gui/IGraphicBufferProducer.h>
+#include <gui/Surface.h>
 #include <media/IHDCP.h>
 #include <media/IMediaPlayerService.h>
 #include <media/IRemoteDisplayClient.h>
@@ -428,8 +429,9 @@ void WifiDisplaySource::onMessageReceived(const sp<AMessage> &msg) {
                                     NULL /* interlaced */));
 
                         mClient->onDisplayConnected(
-                                mClientInfo.mPlaybackSession
-                                    ->getSurfaceTexture(),
+                                mediaflagtools::igbpToSurfaceType(
+                                        mClientInfo.mPlaybackSession
+                                            ->getSurfaceTexture()),
                                 width,
                                 height,
                                 mUsingHDCP

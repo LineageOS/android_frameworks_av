@@ -238,11 +238,14 @@ status_t Converter::initEncoder() {
     if (mFlags & FLAG_USE_SURFACE_INPUT) {
         CHECK(mIsVideo);
 
-        err = mEncoder->createInputSurface(&mGraphicBufferProducer);
+        sp<MediaSurfaceType> inputSurface;
+        err = mEncoder->createInputSurface(&inputSurface);
 
         if (err != OK) {
             return err;
         }
+
+        mGraphicBufferProducer = mediaflagtools::surfaceTypeToIGBP(inputSurface);
     }
 
     err = mEncoder->start();
