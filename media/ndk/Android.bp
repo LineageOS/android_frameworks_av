@@ -18,6 +18,7 @@
 
 package {
     default_applicable_licenses: ["frameworks_av_media_ndk_license"],
+    default_team: "trendy_team_android_media_codec_framework",
 }
 
 // Added automatically by a large-scale-change that took the approach of
@@ -111,11 +112,10 @@ cc_library_shared {
 
     cflags: [
         "-DEXPORT=__attribute__((visibility(\"default\")))",
-        "-Werror",
-        "-Wall",
     ],
 
     static_libs: [
+        "libandroid_runtime_lazy",
         "libgrallocusage",
         "libnativehelper_lazy",
     ],
@@ -130,7 +130,6 @@ cc_library_shared {
     shared_libs: [
         "android.hardware.graphics.bufferqueue@1.0",
         "android.hidl.token@1.0-utils",
-        "libandroid_runtime_lazy",
         "libbase",
         "libdatasource",
         "libmedia",
@@ -182,12 +181,6 @@ cc_library {
 
     export_include_dirs: [
         "include",
-    ],
-
-    cflags: [
-        "-Werror",
-        "-Wno-error=deprecated-declarations",
-        "-Wall",
     ],
 
     header_libs: [
@@ -249,8 +242,6 @@ cc_library_static {
 
     cflags: [
         "-DEXPORT=__attribute__((visibility(\"default\")))",
-        "-Werror",
-        "-Wall",
     ],
 
     export_include_dirs: ["include"],

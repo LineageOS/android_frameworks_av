@@ -19,7 +19,9 @@
 #include <atomic>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string_view>
+#include <utility>
 
 #include <aidl/android/hardware/audio/common/AudioOffloadMetadata.h>
 #include <aidl/android/hardware/audio/core/BpStreamCommon.h>
@@ -39,6 +41,23 @@
 #include "StreamPowerLog.h"
 
 namespace android {
+
+class PositionTracker {
+  public:
+    struct PositionError {
+        std::optional<std::pair<int64_t, int64_t>> observable;
+        std::optional<std::pair<int64_t, int64_t>> hardware;
+    };
+
+    PositionError update(
+            const ::aidl::android::hardware::audio::core::StreamDescriptor::Reply& reply);
+
+  private:
+    int64_t mLastReportedObservableFrames =
+            ::aidl::android::hardware::audio::core::StreamDescriptor::Position::UNKNOWN;
+    int64_t mLastReportedHardwareFrames =
+            ::aidl::android::hardware::audio::core::StreamDescriptor::Position::UNKNOWN;
+};
 
 class StreamContextAidl {
   public:
@@ -97,6 +116,10 @@ class StreamContextAidl {
             ::aidl::android::hardware::audio::core::MmapBufferDescriptor&& desc) {
         mBufferSizeFrames = desc.sharedMemory.size / mFrameSizeBytes;
         mMmapBufferDescriptor = std::move(desc); }
+    void resetMmapBufferDescriptor() {
+        mMmapBufferDescriptor =
+                ::aidl::android::hardware::audio::core::MmapBufferDescriptor{};
+    }
 
   private:
     static std::unique_ptr<DataMQ> maybeCreateDataMQ(
@@ -214,6 +237,7 @@ class StreamHalAidl : public virtual StreamHalInterface, public ConversionHelper
             StreamContextAidl&& context,
             const std::shared_ptr<::aidl::android::hardware::audio::core::IStreamCommon>& stream,
             const std::shared_ptr<::aidl::android::media::audio::IHalAdapterVendorExtension>& vext,
+            const std::string& moduleName,
             const sp<StreamCloseHandler>& streamCloseHandler);
 
     ~StreamHalAidl() override;
@@ -322,6 +346,8 @@ class StreamHalAidl : public virtual StreamHalInterface, public ConversionHelper
     // only accessed by the I/O thread. Also, there is no need to protect lookup operations on the
     // queues as they are thread-safe, only send/receive operation must be protected.
     audio_utils::fair_mutex mCommandReplyLock;
+    std::atomic<int64_t> mLastObservableFrames{
+            ::aidl::android::hardware::audio::core::StreamDescriptor::Position::UNKNOWN};
 
   private:
     static audio_config_base_t configToBase(const audio_config& config) {
@@ -358,10 +384,13 @@ class StreamHalAidl : public virtual StreamHalInterface, public ConversionHelper
     std::mutex mLock;
     ::aidl::android::hardware::audio::core::StreamDescriptor::Reply mLastReply GUARDED_BY(mLock);
     int64_t mLastReplyExpirationNs GUARDED_BY(mLock) = 0;
+    PositionTracker mPositionTracker GUARDED_BY(mLock);
     // Cached values of observable positions when the stream last entered certain state.
     // Updated for output streams only.
     StatePositions mStatePositions GUARDED_BY(mLock) = {};
-    bool mIsClosed GUARDED_BY(mLock) = false;
+    enum class LifecycleState { OPEN, CLOSING, CLOSED };
+    LifecycleState mLifecycleState GUARDED_BY(mLock) = LifecycleState::OPEN;
+
     // mStreamPowerLog is used for audio signal power logging.
     StreamPowerLog mStreamPowerLog;
     std::atomic<pid_t> mWorkerTid = -1;
@@ -481,6 +510,7 @@ class StreamOutHalAidl : public virtual StreamOutHalInterface,
             const audio_config& config, StreamContextAidl&& context, int32_t nominalLatency,
             const std::shared_ptr<::aidl::android::hardware::audio::core::IStreamOut>& stream,
             const std::shared_ptr<::aidl::android::media::audio::IHalAdapterVendorExtension>& vext,
+            const std::string& moduleName,
             const sp<CallbackBroker>& callbackBroker);
 
     ~StreamOutHalAidl() override;
@@ -509,7 +539,7 @@ class StreamInHalAidl : public StreamInHalInterface, public StreamHalAidl {
     status_t getCapturePosition(int64_t *frames, int64_t *time) override;
 
     // Get active microphones
-    status_t getActiveMicrophones(std::vector<media::MicrophoneInfoFw> *microphones) override;
+    status_t getActiveMicrophones(std::vector<MicrophoneInfoHal> *microphones) override;
 
     // Set microphone direction (for processing)
     status_t setPreferredMicrophoneDirection(
@@ -538,6 +568,7 @@ class StreamInHalAidl : public StreamInHalInterface, public StreamHalAidl {
             const audio_config& config, StreamContextAidl&& context, int32_t nominalLatency,
             const std::shared_ptr<::aidl::android::hardware::audio::core::IStreamIn>& stream,
             const std::shared_ptr<::aidl::android::media::audio::IHalAdapterVendorExtension>& vext,
+            const std::string& moduleName,
             const sp<MicrophoneInfoProvider>& micInfoProvider);
 
     ~StreamInHalAidl() override = default;

@@ -41,7 +41,6 @@ cc_defaults {
         "MtpDevice.cpp",
         "MtpDeviceInfo.cpp",
         "MtpEventPacket.cpp",
-        "MtpFfsCompatHandle.cpp",
         "MtpFfsHandle.cpp",
         "MtpObjectInfo.cpp",
         "MtpPacket.cpp",
@@ -59,9 +58,6 @@ cc_defaults {
     cflags: [
         "-DMTP_DEVICE",
         "-DMTP_HOST",
-        "-Wall",
-        "-Wextra",
-        "-Werror",
     ],
     shared_libs: [
         "libasyncio",

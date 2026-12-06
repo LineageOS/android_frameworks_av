@@ -20,6 +20,7 @@
 
 #include <binder/IBinder.h>
 #include <binder/Parcel.h>
+#include <ostream>
 #include <media/AudioDeviceTypeAddr.h>
 #include <system/audio.h>
 #include <system/audio_policy.h>
@@ -79,6 +80,12 @@ public:
     status_t writeToParcel(Parcel *parcel) const;
 
     bool isExcludeCriterion() const;
+
+    bool operator==(const AudioMixMatchCriterion& other) const;
+    bool operator!=(const AudioMixMatchCriterion& other) const {
+        return !(*this == other);
+    }
+
     union {
         audio_usage_t   mUsage;
         audio_source_t  mSource;
@@ -121,6 +128,11 @@ public:
     /** returns true if this mix has a rule for userId exclude (any userId) */
     bool isDeviceAffinityCompatible() const;
 
+    bool operator==(const AudioMix& other) const;
+    bool operator!=(const AudioMix& other) const {
+        return !(*this == other);
+    }
+
     std::vector<AudioMixMatchCriterion> mCriteria;
     uint32_t        mMixType;
     audio_config_t  mFormat;
@@ -137,7 +149,12 @@ public:
     /** The AudioMix is persistent and will be kept alive to output silence even when no audio data
      *  is provided */
     bool            mIsPersistent = false;
+    /** Indicates if the caller is using batch capture */
+    bool            mIsBatchCapture = false;
 };
+
+std::ostream& operator<<(std::ostream& os, const AudioMixMatchCriterion& c);
+std::ostream& operator<<(std::ostream& os, const AudioMix& mix);
 
 
 // definitions for audio recording configuration updates;

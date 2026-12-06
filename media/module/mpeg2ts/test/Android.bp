@@ -25,13 +25,14 @@ package {
     ],
 }
 
-cc_test{
+cc_test {
     name: "Mpeg2tsUnitTest",
+    team: "trendy_team_android_media_solutions_playback",
     gtest: true,
     test_suites: ["device-tests"],
 
     srcs: [
-        "Mpeg2tsUnitTest.cpp"
+        "Mpeg2tsUnitTest.cpp",
     ],
 
     shared_libs: [
@@ -58,12 +59,7 @@ cc_test{
 
     header_libs: [
         "libmedia_headers",
-        "libaudioclient_headers",
-    ],
-
-    cflags: [
-        "-Wall",
-        "-Werror",
+        "libaudioclient_headers_system",
     ],
 
     sanitize: {

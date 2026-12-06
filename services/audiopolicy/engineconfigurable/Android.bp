@@ -25,9 +25,6 @@ cc_library_shared {
     ],
     cflags: [
         "-DENABLE_CAP_AIDL_HYBRID_MODE",
-        "-Wall",
-        "-Werror",
-        "-Wextra",
     ] + select(release_flag("RELEASE_HARDWARE_AUDIO_USE_CAP_AIDL"), {
         true: [],
         default: ["-DDISABLE_CAP_AIDL"],
@@ -48,8 +45,8 @@ cc_library_shared {
     shared_libs: [
         "android.media.audiopolicy-aconfig-cc",
         "com.android.media.audioserver-aconfig-cc",
-        "libaudio_aidl_conversion_common_cpp",
-        "libaudiofoundation",
+        "libaudio_aidl_conversion_common_cpp_system",
+        "libaudiofoundation_system",
         "libaudiopolicy",
         "libaudiopolicycomponents",
         "libbase",
@@ -62,7 +59,7 @@ cc_library_shared {
     ],
     defaults: [
         "aconfig_lib_cc_static_link.defaults",
-        "latest_android_media_audio_common_types_cpp_shared",
+        "system_android_media_audio_common_types_cpp_shared",
     ],
     required: [
     ] + select(release_flag("RELEASE_HARDWARE_AUDIO_USE_CAP_AIDL"), {

@@ -21,7 +21,7 @@ package android.media;
 parcelable SoundDoseRecord {
     /**
      * Corresponds to the time in seconds when the CSD value is calculated from.
-     * Values should be consistent and referenced from the same clock (e.g.: monotonic)
+     * Values should be consistent and referenced from the same clock (e.g.: boottime)
      */
     long timestamp;
     /** Corresponds to the duration that leads to the CSD value. */

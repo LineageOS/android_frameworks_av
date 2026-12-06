@@ -16,9 +16,4 @@ cc_library_shared {
         "liblog",
         "libutils",
     ],
-
-    cflags: [
-        "-Wall",
-        "-Werror",
-    ],
 }

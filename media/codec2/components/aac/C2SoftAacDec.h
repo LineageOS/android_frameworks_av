@@ -48,7 +48,8 @@ struct C2SoftAacDec : public SimpleC2Component {
 
 private:
     enum {
-        kNumDelayBlocksMax      = 8,
+        kNumDelayBlocksMax       = 8,
+        kMaxNumSamplesPerChannel = 4096,
     };
 
     std::shared_ptr<IntfImpl> mIntf;

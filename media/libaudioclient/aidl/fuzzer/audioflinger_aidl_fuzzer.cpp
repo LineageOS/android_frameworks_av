@@ -99,6 +99,7 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
                  gFakeServiceManager->addService(String16("media.audio_policy"), audioPolicyService,
                                                  false /* allowIsolated */,
                                                  IServiceManager::DUMP_FLAG_PRIORITY_DEFAULT));
+        audioFlinger->initAudioPolicyLocal(audioPolicyService);
     });
 
     fuzzService(media::IAudioFlingerService::asBinder(gAudioFlingerServerAdapter), std::move(fdp));

@@ -38,37 +38,11 @@ cc_library {
     relative_install_path: "soundfx",
 
     cflags: [
-        "-Wall",
-        "-Werror",
         "-fvisibility=hidden",
     ],
 
     header_libs: [
         "libaudioeffects",
         "libhardware_headers",
-    ],
-}
-
-cc_library_shared {
-    name: "libdownmixaidl",
-    srcs: [
-        "aidl/DownmixContext.cpp",
-        "aidl/EffectDownmix.cpp",
-    ],
-    defaults: [
-        "aidlaudioeffectservice_defaults",
-    ],
-    header_libs: [
-        "libaudioeffects",
-        "libhardware_headers",
-    ],
-    shared_libs: [
-        "libaudioutils",
-        "libcutils",
-        "liblog",
-    ],
-    relative_install_path: "soundfx",
-    visibility: [
-        "//hardware/interfaces/audio/aidl/default:__subpackages__",
     ],
 }

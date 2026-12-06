@@ -40,8 +40,6 @@ cc_library {
         "libutils",
     ],
     cflags: [
-        "-Wall",
-        "-Werror",
         "-Wthread-safety",
     ],
     shared: {

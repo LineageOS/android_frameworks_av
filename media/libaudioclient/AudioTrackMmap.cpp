@@ -22,6 +22,7 @@
 #include <audio_utils/clock.h>
 #include <audio_utils/mutex.h>
 #include <binding/AAudioBinderClient.h>
+#include <com_android_media_audioclient.h>
 #include <core/AAudioStreamOpenRequest.h>
 #include <media/AudioSystem.h>
 #include <media/AudioTrackMmap.h>
@@ -180,6 +181,9 @@ status_t AudioTrackMmap::start() {
                 .set(AMEDIAMETRICS_PROP_STATUS, (int32_t)status)
                 .record(); });
     AutoMutex lock(mLock);
+    if (mState == STATE_ACTIVE) {
+        return INVALID_OPERATION;
+    }
     status = mStream->systemStart() == AAUDIO_OK ? OK :
             logIfErrorAndReturnStatus(DEAD_OBJECT, "Failed to start aaudio stream");
     mState = STATE_ACTIVE;
@@ -253,10 +257,28 @@ status_t AudioTrackMmap::flushFromFrame(
         android::media::audio::common::FlushFromFrameAccuracy accuracy,
         int64_t requestedPosition,
         int64_t *actualFlushedPosition) {
+    static const std::map<aaudio_result_t, status_t> sResultMap = {
+        {AAUDIO_ERROR_OUT_OF_RANGE, NOT_ENOUGH_DATA}
+    };
     AutoMutex lock(mLock);
-    *actualFlushedPosition = requestedPosition;
-    return AAudioConvert_aaudioToAndroidStatus(mStream->flushFromFrame(
-            AAudioConvert_androidToAAudioFlushFromAccuracy(accuracy), actualFlushedPosition));
+    int64_t flushedPosition = requestedPosition;
+    const status_t status = AAudioConvert_aaudioToAndroidStatus(mStream->flushFromFrame(
+            AAudioConvert_androidToAAudioFlushFromAccuracy(accuracy), &flushedPosition),
+            sResultMap);
+    if (status == NO_ERROR) {
+        *actualFlushedPosition = flushedPosition;
+    }
+    return status;
+}
+
+status_t AudioTrackMmap::setOffloadEndOfStream() {
+    if (!com::android::media::audioclient::audiotrack_set_offload_end_of_stream()) {
+        stop();
+        return NO_ERROR;
+    } else {
+        AutoMutex lock(mLock);
+        return AAudioConvert_aaudioToAndroidStatus(mStream->setOffloadEndOfStream());
+    }
 }
 
 ssize_t AudioTrackMmap::getBufferSizeInFrames() {

@@ -174,6 +174,13 @@ status_t FrameCaptureLayer::capture(const ui::PixelFormat reqPixelFormat,
             static_cast<android_pixel_format>(reqPixelFormat),
             1, usage, std::string("thumbnail"));
 
+    err = buffer->initCheck();
+    if (err != OK) {
+        ALOGE("Failed to allocate GraphicBuffer for render destination: err=%" PRId32 "\n", err);
+        (void)releaseBuffer(bi);
+        return err;
+    }
+
     err = FrameCaptureProcessor::getInstance()->capture(
             new BufferLayer(bi), sourceCrop, buffer);
     if (err == OK) {

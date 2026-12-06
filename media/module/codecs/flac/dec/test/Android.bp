@@ -15,6 +15,7 @@
  */
 
 package {
+    default_team: "trendy_team_android_media_audio_framework",
     // See: http://go/android-license-faq
     // A large-scale-change added 'default_applicable_licenses' to import
     // all of the 'license_kinds' from "frameworks_av_media_libstagefright_flac_dec_license"
@@ -40,16 +41,13 @@ cc_test {
 
     static_libs: [
         "libstagefright_flacdec",
+        "libstagefright_flacdec_inproc",
+        "libflacdec_symphonia",
         "libFLAC",
     ],
 
     header_libs: [
         "libstagefright_foundation_headers",
-    ],
-
-    cflags: [
-        "-Werror",
-        "-Wall",
     ],
 
     sanitize: {

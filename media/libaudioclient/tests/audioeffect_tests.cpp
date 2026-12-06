@@ -24,19 +24,35 @@
 #include <system/audio_effects/effect_spatializer.h>
 #include <system/audio_effects/effect_visualizer.h>
 
+#include <chrono>
+#include <condition_variable>
+#include <mutex>
 #include "audio_test_utils.h"
 #include "test_execution_tracer.h"
 
 using namespace android;
+using namespace std::chrono_literals;
 
 class AudioEffectCallback : public AudioEffect::IAudioEffectCallback {
   public:
-    bool receivedFramesProcessed = false;
-
     void onFramesProcessed(int32_t framesProcessed) override {
-        ALOGE("number of frames processed %d", framesProcessed);
-        receivedFramesProcessed = true;
+        ALOGI("number of frames processed %d", framesProcessed);
+        {
+            std::lock_guard<std::mutex> lock(mMutex);
+            receivedFramesProcessed = true;
+        }
+        mCondition.notify_all();
     }
+
+    bool waitForFramesProcessed(std::chrono::milliseconds timeout = 1000ms) {
+        std::unique_lock<std::mutex> lock(mMutex);
+        return mCondition.wait_for(lock, timeout, [this] { return receivedFramesProcessed; });
+    }
+
+  private:
+    std::mutex mMutex;
+    std::condition_variable mCondition;
+    bool receivedFramesProcessed = false;
 };
 
 static constexpr int kDefaultInputEffectPriority = -1;
@@ -511,7 +527,7 @@ TEST_P(AudioPlaybackEffectTest, CheckOutputFlagCompatibility) {
     EXPECT_EQ(NO_ERROR, playback->getAudioTrackHandle()->attachAuxEffect(0));
     playback->stop();
     playback.clear();
-    EXPECT_TRUE(cb->receivedFramesProcessed)
+    EXPECT_TRUE(cb->waitForFramesProcessed())
             << "AudioEffect frames processed callback not received";
 }
 
@@ -560,7 +576,7 @@ TEST(AudioEffectTest, TestHapticEffect) {
     EXPECT_EQ(NO_ERROR, playback->waitForConsumption());
     playback->stop();
     playback.clear();
-    EXPECT_TRUE(cb->receivedFramesProcessed)
+    EXPECT_TRUE(cb->waitForFramesProcessed())
             << "AudioEffect frames processed callback not received";
 }
 

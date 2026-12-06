@@ -7,16 +7,16 @@ container: "system"
 
 # go/keep-sorted start block=yes newline_separated=yes by_regex=name:\s*"([^"]+)"
 flag {
+    name: "ambisonics_support_api"
+    namespace: "media_audio"
+    description: "Enable Ambisonics channel masks support in AAudio."
+    bug: "508227034"
+}
+
+flag {
     name: "offload_support"
     namespace: "media_audio"
     description: "Enable offload support in AAudio."
     bug: "372041799"
-}
-
-flag {
-    name: "sample_rate_conversion"
-    namespace: "media_audio"
-    description: "Enable the AAudio sample rate converter."
-    bug: "219533889"
 }
 # go/keep-sorted end

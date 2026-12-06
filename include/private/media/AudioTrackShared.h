@@ -21,16 +21,19 @@
 #include <stdint.h>
 #include <sys/types.h>
 
+// go/keep-sorted start
+#include <android/media/audio/common/FlushFromFrameAccuracy.h>
 #include <audio_utils/atomic.h>
 #include <audio_utils/minifloat.h>
-#include <utils/threads.h>
-#include <utils/Log.h>
-#include <utils/RefBase.h>
 #include <audio_utils/roundup.h>
 #include <media/AudioResamplerPublic.h>
 #include <media/AudioTimestamp.h>
 #include <media/Modulo.h>
 #include <media/nbaio/SingleStateQueue.h>
+#include <utils/Log.h>
+#include <utils/RefBase.h>
+#include <utils/threads.h>
+// go/keep-sorted end
 
 namespace android {
 
@@ -153,6 +156,9 @@ struct AudioTrackSharedStreaming {
     // in continuously incrementing frame units, take modulo buffer size, which must be a power of 2
     volatile int32_t mFront;    // read by consumer (output: server, input: client)
     volatile int32_t mRear;     // written by producer (output: client, input: server)
+                                // For output: server flushFromFrame may write, where the client
+                                // is excluded from write-like operations during the
+                                // client flushFromFrame call by mTransferMutex.
     volatile int32_t mFlush;    // incremented by client to indicate a request to flush;
                                 // server notices and discards all data between mFront and mRear
     volatile int32_t mStop;     // set by client to indicate a stop frame position; server
@@ -672,6 +678,9 @@ public:
 
     // Total count of the number of flushed frames since creation (never reset).
     virtual int64_t     framesFlushed() const { return mFlushed; }
+
+    virtual status_t flushFromFrame(media::audio::common::FlushFromFrameAccuracy accuracy,
+            int64_t requestedPosition, int64_t* actualFlushedPosition);
 
     // Safe frames ready query with no side effects.
     virtual size_t      framesReadySafe() const = 0;

@@ -25,8 +25,6 @@ cc_defaults {
     cflags: [
         "-DBUILD_FLOAT", // TODO: remove BUILD_FLOAT and SUPPORT_MC in lvm libs
         "-DSUPPORT_MC",
-        "-Wall",
-        "-Werror",
     ],
     shared_libs: [
         "liblog",
@@ -52,28 +50,6 @@ cc_library_shared {
     ],
 }
 
-cc_library_shared {
-    name: "libvisualizeraidl",
-    srcs: [
-        "aidl/Visualizer.cpp",
-        "aidl/VisualizerContext.cpp",
-    ],
-    defaults: [
-        "aidlaudioeffectservice_defaults",
-        "visualizer_defaults",
-    ],
-    cflags: [
-        "-Wthread-safety",
-    ],
-    shared_libs: [
-        "libcutils",
-    ],
-    relative_install_path: "soundfx",
-    visibility: [
-        "//hardware/interfaces/audio/aidl/default:__subpackages__",
-    ],
-}
-
 cc_test {
     name: "effect_visualizer_tests",
     srcs: [
@@ -93,8 +69,6 @@ cc_test {
     cflags: [
         "-DBUILD_FLOAT", // TODO: remove BUILD_FLOAT and SUPPORT_MC in lvm libs
         "-DSUPPORT_MC",
-        "-Wall",
-        "-Werror",
     ],
     host_supported: false,
 }

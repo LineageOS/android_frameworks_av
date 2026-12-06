@@ -347,3 +347,140 @@ TEST_F(EffectHalAidlTest, deviceMultiplePairSet) {
         ASSERT_NO_FATAL_FAILURE(setDevicesWithWindow(window));
     }
 }
+
+TEST_F(EffectHalAidlTest, processSkipsInInitState) {
+    EXPECT_EQ(-ENODATA, mEffect->process());
+}
+
+TEST_F(EffectHalAidlTest, processSkipsInIdleState) {
+    effect_config_t config;
+    uint32_t replySize = sizeof(int);
+    int replyData = 0;
+
+    EXPECT_CALL(*mIEffectMock, open(_, _, _)).WillOnce(::testing::Return(ndk::ScopedAStatus::ok()));
+
+    EXPECT_CALL(*mIEffectMock, getState(_))
+            .WillOnce(::testing::DoAll(::testing::SetArgPointee<0>(State::INIT),
+                                       ::testing::Return(ndk::ScopedAStatus::ok())));
+
+    mEffect->command(EFFECT_CMD_SET_CONFIG, sizeof(effect_config_t), &config, &replySize,
+                     &replyData);
+    EXPECT_EQ(-ENODATA, mEffect->process());
+}
+
+TEST_F(EffectHalAidlTest, processFailsOnInvalidFmqInProcessingState) {
+    effect_config_t config;
+    uint32_t replySize = sizeof(int);
+    int replyData = 0;
+
+    EXPECT_CALL(*mIEffectMock, open(_, _, _)).WillOnce(::testing::Return(ndk::ScopedAStatus::ok()));
+    EXPECT_CALL(*mIEffectMock, getState(_))
+            .WillOnce(::testing::DoAll(::testing::SetArgPointee<0>(State::INIT),
+                                       ::testing::Return(ndk::ScopedAStatus::ok())));
+
+    mEffect->command(EFFECT_CMD_SET_CONFIG, sizeof(effect_config_t), &config, &replySize,
+                     &replyData);
+    EXPECT_CALL(*mIEffectMock, command(CommandId::START))
+            .WillOnce(::testing::Return(ndk::ScopedAStatus::ok()));
+
+    mEffect->command(EFFECT_CMD_ENABLE, 0, nullptr, &replySize, &replyData);
+    EXPECT_EQ(android::INVALID_OPERATION, mEffect->process());
+}
+
+TEST_F(EffectHalAidlTest, processQueriesHalStateInDrainingState) {
+    effect_config_t config;
+    uint32_t replySize = sizeof(int);
+    int replyData = 0;
+
+    EXPECT_CALL(*mIEffectMock, open(_, _, _)).WillOnce(::testing::Return(ndk::ScopedAStatus::ok()));
+    EXPECT_CALL(*mIEffectMock, getState(_))
+            .WillOnce(::testing::DoAll(::testing::SetArgPointee<0>(State::INIT),
+                                       ::testing::Return(ndk::ScopedAStatus::ok())));
+    mEffect->command(EFFECT_CMD_SET_CONFIG, sizeof(effect_config_t), &config, &replySize,
+                     &replyData);
+
+    EXPECT_CALL(*mIEffectMock, command(CommandId::START))
+            .WillOnce(::testing::Return(ndk::ScopedAStatus::ok()));
+    mEffect->command(EFFECT_CMD_ENABLE, 0, nullptr, &replySize, &replyData);
+
+    EXPECT_CALL(*mIEffectMock, command(CommandId::STOP))
+            .WillOnce(::testing::Return(ndk::ScopedAStatus::ok()));
+    mEffect->command(EFFECT_CMD_DISABLE, 0, nullptr, &replySize, &replyData);
+
+    EXPECT_CALL(*mIEffectMock, getState(_))
+            .WillOnce(::testing::DoAll(::testing::SetArgPointee<0>(State::IDLE),
+                                       ::testing::Return(ndk::ScopedAStatus::ok())));
+
+    EXPECT_EQ(-ENODATA, mEffect->process());
+}
+
+TEST_F(EffectHalAidlTest, processWaitsForIdleTransitionFromDraining) {
+    effect_config_t config;
+    uint32_t replySize = sizeof(int);
+    int replyData = 0;
+
+    EXPECT_CALL(*mIEffectMock, open(_, _, _)).WillOnce(::testing::Return(ndk::ScopedAStatus::ok()));
+    EXPECT_CALL(*mIEffectMock, getState(_))
+            .WillOnce(::testing::DoAll(::testing::SetArgPointee<0>(State::INIT),
+                                       ::testing::Return(ndk::ScopedAStatus::ok())));
+    mEffect->command(EFFECT_CMD_SET_CONFIG, sizeof(effect_config_t), &config, &replySize,
+                     &replyData);
+
+    EXPECT_CALL(*mIEffectMock, command(CommandId::START))
+            .WillOnce(::testing::Return(ndk::ScopedAStatus::ok()));
+    mEffect->command(EFFECT_CMD_ENABLE, 0, nullptr, &replySize, &replyData);
+
+    EXPECT_CALL(*mIEffectMock, command(CommandId::STOP))
+            .WillOnce(::testing::Return(ndk::ScopedAStatus::ok()));
+    mEffect->command(EFFECT_CMD_DISABLE, 0, nullptr, &replySize, &replyData);
+
+    EXPECT_CALL(*mIEffectMock, getState(_))
+            .WillOnce(::testing::DoAll(::testing::SetArgPointee<0>(State::DRAINING),
+                                       ::testing::Return(ndk::ScopedAStatus::ok())))
+            .WillOnce(::testing::DoAll(::testing::SetArgPointee<0>(State::DRAINING),
+                                       ::testing::Return(ndk::ScopedAStatus::ok())))
+            .WillOnce(::testing::DoAll(::testing::SetArgPointee<0>(State::IDLE),
+                                       ::testing::Return(ndk::ScopedAStatus::ok())));
+
+    EXPECT_EQ(android::INVALID_OPERATION, mEffect->process());
+    EXPECT_EQ(android::INVALID_OPERATION, mEffect->process());
+    EXPECT_EQ(-ENODATA, mEffect->process());
+}
+
+TEST_F(EffectHalAidlTest, processContinuesOnGetStateFailureInDrainingState) {
+    effect_config_t config;
+    uint32_t replySize = sizeof(int);
+    int replyData = 0;
+
+    EXPECT_CALL(*mIEffectMock, open(_, _, _)).WillOnce(::testing::Return(ndk::ScopedAStatus::ok()));
+    EXPECT_CALL(*mIEffectMock, getState(_))
+            .WillOnce(::testing::DoAll(::testing::SetArgPointee<0>(State::INIT),
+                                       ::testing::Return(ndk::ScopedAStatus::ok())));
+    mEffect->command(EFFECT_CMD_SET_CONFIG, sizeof(effect_config_t), &config, &replySize,
+                     &replyData);
+
+    EXPECT_CALL(*mIEffectMock, command(CommandId::START))
+            .WillOnce(::testing::Return(ndk::ScopedAStatus::ok()));
+    mEffect->command(EFFECT_CMD_ENABLE, 0, nullptr, &replySize, &replyData);
+
+    EXPECT_CALL(*mIEffectMock, command(CommandId::STOP))
+            .WillOnce(::testing::Return(ndk::ScopedAStatus::ok()));
+    mEffect->command(EFFECT_CMD_DISABLE, 0, nullptr, &replySize, &replyData);
+
+    EXPECT_CALL(*mIEffectMock, getState(_))
+            .WillOnce(::testing::Return(ndk::ScopedAStatus::fromStatus(STATUS_FAILED_TRANSACTION)));
+
+    EXPECT_EQ(android::INVALID_OPERATION, mEffect->process());
+}
+
+TEST_F(EffectHalAidlTest, setConfigFailsOnGetStateFailure) {
+    effect_config_t config;
+    uint32_t replySize = sizeof(int);
+    int replyData = 0;
+
+    EXPECT_CALL(*mIEffectMock, getState(_))
+            .WillOnce(::testing::Return(ndk::ScopedAStatus::fromStatus(STATUS_FAILED_TRANSACTION)));
+
+    EXPECT_NE(OK, mEffect->command(EFFECT_CMD_SET_CONFIG, sizeof(effect_config_t), &config,
+                                   &replySize, &replyData));
+}

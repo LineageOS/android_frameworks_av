@@ -21,6 +21,8 @@
 
 #include <android/content/AttributionSourceState.h>
 #include <media/AppOpsSession.h>
+#include <cutils/ashmem.h>
+#include <sys/mman.h>
 
 namespace android {
 
@@ -60,9 +62,29 @@ public:
                                                         mSilencedNotified = true;
                                                         return silencedNotified; }
 
+    void populateControlBlock(android::media::SharedFileRegion* region) const final;
+
     std::string trackFlagsAsString() const final { return {}; }
 private:
     DISALLOW_COPY_AND_ASSIGN(MmapTrack);
+
+    class ControlBlock {
+    public:
+        virtual ~ControlBlock();
+
+        status_t init();
+        int64_t getReadCounter();
+        int64_t getWriteCounter();
+        const android::base::unique_fd& getFd() const { return mFd; }
+
+        void toSharedFileRegion(android::media::SharedFileRegion* region) const;
+
+    private:
+        void reset();
+
+        android::base::unique_fd mFd;
+        audio_mmap_track_cblk_t* mControlBlock = nullptr;
+    };
 
     // AudioBufferProvider interface
     virtual status_t getNextBuffer(AudioBufferProvider::Buffer* buffer);
@@ -78,11 +100,13 @@ private:
                 (std::get<audio_output_flags_t>(mFlags) & AUDIO_OUTPUT_FLAG_COMPRESS_OFFLOAD)
                 != 0;
     }
+
     const pid_t mPid;
     const uid_t mUid;
     const std::variant<audio_input_flags_t, audio_output_flags_t> mFlags;
     bool  mSilenced;            // protected by MMapThread::mLock
     bool  mSilencedNotified;    // protected by MMapThread::mLock
+    std::unique_ptr<ControlBlock> mControlBlockHolder;
 };  // end of Track
 
 } // namespace android

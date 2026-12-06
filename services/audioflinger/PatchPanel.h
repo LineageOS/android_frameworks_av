@@ -92,6 +92,9 @@ private:
             const struct audio_patch *patch)
             REQUIRES(audio_utils::AudioFlinger_Mutex);
     void removeSoftwarePatchFromInsertedModules(audio_patch_handle_t handle);
+
+protected:
+    // Members are protected for testability (e.g. TestPatchPanel in PatchPanel_tests.cpp).
     /**
      * erase the patch referred by its handle.
      * @param handle of the patch to be erased
@@ -100,8 +103,12 @@ private:
      * It prevents for example DeviceEffectManager to spuriously remove / add a device on an already
      * opened input / output mix.
      */
-    void erasePatch(audio_patch_handle_t handle, bool reuseExistingHalPatch = false);
+    void erasePatch_l(audio_patch_handle_t handle, bool reuseExistingHalPatch = false)
+            REQUIRES(audio_utils::AudioFlinger_Mutex);
 
+    std::map<audio_patch_handle_t, Patch> mPatches;
+
+private:
     /**
      * Returns true if the old and new patches passed as arguments describe the same
      * connections between the first sink and the first source
@@ -126,7 +133,6 @@ private:
     }
 
     const sp<IAfPatchPanelCallback> mAfPatchPanelCallback;
-    std::map<audio_patch_handle_t, Patch> mPatches;
 
     // This map allows going from a thread to "downstream" software patches
     // when a processing module inserted in between. Example:

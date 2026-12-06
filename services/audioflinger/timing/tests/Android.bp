@@ -18,18 +18,12 @@ cc_test {
     ],
 
     header_libs: [
-        "libaudioclient_headers",
+        "libaudioclient_headers_system",
     ],
 
     static_libs: [
         "liblog",
         "libutils", // RefBase
-    ],
-
-    cflags: [
-        "-Wall",
-        "-Werror",
-        "-Wextra",
     ],
 }
 
@@ -46,12 +40,6 @@ cc_test {
         "libaudioflinger_timing",
         "liblog",
     ],
-
-    cflags: [
-        "-Wall",
-        "-Werror",
-        "-Wextra",
-    ],
 }
 
 cc_test {
@@ -64,17 +52,11 @@ cc_test {
     ],
 
     header_libs: [
-        "libaudioclient_headers",
+        "libaudioclient_headers_system",
     ],
 
     static_libs: [
         "liblog",
         "libutils", // RefBase
-    ],
-
-    cflags: [
-        "-Wall",
-        "-Werror",
-        "-Wextra",
     ],
 }

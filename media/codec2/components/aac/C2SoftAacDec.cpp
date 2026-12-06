@@ -350,9 +350,11 @@ c2_status_t C2SoftAacDec::onStop() {
     mOutputDelayRingBuffer.reset();
     mBuffersInfo.clear();
 
-    status_t status = UNKNOWN_ERROR;
+    status_t status = OK;
     if (mAACDecoder) {
         aacDecoder_Close(mAACDecoder);
+        mAACDecoder = nullptr;
+        mStreamInfo = nullptr;
         status = initDecoder();
     }
     mSignalledError = false;
@@ -369,12 +371,19 @@ void C2SoftAacDec::onRelease() {
         aacDecoder_Close(mAACDecoder);
         mAACDecoder = nullptr;
     }
+    mStreamInfo = nullptr;
     mOutputDelayRingBuffer.reset();
 }
 
 status_t C2SoftAacDec::initDecoder() {
     ALOGV("initDecoder()");
     status_t status = UNKNOWN_ERROR;
+    if (mAACDecoder != nullptr) {
+        aacDecoder_Close(mAACDecoder);
+        mAACDecoder = nullptr;
+    }
+    mStreamInfo = nullptr;
+
     mAACDecoder = aacDecoder_Open(TT_MP4_ADIF, /* num layers */ 1);
     if (mAACDecoder != nullptr) {
         mStreamInfo = aacDecoder_GetStreamInfo(mAACDecoder);
@@ -384,14 +393,20 @@ status_t C2SoftAacDec::initDecoder() {
     }
 
     mOutputDelayCompensated = 0;
-    mOutputDelayRingBufferSize = 2048 * MAX_CHANNEL_COUNT * kNumDelayBlocksMax;
+    mOutputDelayRingBufferSize = kMaxNumSamplesPerChannel * MAX_CHANNEL_COUNT * kNumDelayBlocksMax;
     mOutputDelayRingBuffer.reset(new short[mOutputDelayRingBufferSize]);
     mOutputDelayRingBufferWritePos = 0;
     mOutputDelayRingBufferReadPos = 0;
     mOutputDelayRingBufferFilled = 0;
 
-    if (mAACDecoder == nullptr) {
-        ALOGE("AAC decoder is null. TODO: Can not call aacDecoder_SetParam in the following code");
+    if (status != OK) {
+        ALOGE("Failed to init AAC decoder or get stream info");
+        if (mAACDecoder != nullptr) {
+            aacDecoder_Close(mAACDecoder);
+            mAACDecoder = nullptr;
+        }
+        mStreamInfo = nullptr;
+        return status;
     }
 
     //aacDecoder_SetParam(mAACDecoder, AAC_PCM_LIMITER_ENABLE, 0);
@@ -620,7 +635,8 @@ void C2SoftAacDec::process(
     work->worklets.front()->output.configUpdate.clear();
     work->worklets.front()->output.flags = work->input.flags;
 
-    if (mSignalledError) {
+    if (mSignalledError || !mAACDecoder || !mStreamInfo) {
+        work->result = C2_CORRUPTED;
         return;
     }
 
@@ -628,7 +644,7 @@ void C2SoftAacDec::process(
     UINT inBufferLength[FILEREAD_MAX_LAYERS] = {0};
     UINT bytesValid[FILEREAD_MAX_LAYERS] = {0};
 
-    INT_PCM tmpOutBuffer[2048 * MAX_CHANNEL_COUNT];
+    INT_PCM tmpOutBuffer[kMaxNumSamplesPerChannel * MAX_CHANNEL_COUNT];
     C2ReadView view = mDummyReadView;
     size_t offset = 0u;
     size_t size = 0u;
@@ -805,7 +821,7 @@ void C2SoftAacDec::process(
             int numConsumed = mStreamInfo->numTotalBytes;
             decoderErr = aacDecoder_DecodeFrame(mAACDecoder,
                                        tmpOutBuffer,
-                                       2048 * MAX_CHANNEL_COUNT,
+                                       kMaxNumSamplesPerChannel * MAX_CHANNEL_COUNT,
                                        0 /* flags */);
 
             numConsumed = mStreamInfo->numTotalBytes - numConsumed;
@@ -1074,6 +1090,10 @@ c2_status_t C2SoftAacDec::onFlush_sm() {
     drainDecoder();
     mBuffersInfo.clear();
 
+    if (!mStreamInfo) {
+        return C2_OK;
+    }
+
     int avail;
     while ((avail = outputDelayRingBufferSamplesAvailable()) > 0) {
         if (avail > mStreamInfo->frameSize * mStreamInfo->numChannels) {
@@ -1091,10 +1111,18 @@ c2_status_t C2SoftAacDec::onFlush_sm() {
 }
 
 void C2SoftAacDec::drainDecoder() {
+    if (!mAACDecoder || !mStreamInfo) {
+        return;
+    }
+    int32_t samplesPerFrame = mStreamInfo->frameSize * mStreamInfo->numChannels;
+    if (samplesPerFrame <= 0) {
+        mOutputDelayCompensated = 0;
+        return;
+    }
     // flush decoder until outputDelay is compensated
     while (mOutputDelayCompensated > 0) {
         // a buffer big enough for MAX_CHANNEL_COUNT channels of decoded HE-AAC
-        INT_PCM tmpOutBuffer[2048 * MAX_CHANNEL_COUNT];
+        INT_PCM tmpOutBuffer[kMaxNumSamplesPerChannel * MAX_CHANNEL_COUNT];
 
         // run DRC check
         mDrcWrap.submitStreamData(mStreamInfo);
@@ -1103,7 +1131,7 @@ void C2SoftAacDec::drainDecoder() {
         AAC_DECODER_ERROR decoderErr =
             aacDecoder_DecodeFrame(mAACDecoder,
                                    tmpOutBuffer,
-                                   2048 * MAX_CHANNEL_COUNT,
+                                   kMaxNumSamplesPerChannel * MAX_CHANNEL_COUNT,
                                    AACDEC_FLUSH);
         if (decoderErr != AAC_DEC_OK) {
             ALOGW("aacDecoder_DecodeFrame decoderErr = 0x%4.4x", decoderErr);

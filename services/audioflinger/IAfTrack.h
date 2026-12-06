@@ -16,8 +16,10 @@
 
 #pragma once
 
+#include <android-base/unique_fd.h>
 #include <android/media/BnAudioRecord.h>
 #include <android/media/BnAudioTrack.h>
+#include <android/media/SharedFileRegion.h>
 #include <audio_utils/mutex.h>
 #include <audiomanager/IAudioManager.h>
 #include <binder/IMemory.h>
@@ -438,6 +440,7 @@ class AfPlaybackCommon : public virtual RefBase {
     std::atomic<bool> mHasOpControlPartial {true};
     std::atomic<bool> mHasOpControlFull {true};
     mutable std::atomic<bool> mPlaybackHardeningLogged {false};
+    mutable std::atomic<bool> mPlaybackHardeningLoggedFull {false};
     // the ref behind the optional is const
     // these members are last in decl order to ensure it is destroyed first
     std::optional<AppOpsSession> mOpControlPartialSession;
@@ -474,20 +477,19 @@ public:
             const AttributionSourceState& attributionSource,
             audio_output_flags_t flags,
             track_type type,
-            audio_port_handle_t portId = AUDIO_PORT_HANDLE_NONE,
-            /** default behaviour is to start when there are as many frames
-              * ready as possible (aka. Buffer is full). */
-            size_t frameCountToBeReady = SIZE_MAX,
-            float speed = 1.0f,
-            bool isSpatialized = false,
-            bool isBitPerfect = false,
-            const std::string& codecProvenance = {}) REQUIRES(
+            audio_port_handle_t portId,
+            size_t frameCountToBeReady,
+            float speed,
+            bool isSpatialized,
+            bool isBitPerfect,
+            const std::string& codecProvenance,
+            int32_t sampleRateScale) REQUIRES(
             audio_utils::AudioFlinger_Mutex, audio_utils::ThreadBase_Mutex);
 
     static constexpr std::string_view getLogHeader() {
         using namespace std::literals;
         return "Type     Id Active Client(pid/uid) Session Port Id S  Flags "
-                        "  Format Chn mask  SRate "
+                        "  Format Chn mask  SRate x "
                         "ST Usg CT "
                         " G db  L dB  R dB  VS dB  PortVol dB  PortMuted "
                         "  Server FrmCnt  FrmRdy F Underruns  Flushed BitPerfect InternalMute"
@@ -498,6 +500,19 @@ public:
 
     virtual void pause() = 0;
     virtual void flush() = 0;
+
+    // Client request for flushFromFrame.
+    virtual status_t flushFromFrame(
+            media::audio::common::FlushFromFrameAccuracy accuracy,
+            int64_t requestedPosition, int64_t* actualFlushedPosition) = 0;
+
+    // PlaybackThread::threadLoop request for flushFromFrame back to the Track.
+    // We do this on the worker thread to maintain lockless fifo
+    // nature and synchronization with the audio HAL.
+    virtual status_t doFlushFromFrame(
+            media::audio::common::FlushFromFrameAccuracy accuracy,
+            int64_t requestedPosition, int64_t* actualFlushedPosition) = 0;
+
     virtual audio_stream_type_t streamType() const = 0;
     virtual bool isOffloaded() const = 0;
     virtual bool isOffloadedOrDirect() const = 0;
@@ -532,6 +547,8 @@ public:
     virtual void setFinalVolume(float volumeLeft, float volumeRight) = 0;
     virtual float getFinalVolume() const = 0;
     virtual void getFinalVolume(float* left, float* right) const = 0;
+
+    virtual int32_t getSampleRateScale() const = 0;
 
     using SourceMetadatas = std::vector<playback_track_metadata_v7_t>;
     using MetadataInserter = std::back_insert_iterator<SourceMetadatas>;
@@ -676,8 +693,9 @@ public:
 
     static constexpr std::string_view getLogHeader() {
         using namespace std::literals;
-        return "Client(pid/uid) Session Port Id"
-                "   Format Chn mask  SRate Flags Usg/Src PortVol dB PortMuted\n"sv;
+        return "Client(pid/uid) Session  PortId"
+               "   Format Chn mask  SRate   Flags Usg/Src CT  PortVolDB PortMuted"
+               " ReadCounterInFrames WriteCounterInFrames\n"sv;
     };
 
     sp<IAfMmapTrack> asIAfMmapTrack() final { return this; }
@@ -688,6 +706,8 @@ public:
     virtual bool isSilenced_l() const = 0;
     // protected by MMapThread::mLock
     virtual bool getAndSetSilencedNotified_l() = 0;
+
+    virtual void populateControlBlock(android::media::SharedFileRegion* region) const = 0;
 };
 
 class RecordBufferConverter;

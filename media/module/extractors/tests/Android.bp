@@ -85,11 +85,6 @@ cc_test {
 
     compile_multilib: "first",
 
-    cflags: [
-        "-Werror",
-        "-Wall",
-    ],
-
     ldflags: [
         "-Wl",
         "-Bsymbolic",

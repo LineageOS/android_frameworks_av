@@ -92,6 +92,9 @@ cc_library {
 
     shared_libs: [
         "aconfig_mediacodec_flags_c_lib",
+        "android.hardware.common-V2-ndk",
+        "android.hardware.media.bufferpool2-V2-ndk",
+        "android.hardware.media.c2-V2-ndk",
         "libaconfig_storage_read_api_cc",
         "libactivitymanager_aidl",
         "libbinder",
@@ -99,6 +102,7 @@ cc_library {
         "liblog",
         "libmedia",
         "libmediautils",
+        "libnativewindow",
         "libprotobuf-cpp-lite",
         "libstats_media_metrics",
         "libstatssocket",
@@ -111,15 +115,9 @@ cc_library {
         "resourceobserver_aidl_interface-V1-ndk",
     ],
 
-    include_dirs: ["frameworks/av/include"],
-
     header_libs: [
+        "av-headers",
         "libstatspull_headers",
-    ],
-
-    cflags: [
-        "-Wall",
-        "-Werror",
     ],
 
     export_include_dirs: ["."],

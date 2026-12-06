@@ -29,11 +29,8 @@
 #include <utils/StrongPointer.h>
 #include <utils/Timers.h>
 
-#include "Flags.h"
-
-#if USE_NEW_STREAM_SPLITTER  // trying to do this for each change would be a huge hassle.
-
 #define SP_LOGV(x, ...) ALOGV("[%s] " x, mConsumerName.c_str(), ##__VA_ARGS__)
+#define SP_LOGD(x, ...) ALOGD("[%s] " x, mConsumerName.c_str(), ##__VA_ARGS__)
 #define SP_LOGI(x, ...) ALOGI("[%s] " x, mConsumerName.c_str(), ##__VA_ARGS__)
 #define SP_LOGW(x, ...) ALOGW("[%s] " x, mConsumerName.c_str(), ##__VA_ARGS__)
 #define SP_LOGE(x, ...) ALOGE("[%s] " x, mConsumerName.c_str(), ##__VA_ARGS__)
@@ -158,7 +155,8 @@ private:
         // From SurfaceListener
         void onBufferReleased() override;
         bool needsReleaseNotify() override { return true; };
-        void onBuffersDiscarded(const std::vector<sp<GraphicBuffer>>&) override {}
+        void onBuffersDiscarded(const std::vector<sp<GraphicBuffer>>&,
+                                const std::vector<uint64_t>&) override {}
         void onBufferDetached(uint64_t /*bufferId*/) override {}
 
         void onRemoteDied() override;
@@ -185,6 +183,9 @@ private:
 
         const std::vector<size_t> requestedSurfaces() const { return mRequestedSurfaces; }
 
+        bool isAcquired() { return mAcquired; }
+        void markAcquired() { mAcquired = true; }
+
     private:
         // Disallow copying
         BufferTracker(const BufferTracker& other);
@@ -198,6 +199,9 @@ private:
         // which output is the buffer sent to.
         std::vector<size_t> mRequestedSurfaces;
         size_t mReferenceCount;
+
+        // Keep track whether the buffer was acquired successfully from input queue
+        bool mAcquired = false;
     };
 
     // Must be accessed through RefBase
@@ -283,4 +287,4 @@ private:
 
 } // namespace android
 
-#endif  // USE_NEW_STREAM_SPLITTER
+

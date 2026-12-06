@@ -31,6 +31,39 @@ namespace virtualcamera {
 // Lower bound for maximum supported texture size is at least 2048x2048
 constexpr int kDefaultMaxTextureSize = 2048;
 
+namespace {
+
+class ScopedEglContextRestorer {
+ public:
+  ScopedEglContextRestorer()
+      : mDisplay(eglGetCurrentDisplay()),
+        mDraw(eglGetCurrentSurface(EGL_DRAW)),
+        mRead(eglGetCurrentSurface(EGL_READ)),
+        mContext(eglGetCurrentContext()) {
+  }
+
+  ScopedEglContextRestorer(const ScopedEglContextRestorer&) = delete;
+  ScopedEglContextRestorer& operator=(const ScopedEglContextRestorer&) = delete;
+  ScopedEglContextRestorer(ScopedEglContextRestorer&&) = delete;
+  ScopedEglContextRestorer& operator=(ScopedEglContextRestorer&&) = delete;
+
+  ~ScopedEglContextRestorer() {
+    if (mContext != EGL_NO_CONTEXT) {
+      if (!eglMakeCurrent(mDisplay, mDraw, mRead, mContext)) {
+        ALOGW("Failed to restore EGL context: %#x", eglGetError());
+      }
+    }
+  }
+
+ private:
+  EGLDisplay mDisplay;
+  EGLSurface mDraw;
+  EGLSurface mRead;
+  EGLContext mContext;
+};
+
+}  // namespace
+
 bool checkEglError(const char* operation) {
   GLenum err = glGetError();
   if (err == GL_NO_ERROR) {
@@ -49,10 +82,21 @@ bool isGlExtensionSupported(const char* extension) {
   return strstr(extensions, extension) != nullptr;
 }
 
+bool isYuvTargetExtensionSupported() {
+  static const bool kIsYuvTargetSupported = [] {
+    ScopedEglContextRestorer restorer;
+    EglDisplayContext displayContext;
+    return isGlExtensionSupported("GL_EXT_YUV_target") &&
+           isGlExtensionSupported("GL_OES_EGL_image_external") &&
+           isGlExtensionSupported("GL_OES_EGL_image_external_essl3");
+  }();
+  return kIsYuvTargetSupported;
+}
+
 int getMaximumTextureSize() {
   static const int kMaxTextureSize = [] {
+    ScopedEglContextRestorer restorer;
     EglDisplayContext displayContext;
-    displayContext.makeCurrent();
     int maxTextureSize = -1;
     glGetIntegerv(GL_MAX_TEXTURE_SIZE, &maxTextureSize);
     return maxTextureSize;

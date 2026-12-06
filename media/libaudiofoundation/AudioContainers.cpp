@@ -22,72 +22,65 @@
 namespace android {
 
 const DeviceTypeSet& getAudioDeviceOutAllSet() {
-    static const DeviceTypeSet audioDeviceOutAllSet = DeviceTypeSet(
-            std::begin(AUDIO_DEVICE_OUT_ALL_ARRAY),
-            std::end(AUDIO_DEVICE_OUT_ALL_ARRAY));
+    [[clang::no_destroy]] static const DeviceTypeSet audioDeviceOutAllSet = DeviceTypeSet(
+            std::begin(AUDIO_DEVICE_OUT_ALL_ARRAY), std::end(AUDIO_DEVICE_OUT_ALL_ARRAY));
     return audioDeviceOutAllSet;
 }
 
 const DeviceTypeSet& getAudioDeviceOutAllA2dpSet() {
-    static const DeviceTypeSet audioDeviceOutAllA2dpSet = DeviceTypeSet(
-            std::begin(AUDIO_DEVICE_OUT_ALL_A2DP_ARRAY),
-            std::end(AUDIO_DEVICE_OUT_ALL_A2DP_ARRAY));
+    [[clang::no_destroy]] static const DeviceTypeSet audioDeviceOutAllA2dpSet = DeviceTypeSet(
+            std::begin(AUDIO_DEVICE_OUT_ALL_A2DP_ARRAY), std::end(AUDIO_DEVICE_OUT_ALL_A2DP_ARRAY));
     return audioDeviceOutAllA2dpSet;
 }
 
 const DeviceTypeSet& getAudioDeviceOutAllScoSet() {
-    static const DeviceTypeSet audioDeviceOutAllScoSet = DeviceTypeSet(
-            std::begin(AUDIO_DEVICE_OUT_ALL_SCO_ARRAY),
-            std::end(AUDIO_DEVICE_OUT_ALL_SCO_ARRAY));
+    [[clang::no_destroy]] static const DeviceTypeSet audioDeviceOutAllScoSet = DeviceTypeSet(
+            std::begin(AUDIO_DEVICE_OUT_ALL_SCO_ARRAY), std::end(AUDIO_DEVICE_OUT_ALL_SCO_ARRAY));
     return audioDeviceOutAllScoSet;
 }
 
 const DeviceTypeSet& getAudioDeviceOutAllUsbSet() {
-    static const DeviceTypeSet audioDeviceOutAllUsbSet = DeviceTypeSet(
-            std::begin(AUDIO_DEVICE_OUT_ALL_USB_ARRAY),
-            std::end(AUDIO_DEVICE_OUT_ALL_USB_ARRAY));
+    [[clang::no_destroy]] static const DeviceTypeSet audioDeviceOutAllUsbSet = DeviceTypeSet(
+            std::begin(AUDIO_DEVICE_OUT_ALL_USB_ARRAY), std::end(AUDIO_DEVICE_OUT_ALL_USB_ARRAY));
     return audioDeviceOutAllUsbSet;
 }
 
 const DeviceTypeSet& getAudioDeviceInAllSet() {
-    static const DeviceTypeSet audioDeviceInAllSet = DeviceTypeSet(
-            std::begin(AUDIO_DEVICE_IN_ALL_ARRAY),
-            std::end(AUDIO_DEVICE_IN_ALL_ARRAY));
+    [[clang::no_destroy]] static const DeviceTypeSet audioDeviceInAllSet = DeviceTypeSet(
+            std::begin(AUDIO_DEVICE_IN_ALL_ARRAY), std::end(AUDIO_DEVICE_IN_ALL_ARRAY));
     return audioDeviceInAllSet;
 }
 
 const DeviceTypeSet& getAudioDeviceInAllUsbSet() {
-    static const DeviceTypeSet audioDeviceInAllUsbSet = DeviceTypeSet(
-            std::begin(AUDIO_DEVICE_IN_ALL_USB_ARRAY),
-            std::end(AUDIO_DEVICE_IN_ALL_USB_ARRAY));
+    [[clang::no_destroy]] static const DeviceTypeSet audioDeviceInAllUsbSet = DeviceTypeSet(
+            std::begin(AUDIO_DEVICE_IN_ALL_USB_ARRAY), std::end(AUDIO_DEVICE_IN_ALL_USB_ARRAY));
     return audioDeviceInAllUsbSet;
 }
 
 const DeviceTypeSet& getAudioDeviceOutAllBleSet() {
-    static const DeviceTypeSet audioDeviceOutAllBleSet = DeviceTypeSet(
-            std::begin(AUDIO_DEVICE_OUT_ALL_BLE_ARRAY),
-            std::end(AUDIO_DEVICE_OUT_ALL_BLE_ARRAY));
+    [[clang::no_destroy]] static const DeviceTypeSet audioDeviceOutAllBleSet = DeviceTypeSet(
+            std::begin(AUDIO_DEVICE_OUT_ALL_BLE_ARRAY), std::end(AUDIO_DEVICE_OUT_ALL_BLE_ARRAY));
     return audioDeviceOutAllBleSet;
 }
 
 const DeviceTypeSet& getAudioDeviceOutLeAudioUnicastSet() {
-    static const DeviceTypeSet audioDeviceOutLeAudioUnicastSet = DeviceTypeSet(
-            std::begin(AUDIO_DEVICE_OUT_BLE_UNICAST_ARRAY),
-            std::end(AUDIO_DEVICE_OUT_BLE_UNICAST_ARRAY));
+    [[clang::no_destroy]] static const DeviceTypeSet audioDeviceOutLeAudioUnicastSet =
+            DeviceTypeSet(std::begin(AUDIO_DEVICE_OUT_BLE_UNICAST_ARRAY),
+                          std::end(AUDIO_DEVICE_OUT_BLE_UNICAST_ARRAY));
     return audioDeviceOutLeAudioUnicastSet;
 }
 
 const DeviceTypeSet& getAudioDeviceOutLeAudioBroadcastSet() {
-    static const DeviceTypeSet audioDeviceOutLeAudioUnicastSet = DeviceTypeSet(
-            std::begin(AUDIO_DEVICE_OUT_BLE_BROADCAST_ARRAY),
-            std::end(AUDIO_DEVICE_OUT_BLE_BROADCAST_ARRAY));
+    [[clang::no_destroy]] static const DeviceTypeSet audioDeviceOutLeAudioUnicastSet =
+            DeviceTypeSet(std::begin(AUDIO_DEVICE_OUT_BLE_BROADCAST_ARRAY),
+                          std::end(AUDIO_DEVICE_OUT_BLE_BROADCAST_ARRAY));
     return audioDeviceOutLeAudioUnicastSet;
 }
 
 const DeviceTypeSet& getAudioDeviceOutPickForVolumeSet() {
-    static const DeviceTypeSet audioDevicePickForVolumeSet = DeviceTypeSet(
-            std::begin(AUDIO_DEVICE_OUT_PICK_FOR_VOLUME_ARRAY),
-            std::end(AUDIO_DEVICE_OUT_PICK_FOR_VOLUME_ARRAY));
+    [[clang::no_destroy]] static const DeviceTypeSet audioDevicePickForVolumeSet =
+            DeviceTypeSet(std::begin(AUDIO_DEVICE_OUT_PICK_FOR_VOLUME_ARRAY),
+                          std::end(AUDIO_DEVICE_OUT_PICK_FOR_VOLUME_ARRAY));
     return audioDevicePickForVolumeSet;
 }
 
@@ -264,4 +257,4 @@ void populateAudioProfiles(const AudioProfileAttributesMultimap& profileAttrs,
 
 }
 
-} // namespace android
+}  // namespace android

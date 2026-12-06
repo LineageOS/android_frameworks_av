@@ -22,6 +22,12 @@
         <Variant name="slow-cpu" enabled="false" />
     </Settings>
     <Decoders>
+        <MediaCodec name="c2.android.inproc.mp3.decoder" type="audio/mpeg" rank="255" minsdk="37">
+            <Limit name="channel-count" max="2" />
+            <Limit name="sample-rate" ranges="8000,11025,12000,16000,22050,24000,32000,44100,48000" />
+            <Limit name="bitrate" range="8000-320000" />
+            <Attribute name="software-codec" />
+        </MediaCodec>
         <MediaCodec name="c2.android.mp3.decoder" type="audio/mpeg">
             <Alias name="OMX.google.mp3.decoder" />
             <Limit name="channel-count" max="2" />
@@ -102,6 +108,12 @@
             <Limit name="bitrate" range="1-10000000" />
             <Attribute name="software-codec" />
         </MediaCodec>
+        <MediaCodec name="c2.android.inproc.flac.decoder" type="audio/flac" rank="255" minsdk="37">
+            <Limit name="channel-count" max="8" />
+            <Limit name="sample-rate" ranges="1-655350" />
+            <Limit name="bitrate" range="1-21000000" />
+            <Attribute name="software-codec" />
+        </MediaCodec>
         <MediaCodec name="c2.android.flac.decoder" type="audio/flac">
             <Alias name="OMX.google.flac.decoder" />
             <Limit name="channel-count" max="8" />
@@ -116,7 +128,12 @@
             <Limit name="bitrate" range="13000" />
             <Attribute name="software-codec" />
         </MediaCodec>
-        <MediaCodec name="c2.android.iamf.decoder" type="audio/iamf" minsdk="36">
+        <MediaCodec name="c2.android.iamf.decoder" type="audio/iamf" minsdk="37">
+            <!-- This CAN be enabled back to sdk=36 if the extractor plugins have not been
+                 overridden by the OEM. To do so requires an entry in the
+                 device's /vendor/etc/media_codecs_c2.xml file of the form
+                 ..MediaCodec name="c2.android.iamf.decoder" update="true" minsdk="36" ..
+                 (replace the .. sequences with appropriate xml delimters) -->
             <!-- IAMF v1.0 (Simple and Base profiles) support up to 18 input channels.
                  See https://aomediacodec.github.io/iamf/v1.0.0-errata.html#syntax-layout. -->
             <Limit name="channel-count" max="18" />

@@ -336,7 +336,7 @@ status_t WAVExtractor::init() {
                 if (mWaveFormat == WAVE_FORMAT_MSGSM) {
                     // 65 bytes decode to 320 8kHz samples
                     durationUs =
-                        1000000LL * (mDataSize / 65 * 320) / 8000;
+                        1000000LL * ((int64_t)mDataSize / 65 * 320) / 8000;
                 } else {
                     size_t bytesPerSample = mBitsPerSample >> 3;
 

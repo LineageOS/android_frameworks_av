@@ -25,7 +25,9 @@ cc_test {
         "VirtualCameraProviderTest.cc",
         "VirtualCameraRenderThreadTest.cc",
         "VirtualCameraServiceTest.cc",
+        "VirtualCameraSessionContextTest.cc",
         "VirtualCameraSessionTest.cc",
+        "VirtualCameraVendorTagsTest.cc",
     ],
     test_suites: ["device-tests"],
 }

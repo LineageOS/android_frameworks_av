@@ -25,6 +25,7 @@ package {
 
 cc_test {
     name: "CodecListTest",
+    team: "trendy_team_media_codec_framework",
     test_suites: ["device-tests"],
     gtest: true,
 
@@ -56,11 +57,6 @@ cc_test {
         "libstagefright_foundation",
         "libstagefright_xmlparser",
         "libutils",
-    ],
-
-    cflags: [
-        "-Werror",
-        "-Wall",
     ],
 
     sanitize: {

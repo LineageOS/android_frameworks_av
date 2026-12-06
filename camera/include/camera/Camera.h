@@ -26,12 +26,7 @@
 #include <camera/ICameraRecordingProxy.h>
 #include <camera/android/hardware/ICamera.h>
 #include <camera/android/hardware/ICameraClient.h>
-#include <gui/Flags.h>
-#if WB_LIBCAMERASERVICE_WITH_DEPENDENCIES
 #include <gui/Surface.h>
-#else
-#include <gui/IGraphicBufferProducer.h>
-#endif
 #include <system/camera.h>
 
 namespace android {
@@ -99,7 +94,7 @@ public:
             status_t    unlock();
 
             // pass the SurfaceType to the camera service
-            status_t    setPreviewTarget(const sp<SurfaceType>& target);
+            status_t    setPreviewTarget(const sp<Surface>& target);
 
             // start preview mode, must call setPreviewTarget first
             status_t    startPreview();
@@ -155,7 +150,7 @@ public:
 
             // Set the video buffer producer for camera to use in VIDEO_BUFFER_MODE_BUFFER_QUEUE
             // mode.
-            status_t    setVideoTarget(const sp<SurfaceType>& target);
+            status_t    setVideoTarget(const sp<Surface>& target);
 
             void        setListener(const sp<CameraListener>& listener);
 
@@ -165,7 +160,7 @@ public:
             // disabled by calling it with CAMERA_FRAME_CALLBACK_FLAG_NOOP, and
             // Target by calling it with a NULL interface.
             void        setPreviewCallbackFlags(int preview_callback_flag);
-            status_t    setPreviewCallbackTarget(const sp<SurfaceType>& target);
+            status_t    setPreviewCallbackTarget(const sp<Surface>& target);
 
             sp<ICameraRecordingProxy> getRecordingProxy();
 

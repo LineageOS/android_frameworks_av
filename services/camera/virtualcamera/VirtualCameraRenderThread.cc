@@ -18,8 +18,6 @@
 
 #include "VirtualCameraRenderThread.h"
 
-#include <android_companion_virtualdevice_flags.h>
-
 #include <cassert>
 #include <chrono>
 #include <cstdint>
@@ -80,8 +78,6 @@ overloaded(Ts...) -> overloaded<Ts...>;
 
 using namespace std::chrono_literals;
 
-namespace flags = ::android::companion::virtualdevice::flags;
-
 static constexpr UpdateTextureTask kUpdateTextureTask;
 
 // The number of nanoseconds to wait for each individual capture request.
@@ -102,24 +98,13 @@ NotifyMsg createShutterNotifyMsg(int frameNumber,
   return msg;
 }
 
-// Create a NotifyMsg for an error case. The default error is ERROR_BUFFER.
+// Create a NotifyMsg for an error case. The default error is ERROR_REQUEST.
 NotifyMsg createErrorNotifyMsg(int frameNumber, int streamId,
-                               ErrorCode errorCode = ErrorCode::ERROR_BUFFER) {
+                               ErrorCode errorCode = ErrorCode::ERROR_REQUEST) {
   NotifyMsg msg;
   msg.set<NotifyMsg::Tag::error>(ErrorMsg{.frameNumber = frameNumber,
                                           .errorStreamId = streamId,
                                           .errorCode = errorCode});
-  return msg;
-}
-
-NotifyMsg createRequestErrorNotifyMsg(int frameNumber) {
-  NotifyMsg msg;
-  msg.set<NotifyMsg::Tag::error>(
-      ErrorMsg{.frameNumber = frameNumber,
-               // errorStreamId needs to be set to -1 for ERROR_REQUEST
-               // (not tied to specific stream).
-               .errorStreamId = -1,
-               .errorCode = ErrorCode::ERROR_REQUEST});
   return msg;
 }
 
@@ -211,6 +196,28 @@ void VirtualCameraRenderThread::enqueueTask(
   mTaskReadyCondVar.notify_one();
 }
 
+void VirtualCameraRenderThread::enqueueError(const int frameNumber) {
+  std::lock_guard<std::mutex> lock(mLock);
+  mPendingErrorFrames.push_back(frameNumber);
+  if (frameNumber == mProcessingFrameNumber.load(std::memory_order_relaxed)) {
+    interruptCurrentTaskLocked();
+  }
+}
+
+bool VirtualCameraRenderThread::dequeueError(const int frameNumber) {
+  std::lock_guard<std::mutex> lock(mLock);
+  while (!mPendingErrorFrames.empty() &&
+         mPendingErrorFrames.front() < frameNumber) {
+    mPendingErrorFrames.pop_front();
+  }
+  if (!mPendingErrorFrames.empty() &&
+      mPendingErrorFrames.front() == frameNumber) {
+    mPendingErrorFrames.pop_front();
+    return true;
+  }
+  return false;
+}
+
 void VirtualCameraRenderThread::flush(int frameNumber) {
   ALOGV("[%s] Flushing up to frame:%d", __func__, frameNumber);
   std::unique_lock<std::mutex> lock(mLock);
@@ -227,7 +234,11 @@ void VirtualCameraRenderThread::flush(int frameNumber) {
         std::move(mCaptureRequestQueue.front());
     mCaptureRequestQueue.pop_front();
     completeCaptureRequestWithError(*task);
+    interruptCurrentTaskLocked();
   }
+}
+
+void VirtualCameraRenderThread::interruptCurrentTaskLocked() {
   if (mImageHandler != nullptr) {
     mImageHandler->interruptWait();
   }
@@ -246,11 +257,7 @@ void VirtualCameraRenderThread::stop() {
   {
     std::lock_guard<std::mutex> lock(mLock);
     mPendingExit = true;
-    if (mImageHandler != nullptr) {
-      mImageHandler->interruptWait();
-    }
-    mThrottlingCondVar.notify_all();
-    mTaskReadyCondVar.notify_one();
+    interruptCurrentTaskLocked();
   }
 }
 
@@ -323,6 +330,10 @@ void VirtualCameraRenderThread::threadLoop() {
         task);
   }
 
+  // Destroy EGL-backed framebuffers while this thread's EGL context is still
+  // current. The session context only owns shared references to them.
+  mSessionContext.invalidateEglFramebufferCaches(mServedOutputStreams);
+
   mImageHandler.reset();
   mInputSurfaceFuture.get()->destroy();
   ALOGV("Render thread exiting. inputSurfaceIndex:%d", mInputSurfaceIndex);
@@ -330,9 +341,18 @@ void VirtualCameraRenderThread::threadLoop() {
 
 void VirtualCameraRenderThread::processCaptureRequest(
     const ProcessCaptureRequestTask& request) {
+  const int frameNumber = request.getFrameNumber();
+  mProcessingFrameNumber.store(frameNumber, std::memory_order_relaxed);
+
   ALOGV("%s inputSurfaceIndex:%d, Request frame number: %d, capture intent %d",
-        __func__, mInputSurfaceIndex, request.getFrameNumber(),
+        __func__, mInputSurfaceIndex, frameNumber,
         request.getRequestSettings().captureIntent);
+
+  if (dequeueError(frameNumber)) {
+    completeCaptureRequestWithError(request);
+    return;
+  }
+
   std::chrono::nanoseconds deviceTime =
       std::chrono::duration_cast<std::chrono::nanoseconds>(
           std::chrono::steady_clock::now().time_since_epoch());
@@ -357,6 +377,11 @@ void VirtualCameraRenderThread::processCaptureRequest(
   }
 
   if (!mImageHandler->waitForInputFrame(kWaitInputFrameTimeout)) {
+    if (dequeueError(frameNumber)) {
+      completeCaptureRequestWithError(request);
+      return;
+    }
+
     mWaitInputFrameTimeoutsCount++;
     const int maxTimeoutCount =
         isFirstFrameDrawn ? kMaxTimeoutCount : kMaxTimeoutCountFirstFrame;
@@ -395,6 +420,13 @@ void VirtualCameraRenderThread::processCaptureRequest(
     throttleRendering(maxFps, lastAcquisitionTimestamp);
   }
 
+  // Check for errors again after waiting/throttling, in case the error was
+  // notified while we were waiting.
+  if (dequeueError(frameNumber)) {
+    completeCaptureRequestWithError(request);
+    return;
+  }
+
   // Acquire new (most recent) image from the Surface.
   mImageHandler->updateTexture();
 
@@ -406,17 +438,15 @@ void VirtualCameraRenderThread::processCaptureRequest(
                                              std::memory_order_relaxed);
 
   std::chrono::nanoseconds captureTimestamp = deviceTime;
-  if (flags::camera_timestamp_from_surface()) {
-    std::chrono::nanoseconds surfaceTimestamp = mImageHandler->getTimestamp();
-    if (surfaceTimestamp.count() > 0) {
-      captureTimestamp = surfaceTimestamp;
-    }
-    ALOGV(
-        "%s surfaceTimestamp:%lld deviceTime:%lld captureTimestamp:%lld "
-        "(nanos)",
-        __func__, surfaceTimestamp.count(), deviceTime.count(),
-        captureTimestamp.count());
+  std::chrono::nanoseconds surfaceTimestamp = mImageHandler->getTimestamp();
+  if (surfaceTimestamp.count() > 0) {
+    captureTimestamp = surfaceTimestamp;
   }
+  ALOGV(
+      "%s surfaceTimestamp:%lld deviceTime:%lld captureTimestamp:%lld "
+      "(nanos)",
+      __func__, surfaceTimestamp.count(), deviceTime.count(),
+      captureTimestamp.count());
 
   std::unique_ptr<::aidl::android::hardware::camera::device::CameraMetadata>
       cameraMetadata;
@@ -552,6 +582,8 @@ void VirtualCameraRenderThread::renderOutputBuffers(
     resBuffer.bufferId = reqBuffer.getBufferId();
     resBuffer.status = BufferStatus::OK;
 
+    mServedOutputStreams.insert(reqBuffer.getStreamId());
+
     ALOGV("%s : (inputSurfaceIndex:%d) rendering buffer %" PRId64
           " for stream id %" PRId32,
           __func__, mInputSurfaceIndex, resBuffer.bufferId, resBuffer.streamId);
@@ -604,8 +636,9 @@ void VirtualCameraRenderThread::renderOutputBuffers(
   }
   for (const StreamBuffer& resBuffer : captureResult.outputBuffers) {
     if (resBuffer.status != BufferStatus::OK) {
-      notifyMsgs.push_back(
-          createErrorNotifyMsg(request.getFrameNumber(), resBuffer.streamId));
+      notifyMsgs.push_back(createErrorNotifyMsg(request.getFrameNumber(),
+                                                resBuffer.streamId,
+                                                ErrorCode::ERROR_BUFFER));
     }
   }
 
@@ -672,8 +705,8 @@ void VirtualCameraRenderThread::completeCaptureRequestWithError(
     }
   }
 
-  auto status = mCameraDeviceCallback->notify(
-      {createRequestErrorNotifyMsg(request.getFrameNumber())});
+  auto status = mCameraDeviceCallback->notify({createErrorNotifyMsg(
+      request.getFrameNumber(), -1, ErrorCode::ERROR_REQUEST)});
   if (!status.isOk()) {
     ALOGE("%s: notify call failed: %s", __func__,
           status.getDescription().c_str());

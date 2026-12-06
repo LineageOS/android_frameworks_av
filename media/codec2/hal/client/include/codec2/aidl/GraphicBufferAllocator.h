@@ -84,6 +84,13 @@ public:
     void onBufferAttached(uint32_t generation);
 
     /**
+     * Notifies a buffer being detached from the BufferQueue.
+     *
+     * @param   generation        generation # for the BufferQueue.
+     * @param   bufferId          ID of the buffer being detached.
+     */
+    void onBufferDetached(uint32_t generation, uint64_t bufferId);
+    /**
      * Notifies buffers being removed from the BufferQueue.
      *
      * @param   generation        generation # for the BufferQueue.
@@ -91,10 +98,18 @@ public:
      */
     void onBuffersRemoved(uint32_t generation, const std::vector<uint64_t>& bufferIds);
 
+#if COM_ANDROID_GRAPHICS_LIBGUI_FLAGS(WB_MEDIA_MIGRATION)
+    /**
+     * Retrieve a single frame's timestamp from the current surface if any.
+     */
+    ::android::status_t getFrameTimestamps(uint64_t frameNumber, nsecs_t* outLatchTime,
+                                           nsecs_t* outDisplayPresentTime);
+#else
     /**
      * Retrieve frame event history from the crurrent surface if any.
      */
     void pollForRenderedFrames(::android::FrameEventHistoryDelta* delta);
+#endif
 
     /**
      * Allocates a buffer.

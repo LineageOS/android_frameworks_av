@@ -633,7 +633,8 @@ int Visualizer_command(effect_handle_t self, uint32_t cmdCode, uint32_t cmdSize,
                     *replySize, captureSize);
             return -EINVAL;
         }
-        if (pContext->mState == VISUALIZER_STATE_ACTIVE) {
+        if (pContext->mState == VISUALIZER_STATE_ACTIVE &&
+            pContext->mBufferUpdateTime.tv_sec != 0) {
             const uint32_t deltaMs = Visualizer_getDeltaTimeMsFromUpdatedTime(pContext);
 
             // if audio framework has stopped playing audio although the effect is still

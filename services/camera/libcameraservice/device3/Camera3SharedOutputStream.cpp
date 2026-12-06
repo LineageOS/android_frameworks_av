@@ -21,8 +21,6 @@
 #include <com_android_internal_camera_flags.h>
 #include <utils/Trace.h>
 
-#include "Flags.h"
-
 #include "Camera3SharedOutputStream.h"
 
 namespace flags = com::android::internal::camera::flags;
@@ -67,11 +65,7 @@ Camera3SharedOutputStream::~Camera3SharedOutputStream() {
 status_t Camera3SharedOutputStream::connectStreamSplitterLocked() {
     status_t res = OK;
 
-#if USE_NEW_STREAM_SPLITTER
     mStreamSplitter = sp<Camera3StreamSplitter>::make(mUseHalBufManager);
-#else
-    mStreamSplitter = sp<DeprecatedCamera3StreamSplitter>::make(mUseHalBufManager);
-#endif  // USE_NEW_STREAM_SPLITTER
 
     uint64_t usage = 0;
     getEndpointUsage(&usage);
@@ -102,11 +96,7 @@ status_t Camera3SharedOutputStream::attachBufferToSplitterLocked(
     // Attach the buffer to the splitter output queues. This could block if
     // the output queue doesn't have any empty slot. So unlock during the course
     // of attachBufferToOutputs.
-#if USE_NEW_STREAM_SPLITTER
     sp<Camera3StreamSplitter> splitter = mStreamSplitter;
-#else
-    sp<DeprecatedCamera3StreamSplitter> splitter = mStreamSplitter;
-#endif  // USE_NEW_STREAM_SPLITTER
     mLock.unlock();
     res = splitter->attachBufferToOutputs(anb, surface_ids);
     mLock.lock();
@@ -200,6 +190,8 @@ status_t Camera3SharedOutputStream::getBufferLocked(camera_stream_buffer *buffer
     if (!mUseHalBufManager) {
         res = attachBufferToSplitterLocked(anb, surfaceIds);
         if (res != OK) {
+            sp<ANativeWindow> anw = mConsumer;
+            anw->cancelBuffer(anw.get(), anb, fenceFd);
             return res;
         }
     }
@@ -218,6 +210,14 @@ status_t Camera3SharedOutputStream::queueBufferToConsumer(sp<ANativeWindow>& con
             ANativeWindowBuffer* buffer, int anwReleaseFence,
             const std::vector<size_t>& uniqueSurfaceIds) {
     status_t res = OK;
+    res = mStreamSplitter->getOnFrameAvailableResult();
+    if (res == BAD_INDEX) {
+        ALOGE("%s: getOnFrameAvailable returns %d dropping camera buffer", __FUNCTION__, res);
+        consumer->cancelBuffer(consumer.get(), buffer, anwReleaseFence);
+        notifyBufferReleased(buffer);
+        return res;
+    }
+
     if (mUseHalBufManager) {
         if (uniqueSurfaceIds.size() == 0) {
             ALOGE("%s: uniqueSurfaceIds must not be empty!", __FUNCTION__);

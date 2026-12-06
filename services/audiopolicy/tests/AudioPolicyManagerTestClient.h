@@ -18,7 +18,6 @@
 #include <set>
 
 #include <com_android_media_audio.h>
-#include <com_android_media_audioserver.h>
 #include <media/TypeConverter.h>
 #include <system/audio.h>
 #include <utils/Log.h>
@@ -160,7 +159,7 @@ public:
         return NO_ERROR;
     }
 
-    void onAudioPortListUpdate() override {
+    void onAudioPortListUpdate(audio_port_type_t) override {
         ++mAudioPortListUpdateCount;
     }
 
@@ -240,6 +239,27 @@ public:
         return mRoutingUpdatedUpdateCount;
     }
 
+    status_t invalidateTracks(const std::vector<audio_port_handle_t>& portIds) override {
+        ALOGD("%s: called with %zu tracks", __func__, portIds.size());
+        mInvalidateTracksCount++;
+        mInvalidatedTrackPortIds.insert(mInvalidatedTrackPortIds.end(),
+                                        portIds.begin(), portIds.end());
+        return NO_ERROR;
+    }
+
+    void resetInvalidateTracksCounter() {
+        mInvalidateTracksCount = 0;
+        mInvalidatedTrackPortIds.clear();
+    }
+
+    const std::vector<audio_port_handle_t>& getInvalidatedTrackPortIds() const {
+        return mInvalidatedTrackPortIds;
+    }
+
+    size_t getInvalidateTracksCounter() const {
+        return mInvalidateTracksCount;
+    }
+
     void onVolumeRangeInitRequest() override {
 
     }
@@ -310,8 +330,7 @@ public:
         const audio_io_handle_t ioHandle = mixPort->ext.mix.handle;
 
         // Preserve the same behavior as the corresponding pre-flag logic.
-        if ((!com::android::media::audioserver::enable_strict_port_routing_checks() ||
-                !com::android::media::audio::check_route_in_get_audio_mix_port())
+        if (!com::android::media::audio::check_route_in_get_audio_mix_port()
               && ioHandle == AUDIO_IO_HANDLE_NONE) {
             // If ioHandle is not supplied, this is certainly from a caller added after
             // the change this flag is introducing, and will anticipate routing checks.
@@ -431,6 +450,8 @@ private:
     std::set<std::string> mAllowedModuleNames;
     size_t mAudioPortListUpdateCount = 0;
     size_t mRoutingUpdatedUpdateCount = 0;
+    size_t mInvalidateTracksCount = 0;
+    std::vector<audio_port_handle_t> mInvalidatedTrackPortIds;
     std::vector<struct audio_port_v7> mConnectedDevicePorts;
     std::vector<struct audio_port_v7> mDisconnectedDevicePorts;
     std::set<audio_format_t> mSupportedFormats;

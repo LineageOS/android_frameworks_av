@@ -27,11 +27,6 @@ cc_defaults {
         "ESQueue.cpp",
     ],
 
-    cflags: [
-        "-Werror",
-        "-Wall",
-    ],
-
     sanitize: {
         misc_undefined: [
             "unsigned-integer-overflow",
@@ -49,7 +44,7 @@ cc_defaults {
 
     header_libs: [
         "libmedia_datasource_headers",
-        "libaudioclient_headers",
+        "libaudioclient_headers_system",
         "media_ndk_headers",
         "libstagefright_headers",
         "libstagefright_foundation_headers",

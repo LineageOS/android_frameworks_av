@@ -23,6 +23,7 @@
 #include "IAfTrack.h"
 
 #include <android-base/macros.h>  // DISALLOW_COPY_AND_ASSIGN
+#include <android/media/SharedFileRegion.h>
 #include <android/os/IPowerManager.h>
 #include <afutils/AudioWatchdog.h>
 #include <afutils/NBAIO_Tee.h>
@@ -32,6 +33,7 @@
 #include <datapath/ThreadMetrics.h>
 #include <fastpath/FastCapture.h>
 #include <fastpath/FastMixer.h>
+#include <media/nbaio/AudioStreamOutSink.h>
 #include <mediautils/Synchronization.h>
 #include <mediautils/ThreadSnapshot.h>
 #include <psh_utils/Token.h>
@@ -73,6 +75,7 @@ public:
         CFG_EVENT_RESIZE_BUFFER,
         CFG_EVENT_CHECK_OUTPUT_STAGE_EFFECTS,
         CFG_EVENT_HAL_LATENCY_MODES_CHANGED,
+        CFG_EVENT_FLUSH_FROM_FRAME,
     };
 
     class ConfigEventData: public RefBase {
@@ -298,6 +301,38 @@ public:
     public:
         HalLatencyModesChangedEvent() :
             ConfigEvent(CFG_EVENT_HAL_LATENCY_MODES_CHANGED) {
+        }
+    };
+
+    class FlushFromFrameConfigEventData : public ConfigEventData {
+    public:
+        explicit FlushFromFrameConfigEventData(
+                const wp<IAfTrack>& track,
+                media::audio::common::FlushFromFrameAccuracy accuracy,
+                int64_t requestedPosition) :
+            mTrack(track), mAccuracy(accuracy), mRequestedPosition(requestedPosition),
+            mActualFlushedPosition(-1) {}
+
+        void dump(char *buffer, size_t size) override {
+            snprintf(buffer, size, "- FlushFromFrame event: requestedPosition %lld",
+                    (long long)mRequestedPosition);
+        }
+
+        const wp<IAfTrack> mTrack;
+        const media::audio::common::FlushFromFrameAccuracy mAccuracy;
+        const int64_t mRequestedPosition;
+        int64_t mActualFlushedPosition;
+    };
+
+    class FlushFromFrameConfigEvent : public ConfigEvent {
+    public:
+        explicit FlushFromFrameConfigEvent(
+                const wp<IAfTrack>& track,
+                media::audio::common::FlushFromFrameAccuracy accuracy,
+                int64_t requestedPosition) :
+            ConfigEvent(CFG_EVENT_FLUSH_FROM_FRAME) {
+            mData = new FlushFromFrameConfigEventData(track, accuracy, requestedPosition);
+            mWaitStatus = true;
         }
     };
 
@@ -555,6 +590,9 @@ public:
     // invalidateTracksForPid_l, invalidates tracks associated with pid.
     // returns the port IDs of the tracks invalidated.
     std::vector<audio_port_handle_t> invalidateTracksForPid_l(pid_t pid) REQUIRES(mutex());
+
+    // getTracksForPid_l returns tracks associated with pid.
+    std::vector<sp<IAfTrackBase>> getTracksForPid_l(pid_t pid) const override REQUIRES(mutex());
 
     void onEffectEnable(const sp<IAfEffectModule>& effect) final EXCLUDES_ThreadBase_Mutex;
     void onEffectDisable(const sp<IAfEffectModule>& effect) final EXCLUDES_ThreadBase_Mutex;
@@ -929,14 +967,13 @@ protected:
         void clearDeletedTrackIds() { mDeletedTrackIds.clear(); }
 
     private:
-        // Tracks pending deletion for MIXER type threads
+        // Tracks pending deletion for hasMixer() threads
         const bool mSaveDeletedTrackIds; // true to enable tracking
         std::set<int> mDeletedTrackIds;
         std::set<sp<IAfTrackBase>> mTracks;
     };
 
-    // TODO(b/410038399) should be any mixer enabled thread.
-    Tracks mTracks{mType == MIXER};
+    Tracks mTracks{hasMixer(mType)};
 
     sp<IAfTrackBase> getTrackById_l(audio_port_handle_t trackId) final REQUIRES(mutex());
 
@@ -1030,6 +1067,11 @@ protected:
     status_t initCheck() const final EXCLUDES_ThreadBase_Mutex {
         audio_utils::lock_guard _l(mutex());
         return initCheck_l();
+    }
+
+    bool shouldInvalidateOnFreeze() const final {
+        return (type() == DIRECT && invalidateOnDirectFreeze()) ||
+               (type() == OFFLOAD && invalidateOnOffloadFreeze());
     }
 
     bool isStreamInitialized_l() const final REQUIRES(mutex()) {
@@ -1223,7 +1265,8 @@ public:
                                 bool isSpatialized,
                                 bool isBitPerfect,
                                 audio_output_flags_t* afTrackFlags,
-                                const std::string& codecProvenance) final
+                                const std::string& codecProvenance,
+                                int32_t sampleRateScale) final
             REQUIRES(audio_utils::AudioFlinger_Mutex);
 
     bool isTrackActive_l(const sp<IAfTrack>& track) const final REQUIRES(mutex()) {
@@ -1320,7 +1363,7 @@ public:
                     mDownStreamPatch = *patch;
                 }
 
-    bool hasMixer() const override { return false; }
+    bool hasMixer() const override { return IAfThreadBase::hasMixer(mType); }
 
     status_t setRequestedLatencyMode(
             audio_latency_mode_t /* mode */) override { return INVALID_OPERATION; }
@@ -1371,6 +1414,12 @@ public:
     }
 
     std::string getLocalLogHeader() const override;
+
+    status_t flushFromFrame(
+            const wp<IAfTrack>& track,
+            media::audio::common::FlushFromFrameAccuracy accuracy,
+            int64_t requestedPosition, int64_t* actualFlushedPosition)
+            override EXCLUDES_ThreadBase_Mutex;
 
     sp<VolumeInterface> asVolumeInterface() final {
         return static_cast<VolumeInterface*>(this);
@@ -1612,7 +1661,7 @@ protected:
     std::map<sp<IAfTrack>, sp<media::IAudioTrackCallback>> mAudioTrackCallbacks;
 
     // The HAL output sink is treated as non-blocking, but current implementation is blocking
-    sp<NBAIO_Sink>          mOutputSink;
+    sp<AudioStreamOutSink> mOutputSink;
     // If a fast mixer is present, the blocking pipe sink, otherwise clear
     sp<NBAIO_Sink>          mPipeSink;
     // The current sink for the normal mixer to write it's (sub)mix, mOutputSink or mPipeSink
@@ -1775,7 +1824,6 @@ private:
 
                 std::atomic_bool mMasterMono;
 public:
-    bool hasMixer() const final { return true; }
     virtual     bool        hasFastMixer() const { return mFastMixer != 0; }
     virtual     FastTrackUnderruns getFastTrackUnderruns(size_t fastIndex) const {
                               ALOG_ASSERT(fastIndex < FastMixerState::sMaxFastTracks);
@@ -1861,6 +1909,7 @@ protected:
     void threadLoop_mix() final REQUIRES(ThreadBase_ThreadLoop);
     void threadLoop_sleepTime() final REQUIRES(ThreadBase_ThreadLoop);
     void threadLoop_exit() override REQUIRES(ThreadBase_ThreadLoop);
+    void threadLoop_standby() override REQUIRES(ThreadBase_ThreadLoop);
     bool shouldStandby_l() final REQUIRES(mutex());
 
     void onAddNewTrack_l() final REQUIRES(mutex());
@@ -2179,6 +2228,11 @@ public:
     void setRecordSilenced(audio_port_handle_t portId, bool silenced) final
             EXCLUDES_ThreadBase_Mutex;
 
+    sp<StreamInHalInterface> getStreamIfInitialized() const EXCLUDES_ThreadBase_Mutex {
+        audio_utils::lock_guard _l(mutex());
+        return isStreamInitialized_l() ? mInput->stream : nullptr;
+    }
+
     status_t getActiveMicrophones(
             std::vector<media::MicrophoneInfoFw>* activeMicrophones) const final
             EXCLUDES_ThreadBase_Mutex;
@@ -2339,7 +2393,9 @@ class MmapThread : public ThreadBase, public virtual IAfMmapThread
     status_t createTrack(const AudioClient& client,
                          const audio_attributes_t& attr,
                          audio_port_handle_t* portId,
-                         audio_io_handle_t* ioHandle) final EXCLUDES_ThreadBase_Mutex;
+                         audio_io_handle_t* ioHandle,
+                         android::media::SharedFileRegion* sharedFileRegion)
+                         final EXCLUDES_ThreadBase_Mutex;
     status_t startTrack(audio_port_handle_t portId) final EXCLUDES_ThreadBase_Mutex;
     status_t stopTrack(audio_port_handle_t portId) final EXCLUDES_ThreadBase_Mutex;
     status_t releaseTrack(audio_port_handle_t portId) final EXCLUDES_ThreadBase_Mutex;
@@ -2494,7 +2550,8 @@ public:
 
     void toAudioPortConfig(struct audio_port_config* config) final;
 
-    status_t getObservablePosition(uint64_t* position, int64_t* timeNanos) const final;
+    status_t getObservablePosition(uint64_t* position, int64_t* timeNanos) const
+            final EXCLUDES_ThreadBase_Mutex;
 
     status_t reportData(const void* buffer, size_t frameCount) final;
 
@@ -2545,7 +2602,8 @@ public:
 
     void toAudioPortConfig(struct audio_port_config* config) final;
 
-    status_t getObservablePosition(uint64_t* position, int64_t* timeNanos) const final;
+    status_t getObservablePosition(uint64_t* position, int64_t* timeNanos) const
+            final EXCLUDES_ThreadBase_Mutex;
 };
 
 class BitPerfectThread : public MixerThread {

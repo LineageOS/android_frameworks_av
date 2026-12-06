@@ -16,14 +16,12 @@
 
 //#define LOG_NDEBUG 0
 #define LOG_TAG "C2SoftFlacDec"
-#include <log/log.h>
-
-#include <media/stagefright/foundation/MediaDefs.h>
+#include "C2SoftFlacDec.h"
 
 #include <C2PlatformSupport.h>
 #include <SimpleC2Interface.h>
-
-#include "C2SoftFlacDec.h"
+#include <log/log.h>
+#include <media/stagefright/foundation/MediaDefs.h>
 
 namespace android {
 
@@ -144,8 +142,7 @@ void C2SoftFlacDec::onReset() {
 
 void C2SoftFlacDec::onRelease() {
     mInputBufferCount = 0;
-    if (mFLACDecoder) delete mFLACDecoder;
-    mFLACDecoder = nullptr;
+    mFLACDecoder.reset();
 }
 
 c2_status_t C2SoftFlacDec::onFlush_sm() {
@@ -153,9 +150,7 @@ c2_status_t C2SoftFlacDec::onFlush_sm() {
 }
 
 status_t C2SoftFlacDec::initDecoder() {
-    if (mFLACDecoder) {
-        delete mFLACDecoder;
-    }
+    mFLACDecoder.reset();
     mFLACDecoder = FLACDecoder::Create();
     if (!mFLACDecoder) {
         ALOGE("initDecoder: failed to create FLACDecoder");

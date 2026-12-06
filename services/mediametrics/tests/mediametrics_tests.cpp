@@ -22,6 +22,8 @@
 #include <unordered_set>
 #include <vector>
 
+#include <android/binder_parcel.h>
+#include <android/binder_parcel_utils.h>
 #include <audio_utils/StringUtils.h>
 #include <gtest/gtest.h>
 #include <media/MediaMetricsItem.h>
@@ -32,6 +34,7 @@
 #include <system/audio.h>
 
 using namespace android;
+using namespace android::mediametrics;
 using android::audio_utils::stringutils::parseVector;
 
 static size_t countNewlines(const char *s) {
@@ -204,7 +207,7 @@ TEST(mediametrics_tests, lock_wrap_multithread) {
 }
 
 TEST(mediametrics_tests, instantiate) {
-  sp mediaMetrics = new MediaMetricsService();
+  auto mediaMetrics = ndk::SharedRefBase::make<MediaMetricsService>();
   status_t status;
 
   // random keys ignored when empty
@@ -237,7 +240,7 @@ TEST(mediametrics_tests, instantiate) {
                      .selfrecord());
   */
 
-  mediaMetrics->dump(fileno(stdout), {} /* args */);
+  mediaMetrics->dump(fileno(stdout), nullptr, 0);
 }
 
 TEST(mediametrics_tests, package_installer_check) {
@@ -322,11 +325,13 @@ TEST(mediametrics_tests, item_manipulation) {
   printf("item: %s\n", item.toString().c_str());
   fflush(stdout);
 
-  sp mediaMetrics = new MediaMetricsService();
-  std::shared_ptr<mediametrics::Item> sitem(item.dup());
+  auto mediaMetrics = ndk::SharedRefBase::make<MediaMetricsService>();
+
+  std::shared_ptr<Item> sitem(item.dup());
   status_t status = mediaMetrics->submitInternal(sitem);
   ASSERT_EQ(NO_ERROR, status);
-  mediaMetrics->dump(fileno(stdout), {} /* args */);
+  mediaMetrics->dump(fileno(stdout), nullptr, 0);
+
 }
 
 TEST(mediametrics_tests, superbig_item) {
@@ -409,20 +414,45 @@ TEST(mediametrics_tests, item_binderization) {
       .setCString("string", "abc")
       .setRate("rate", 11, 12);
 
-  Parcel p;
-  item.writeToParcel(&p);
+  AParcel* p = AParcel_create();
+  item.writeToAParcel(p);
 
-  p.setDataPosition(0); // rewind for reading
+  AParcel_setDataPosition(p, 0); // rewind for reading
   mediametrics::Item item2;
-  item2.readFromParcel(p);
+  item2.readFromAParcel(p);
 
   ASSERT_EQ(item, item2);
+  AParcel_delete(p);
+
+}
+
+// ensuring our comparison routines work regardless of construction order
+TEST(mediametrics_tests, item_comparison) {
+  mediametrics::Item item;
+  item.setInt32("i32", 1)
+      .setInt64("i64", 2)
+      .setDouble("double", 3.1)
+      .setCString("string", "abc")
+      .setRate("rate", 11, 12);
+
+  // same fields, added in a different order
+  mediametrics::Item item2;
+  item2.setInt32("i32", 1)
+      .setDouble("double", 3.1)  // switched order of insertion
+      .setInt64("i64", 2)
+      .setCString("string", "abc")
+      .setRate("rate", 11, 12);
+
+  // equality is reflexive
+  ASSERT_EQ(item, item2);
+  ASSERT_EQ(item2, item);
 }
 
 TEST(mediametrics_tests, item_structuredconversion) {
   mediametrics::Item item;
   item.setInt32("i32", 1)
       .setInt64("i64", 2)
+      .setInt64("i64more", 200)
       .setDouble("double", 3.1)
       .setCString("string", "abc")
       .setRate("rate", 11, 12);
@@ -1120,6 +1150,23 @@ TEST(mediametrics_tests, audio_types_string) {
 TEST(mediametrics_tests, audio_types_integer) {
     using namespace android::mediametrics::types;
 
+    ASSERT_EQ(1, (lookup<AAUDIO_DIRECTION, int32_t>)("AAUDIO_DIRECTION_OUTPUT"));
+    ASSERT_EQ(2, (lookup<AAUDIO_DIRECTION, int32_t>)("AAUDIO_DIRECTION_INPUT"));
+    ASSERT_EQ(0, (lookup<AAUDIO_DIRECTION, int32_t>)("random"));
+
+    ASSERT_EQ(10, (lookup<AAUDIO_PERFORMANCE_MODE, int32_t>)(
+            "AAUDIO_PERFORMANCE_MODE_NONE"));
+    ASSERT_EQ(11, (lookup<AAUDIO_PERFORMANCE_MODE, int32_t>)(
+            "AAUDIO_PERFORMANCE_MODE_POWER_SAVING"));
+    ASSERT_EQ(12, (lookup<AAUDIO_PERFORMANCE_MODE, int32_t>)(
+            "AAUDIO_PERFORMANCE_MODE_LOW_LATENCY"));
+    ASSERT_EQ(13, (lookup<AAUDIO_PERFORMANCE_MODE, int32_t>)(
+            "AAUDIO_PERFORMANCE_MODE_POWER_SAVING_OFFLOADED"));
+    ASSERT_EQ(0, (lookup<AAUDIO_PERFORMANCE_MODE, int32_t>)("random"));
+
+    ASSERT_EQ(1, (lookup<AAUDIO_SHARING_MODE, int32_t>)("AAUDIO_SHARING_MODE_EXCLUSIVE"));
+    ASSERT_EQ(2, (lookup<AAUDIO_SHARING_MODE, int32_t>)("AAUDIO_SHARING_MODE_SHARED"));
+    ASSERT_EQ(0, (lookup<AAUDIO_SHARING_MODE, int32_t>)("random"));
     ASSERT_EQ(2, (lookup<CALLER_NAME, int32_t>)("java"));
     ASSERT_EQ(0, (lookup<CALLER_NAME, int32_t>)("random")); // 0 == unknown
 
@@ -1400,3 +1447,54 @@ TEST(mediametrics_tests, HeatMap) {
     heatMap.clear();
     ASSERT_EQ((size_t)0, heatMap.size());
 }
+
+TEST(mediametrics_tests, audio_analytics_volume_index) {
+  std::shared_ptr<mediametrics::StatsdLog> statsdLog =
+          std::make_shared<mediametrics::StatsdLog>(10);
+  android::mediametrics::AudioAnalytics audioAnalytics{statsdLog};
+
+  // 1. Test invalid keys/properties (early exits)
+  // Missing device (3 parts instead of 4)
+  auto invalidItem1 = std::make_shared<mediametrics::Item>("audio.volume.STREAM_MUSIC");
+  (*invalidItem1).set("index", (int32_t)10).set("maxIndex", (int32_t)100);
+  ASSERT_EQ(NO_ERROR, audioAnalytics.submit(invalidItem1, true));
+
+  auto invalidItem2 = std::make_shared<mediametrics::Item>("audio.volume.STREAM_MUSIC.speaker");
+  (*invalidItem2).set("index", (int32_t)10); // Missing maxIndex
+  ASSERT_EQ(NO_ERROR, audioAnalytics.submit(invalidItem2, true));
+
+  // Wait a bit to ensure nothing was logged
+  sleep(2);
+  ASSERT_EQ(std::string::npos, statsdLog->dumpToString().find(
+      "mediametrics_audio_volume_index_changed"));
+
+  // 2. Test debouncing (rapid consecutive changes)
+  auto item1 = std::make_shared<mediametrics::Item>("audio.volume.STREAM_MUSIC.speaker");
+  (*item1).set("index", (int32_t)10).set("maxIndex", (int32_t)100);
+  ASSERT_EQ(NO_ERROR, audioAnalytics.submit(item1, true));
+
+  auto item2 = std::make_shared<mediametrics::Item>("audio.volume.STREAM_MUSIC.speaker");
+  (*item2).set("index", (int32_t)15).set("maxIndex", (int32_t)100);
+  ASSERT_EQ(NO_ERROR, audioAnalytics.submit(item2, true));
+
+  auto item3 = std::make_shared<mediametrics::Item>("audio.volume.STREAM_MUSIC.speaker");
+  (*item3).set("index", (int32_t)20).set("maxIndex", (int32_t)100);
+  ASSERT_EQ(NO_ERROR, audioAnalytics.submit(item3, true));
+
+  // Wait for the TimedAction debouncer to fire
+  sleep(2);
+
+  std::string dumpStr = statsdLog->dumpToString();
+
+  // We should ONLY see the final index (20), because the first two were debounced
+  ASSERT_NE(std::string::npos, dumpStr.find("mediametrics_audio_volume_index_changed"));
+  ASSERT_NE(std::string::npos, dumpStr.find("stream_type:STREAM_MUSIC"));
+  ASSERT_NE(std::string::npos, dumpStr.find("device:speaker"));
+  ASSERT_NE(std::string::npos, dumpStr.find("index:20"));
+  ASSERT_NE(std::string::npos, dumpStr.find("max_index:100"));
+
+  // We should NOT see the intermediate indices (10 and 15)
+  ASSERT_EQ(std::string::npos, dumpStr.find("index:10 "));
+  ASSERT_EQ(std::string::npos, dumpStr.find("index:15 "));
+}
+

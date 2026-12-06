@@ -47,6 +47,7 @@
 #include <AudioInputDescriptor.h>
 #include <AudioOutputDescriptor.h>
 #include <AudioPolicyMix.h>
+#include <AudioRoutingCache.h>
 #include <EffectDescriptor.h>
 #include <PreferredMixerAttributesInfo.h>
 #include <SoundTriggerSession.h>
@@ -302,6 +303,9 @@ public:
                 const audio_attributes_t &attributes, uid_t uid, bool forVolume,
                 AudioDeviceTypeAddrVector *devices);
 
+
+        virtual void initRoutingCache(int fd) override;
+
         virtual audio_io_handle_t getOutputForEffect(const effect_descriptor_t *desc = NULL);
         virtual status_t registerEffect(const effect_descriptor_t *desc,
                                         audio_io_handle_t io,
@@ -544,6 +548,9 @@ public:
         status_t initialize();
 
 protected:
+        void updateRoutingCache();
+        void releaseRoutingCache();
+
         const AudioPolicyConfig& getConfig() const { return *(mConfig.get()); }
 
         // From AudioPolicyManagerObserver
@@ -818,7 +825,7 @@ protected:
                                            const sp<DeviceDescriptor> &sinkDevice,
                                            uint32_t delayMs);
 
-        void rerouteTelephonyAudioSource(const sp<SourceClientDescriptor> &source,
+        status_t rerouteTelephonyAudioSource(const sp<SourceClientDescriptor> &source,
                                          const sp<DeviceDescriptor> &srcDevice,
                                          const sp<DeviceDescriptor> &sinkDevice,
                                          uint32_t delayMs);
@@ -1114,7 +1121,18 @@ protected:
         EffectDescriptorCollection mEffects;  // list of registered audio effects
         HwModuleCollection mHwModules; // contains modules that have been loaded successfully
 
+        // latest generation count for audio mix ports, audio device ports or audio patches
         std::atomic<uint32_t> mAudioPortGeneration;
+        // latest generation count for audio mixes: increased when input or output mixes are opened
+        // or closed
+        uint32_t mAudioMixPortGeneration = 1;
+        // latest generation count for audio devices: increased when audio devices are connected or
+        // disconnected
+        uint32_t mAudioDevicePortGeneration = 1;
+        // latest generation count for audio patches: increased when audio patches are created or
+        // released, when audio mixes are opened or closed or when devices are connected or
+        // disconnected.
+        uint32_t mAudioPatchGeneration = 1;
 
         AudioPatchCollection mAudioPatches;
 
@@ -1263,7 +1281,7 @@ private:
                 audio_stream_type_t stream,
                 audio_session_t session,
                 const audio_config_t *config,
-                audio_output_flags_t flags,
+                audio_output_flags_t *flags,
                 const DeviceVector &devices,
                 audio_io_handle_t *output,
                 audio_attributes_t attributes);
@@ -1523,6 +1541,9 @@ private:
 
         PortHandleVector getClientsForStream(audio_stream_type_t streamType) const;
         void invalidateStreams(StreamTypeVector streams) const;
+        void invalidateStreamsForOutputs(
+                const std::vector<sp<SwAudioOutputDescriptor>>& outputs,
+                const StreamTypeVector& streams) const;
 
         bool checkHapticCompatibilityOnSpatializerOutput(const audio_config_t* config,
                                                          audio_session_t sessionId) const;
@@ -1536,6 +1557,8 @@ private:
 
         status_t updateMmapPolicyInfos(media::audio::common::AudioMMapPolicyType policyType);
 
+        void updateTelephonyRxOutputDevice(uint32_t delayMs);
+
         // Contains for devices that support absolute volume the audio attributes
         // corresponding to the streams that are driving the volume changes
         std::unordered_map<audio_devices_t, audio_attributes_t> mAbsoluteVolumeDrivingStreams;
@@ -1547,6 +1570,8 @@ private:
                          media::audio::common::AudioMMapPolicy>> mMmapPolicyByDeviceType;
 
         uid_t enforceUid(uid_t uid);
+
+        std::shared_ptr<AudioRoutingCache> mRoutingCache;
 };
 
-};
+} // namespace android

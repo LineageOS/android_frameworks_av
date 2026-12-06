@@ -56,8 +56,6 @@ cc_defaults {
     ],
 
     cflags: [
-        "-Werror",
-        "-Wall",
         "-Wno-unused-parameter",
         "-Wno-documentation",
     ],

@@ -5,15 +5,6 @@ package: "com.android.media.extractor.flags"
 container: "com.android.media"
 
 flag {
-    name: "extractor_sniff_midi_optimizations"
-    is_exported: true
-    is_fixed_read_only: true
-    namespace: "media_solutions"
-    description: "Enable SniffMidi optimizations."
-    bug: "359920208"
-}
-
-flag {
     name: "extractor_mp4_enable_apv"
     is_exported: true
     is_fixed_read_only: true
@@ -22,19 +13,6 @@ flag {
     bug: "370061501"
 }
 
-flag {
-    name: "extractor_mp4_enable_iamf"
-    namespace: "media_solutions"
-    description: "Enable IAMF in mp4 extractor."
-    bug: "411204259"
-}
-
-flag {
-    name: "extractor_mp4_enable_vvc"
-    namespace: "media_solutions"
-    description: "Enable VVC support in mp4 extractor."
-    bug: "450572989"
-}
 
 flag {
     name: "extractor_mp4_enable_hevc_400_444"

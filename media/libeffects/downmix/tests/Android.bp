@@ -32,11 +32,6 @@ cc_test {
     srcs: [
         "downmix_tests.cpp",
     ],
-    cflags: [
-        "-Wall",
-        "-Werror",
-        "-Wextra",
-    ],
 }
 
 // This is a test application which generates downmixed files for regression

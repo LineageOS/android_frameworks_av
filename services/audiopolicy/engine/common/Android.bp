@@ -37,11 +37,6 @@ cc_library_static {
         "src/VolumeCurve.cpp",
         "src/VolumeGroup.cpp",
     ],
-    cflags: [
-        "-Wall",
-        "-Werror",
-        "-Wextra",
-    ],
     header_libs: [
         "libaudiopolicycommon",
         "libaudiopolicyengine_common_headers",
@@ -55,7 +50,7 @@ cc_library_static {
         "libaudiopolicyengine_config",
     ],
     shared_libs: [
-        "libaudiofoundation",
+        "libaudiofoundation_system",
         "libaudiopolicycomponents",
     ],
     whole_static_libs: [
@@ -65,6 +60,6 @@ cc_library_static {
     ],
     defaults: [
         "aconfig_lib_cc_static_link.defaults",
-        "latest_android_media_audio_common_types_cpp_static",
+        "system_android_media_audio_common_types_cpp_static",
     ],
 }

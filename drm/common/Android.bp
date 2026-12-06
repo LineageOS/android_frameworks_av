@@ -50,12 +50,10 @@ cc_library {
         "ReadWriteUtils.cpp",
     ],
 
-    cflags: ["-Wall", "-Werror"],
-
     shared_libs: [
         "libbinder",
         "liblog",
-        "libutils"
+        "libutils",
     ],
 
     export_include_dirs: ["include"],

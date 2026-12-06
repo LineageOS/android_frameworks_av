@@ -149,8 +149,6 @@ struct LayerSettings {
     bool disableBlending = false;
 
     ShadowSettings shadow;
-
-    int backgroundBlurRadius = 0;
 };
 
 // Keep in sync with custom comparison function in
@@ -184,10 +182,8 @@ static inline bool operator==(const ShadowSettings& lhs, const ShadowSettings& r
 
 static inline bool operator==(const LayerSettings& lhs, const LayerSettings& rhs) {
     return lhs.geometry == rhs.geometry && lhs.source == rhs.source && lhs.alpha == rhs.alpha &&
-            lhs.sourceDataspace == rhs.sourceDataspace &&
-            lhs.colorTransform == rhs.colorTransform &&
-            lhs.disableBlending == rhs.disableBlending && lhs.shadow == rhs.shadow &&
-            lhs.backgroundBlurRadius == rhs.backgroundBlurRadius;
+           lhs.sourceDataspace == rhs.sourceDataspace && lhs.colorTransform == rhs.colorTransform &&
+           lhs.disableBlending == rhs.disableBlending && lhs.shadow == rhs.shadow;
 }
 
 // Defining PrintTo helps with Google Tests.
@@ -248,7 +244,6 @@ static inline void PrintTo(const LayerSettings& settings, ::std::ostream* os) {
     PrintTo(settings.sourceDataspace, os);
     *os << "\n    .colorTransform = " << settings.colorTransform;
     *os << "\n    .disableBlending = " << settings.disableBlending;
-    *os << "\n    .backgroundBlurRadius = " << settings.backgroundBlurRadius;
     *os << "\n    .shadow = ";
     PrintTo(settings.shadow, os);
     *os << "\n}";

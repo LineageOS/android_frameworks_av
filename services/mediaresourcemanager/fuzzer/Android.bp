@@ -39,12 +39,18 @@ cc_defaults {
     ],
     shared_libs: [
         "aconfig_mediacodec_flags_c_lib",
+        "android.hardware.common-V2-ndk",
+        "android.hardware.media.bufferpool2-V2-ndk",
+        "android.hardware.media.c2-V2-ndk",
         "libaconfig_storage_read_api_cc",
         "libactivitymanager_aidl",
+        "libbinder_ndk",
         "libmedia",
         "libmediautils",
+        "libnativewindow",
         "libstats_media_metrics",
         "libstatssocket",
+        "libutils",
     ],
     header_libs: [
         "libstatspull_headers",
@@ -97,6 +103,5 @@ cc_fuzz {
         "resourceobserver_service_fuzzer.cpp",
     ],
     fuzz_config: {
-        triage_assignee: "waghpawan@google.com",
     },
 }

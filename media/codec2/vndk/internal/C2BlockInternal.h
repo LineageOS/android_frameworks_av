@@ -278,8 +278,7 @@ struct _C2BlockFactory {
      */
     static C2Acquirable<C2WriteView> MapLinearWithMapper(
             const std::shared_ptr<C2LinearBlock> &block,
-            C2LinearMapFn mapFn,
-            C2LinearUnmapFn unmapFn);
+            uint32_t mappingTag = 0);
 
     /**
      * Map a const linear block with specific mapper functions.
@@ -292,8 +291,7 @@ struct _C2BlockFactory {
      */
     static C2Acquirable<C2ReadView> MapConstLinearWithMapper(
             const C2ConstLinearBlock &block,
-            C2LinearMapFn mapFn,
-            C2LinearUnmapFn unmapFn);
+            uint32_t mappingTag = 0);
 
     /*
      * Life Cycle Management of BufferQueue-Based Blocks

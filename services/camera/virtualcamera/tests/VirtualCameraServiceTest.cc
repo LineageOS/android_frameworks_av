@@ -14,9 +14,6 @@
  * limitations under the License.
  */
 
-#include <android_companion_virtualdevice_flags.h>
-#include <flag_macros.h>
-
 #include <algorithm>
 #include <cstdint>
 #include <cstdio>
@@ -260,10 +257,7 @@ TEST_F(VirtualCameraServiceTest, RegisterCameraWithRgbaInputSucceeds) {
   EXPECT_THAT(getCameraIds(), SizeIs(1));
 }
 
-TEST_F_WITH_FLAGS(VirtualCameraServiceTest, RegisterCameraWithHeicInputSucceeds,
-                  REQUIRES_FLAGS_ENABLED(
-                      ACONFIG_FLAG(android::companion::virtualdevice::flags,
-                                   virtual_camera_direct_blob_transfer))) {
+TEST_F(VirtualCameraServiceTest, RegisterCameraWithHeicInputSucceeds) {
   sp<BBinder> token = sp<BBinder>::make();
   ndk::SpAIBinder ndkToken(AIBinder_fromPlatformBinder(token));
   bool aidlRet;
@@ -279,29 +273,7 @@ TEST_F_WITH_FLAGS(VirtualCameraServiceTest, RegisterCameraWithHeicInputSucceeds,
   EXPECT_THAT(getCameraIds(), SizeIs(1));
 }
 
-TEST_F_WITH_FLAGS(VirtualCameraServiceTest,
-                  RegisterCameraWithHeicInputFailsWhenFlagDisabled,
-                  REQUIRES_FLAGS_DISABLED(
-                      ACONFIG_FLAG(android::companion::virtualdevice::flags,
-                                   virtual_camera_direct_blob_transfer))) {
-  sp<BBinder> token = sp<BBinder>::make();
-  ndk::SpAIBinder ndkToken(AIBinder_fromPlatformBinder(token));
-  bool aidlRet;
-
-  VirtualCameraConfiguration config =
-      createConfiguration(kVgaWidth, kVgaHeight, Format::HEIC, kMaxFps);
-
-  ASSERT_FALSE(mCameraService
-                   ->registerCamera(ndkToken, config, kDefaultDeviceId, &aidlRet)
-                   .isOk());
-
-  EXPECT_FALSE(aidlRet);
-}
-
-TEST_F_WITH_FLAGS(VirtualCameraServiceTest, RegisterCameraWithJpegInputSucceeds,
-                  REQUIRES_FLAGS_ENABLED(
-                      ACONFIG_FLAG(android::companion::virtualdevice::flags,
-                                   virtual_camera_direct_blob_transfer))) {
+TEST_F(VirtualCameraServiceTest, RegisterCameraWithJpegInputSucceeds) {
   sp<BBinder> token = sp<BBinder>::make();
   ndk::SpAIBinder ndkToken(AIBinder_fromPlatformBinder(token));
   bool aidlRet;
@@ -315,25 +287,6 @@ TEST_F_WITH_FLAGS(VirtualCameraServiceTest, RegisterCameraWithJpegInputSucceeds,
 
   EXPECT_TRUE(aidlRet);
   EXPECT_THAT(getCameraIds(), SizeIs(1));
-}
-
-TEST_F_WITH_FLAGS(VirtualCameraServiceTest,
-                  RegisterCameraWithJpegInputFailsWhenFlagDisabled,
-                  REQUIRES_FLAGS_DISABLED(
-                      ACONFIG_FLAG(android::companion::virtualdevice::flags,
-                                   virtual_camera_direct_blob_transfer))) {
-  sp<BBinder> token = sp<BBinder>::make();
-  ndk::SpAIBinder ndkToken(AIBinder_fromPlatformBinder(token));
-  bool aidlRet;
-
-  VirtualCameraConfiguration config =
-      createConfiguration(kVgaWidth, kVgaHeight, Format::JPEG, kMaxFps);
-
-  ASSERT_FALSE(mCameraService
-                   ->registerCamera(ndkToken, config, kDefaultDeviceId, &aidlRet)
-                   .isOk());
-
-  EXPECT_FALSE(aidlRet);
 }
 
 TEST_F(VirtualCameraServiceTest, RegisterCameraTwiceSecondReturnsFalse) {

@@ -41,7 +41,7 @@ private:
 public:
     explicit C2ApexOpusDec(const std::shared_ptr<IntfImpl> &intfImpl);
 
-    virtual ~C2ApexOpusDec() = default;
+    virtual ~C2ApexOpusDec();
 
     static std::unique_ptr<ApexComponentIntf> Create(
             const std::shared_ptr<C2ReflectorHelper> &helper);
@@ -107,6 +107,9 @@ private:
     size_t mInputBufferCount;
     bool mSignalledError;
     bool mSignalledOutputEos;
+
+    class SignalBlocker;
+    std::unique_ptr<SignalBlocker> mSignalBlocker;
 };
 
 }  // namespace android::apexcodecs

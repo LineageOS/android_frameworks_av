@@ -27,13 +27,13 @@
     </target_preparer>
     <target_preparer class="com.android.compatibility.common.tradefed.targetprep.MediaPreparer">
         <option name="push-all" value="true" />
-        <option name="media-folder-name" value="Mp3DecoderTest-1.3" />
+        <option name="media-folder-name" value="/data/local/tmp/Mp3DecoderTest-1.3" />
         <option name="dynamic-config-module" value="Mp3DecoderTest" />
     </target_preparer>
 
     <test class="com.android.tradefed.testtype.GTest" >
         <option name="native-test-device-path" value="/data/local/tmp" />
         <option name="module-name" value="Mp3DecoderTest" />
-        <option name="native-test-flag" value="-P /sdcard/test/Mp3DecoderTest-1.3/" />
+        <option name="native-test-flag" value="-P /data/local/tmp/Mp3DecoderTest-1.3/" />
     </test>
 </configuration>

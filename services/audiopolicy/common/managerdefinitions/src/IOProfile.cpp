@@ -18,12 +18,10 @@
 //#define LOG_NDEBUG 0
 
 #include <com_android_media_audio.h>
-#include <com_android_media_audioserver.h>
 
 #include <system/audio.h>
 #include "IOProfile.h"
 #include "HwModule.h"
-#include "TypeConverter.h"
 
 namespace android {
 
@@ -103,9 +101,11 @@ IOProfile::CompatibilityScore IOProfile::getCompatibilityScore(
             if (checkIdenticalAudioProfile(&config) != NO_ERROR) {
                 return result;
             }
-            result = EXACT_MATCH;
+            result =
+                    (flagsCompatibleScore == EXACT_MATCH) ? EXACT_MATCH : PARTIAL_MATCH_WITH_CONFIG;
         } else if (checkExactAudioProfile(&config) == NO_ERROR) {
-            result = EXACT_MATCH;
+            result =
+                    (flagsCompatibleScore == EXACT_MATCH) ? EXACT_MATCH : PARTIAL_MATCH_WITH_CONFIG;
         } else {
             return result;
         }
@@ -231,12 +231,12 @@ IOProfile::CompatibilityScore IOProfile::getFlagsCompatibleScore(
             getType() == AUDIO_PORT_TYPE_MIX && getRole() == AUDIO_PORT_ROLE_SINK;
     ALOG_ASSERT(isPlaybackThread != isRecordThread);
 
-    const uint32_t mustMatchOutputFlags =
-            AUDIO_OUTPUT_FLAG_DIRECT|AUDIO_OUTPUT_FLAG_HW_AV_SYNC|AUDIO_OUTPUT_FLAG_MMAP_NOIRQ
-            | additionalMandatoryFlags;
+    const uint32_t mustMatchOutputFlags = AUDIO_OUTPUT_FLAG_DIRECT | AUDIO_OUTPUT_FLAG_HW_AV_SYNC |
+                                          AUDIO_OUTPUT_FLAG_MMAP_NOIRQ | AUDIO_OUTPUT_FLAG_VOIP_RX |
+                                          additionalMandatoryFlags;
     if (isPlaybackThread &&
-        !audio_output_flags_is_subset((audio_output_flags_t)getFlags(),
-                                      (audio_output_flags_t)flags,
+        !audio_output_flags_is_subset(static_cast<audio_output_flags_t>(getFlags()),
+                                      static_cast<audio_output_flags_t>(flags),
                                       mustMatchOutputFlags)) {
         return NO_MATCH;
     }
@@ -260,8 +260,7 @@ IOProfile::CompatibilityScore IOProfile::getFlagsCompatibleScore(
 
 bool IOProfile::routesToDevice(const sp<DeviceDescriptor> &device) const
 {
-    if (!com::android::media::audioserver::enable_strict_port_routing_checks() ||
-        !com::android::media::audio::check_route_in_get_audio_mix_port()) {
+    if (!com::android::media::audio::check_route_in_get_audio_mix_port()) {
         return supportsDevice(device);
     }
 
@@ -292,6 +291,13 @@ void IOProfile::dump(String8 *dst, int spaces) const
     dst->append(portStr.c_str());
 
     mSupportedDevices.dump(dst, String8("- Supported"), spaces - 2, false);
+    auto devicesRoutableNotSupported = mRoutableDevices.filter(
+            [this](const sp<DeviceDescriptor> &device) {
+        return !mSupportedDevices.contains(device);
+    });
+    if (!devicesRoutableNotSupported.empty()) {
+        devicesRoutableNotSupported.dump(dst, String8("- Extra Routable"), spaces - 2, false);
+    }
     dst->appendFormat("%*s- maxOpenCount: %u; curOpenCount: %u\n",
             spaces - 2, "", maxOpenCount, curOpenCount);
     dst->appendFormat("%*s- maxActiveCount: %u; curActiveCount: %u\n",

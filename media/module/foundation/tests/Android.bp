@@ -7,16 +7,12 @@ package {
     default_applicable_licenses: [
         "frameworks_av_media_libstagefright_foundation_license",
     ],
+    default_team: "trendy_team_media_codec_framework",
 }
 
 cc_test {
     name: "sf_foundation_test",
     test_suites: ["device-tests"],
-
-    cflags: [
-        "-Werror",
-        "-Wall",
-    ],
 
     shared_libs: [
         "liblog",
@@ -60,10 +56,5 @@ cc_test {
 
     header_libs: [
         "libmedia_headers",
-    ],
-
-    cflags: [
-        "-Werror",
-        "-Wall",
     ],
 }

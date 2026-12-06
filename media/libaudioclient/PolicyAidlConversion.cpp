@@ -247,6 +247,7 @@ aidl2legacy_AudioMix(const media::AudioMix& aidl) {
     legacy.mToken = aidl.mToken;
     legacy.mVirtualDeviceId = aidl.mVirtualDeviceId;
     legacy.mIsPersistent = aidl.mIsPersistent;
+    legacy.mIsBatchCapture = aidl.isBatchCapture;
     return legacy;
 }
 
@@ -273,6 +274,7 @@ legacy2aidl_AudioMix(const AudioMix& legacy) {
     aidl.mToken = legacy.mToken;
     aidl.mVirtualDeviceId = legacy.mVirtualDeviceId;
     aidl.mIsPersistent = legacy.mIsPersistent;
+    aidl.isBatchCapture = legacy.mIsBatchCapture;
     return aidl;
 }
 
@@ -385,6 +387,8 @@ aidl2legacy_AudioPolicyForcedConfig_audio_policy_forced_cfg_t(media::AudioPolicy
             return AUDIO_POLICY_FORCE_ENCODED_SURROUND_MANUAL;
         case media::AudioPolicyForcedConfig::BT_BLE:
             return AUDIO_POLICY_FORCE_BT_BLE;
+        case media::AudioPolicyForcedConfig::BT_ASHA:
+            return AUDIO_POLICY_FORCE_BT_ASHA;
     }
     return unexpected(BAD_VALUE);
 }
@@ -426,6 +430,8 @@ legacy2aidl_audio_policy_forced_cfg_t_AudioPolicyForcedConfig(audio_policy_force
             return media::AudioPolicyForcedConfig::ENCODED_SURROUND_MANUAL;
         case AUDIO_POLICY_FORCE_BT_BLE:
             return media::AudioPolicyForcedConfig::BT_BLE;
+        case AUDIO_POLICY_FORCE_BT_ASHA:
+            return media::AudioPolicyForcedConfig::BT_ASHA;
         case AUDIO_POLICY_FORCE_CFG_CNT:
             break;
     }

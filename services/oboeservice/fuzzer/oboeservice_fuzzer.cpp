@@ -184,7 +184,8 @@ class FuzzAAudioClient : public virtual RefBase, public AAudioServiceInterface {
                                  const android::AudioClient& /*client*/,
                                  const audio_attributes_t& /*attr*/,
                                  audio_port_handle_t* /*clientHandle*/,
-                                 audio_io_handle_t* /*ioHandle*/) override {
+                                 audio_io_handle_t* /*ioHandle*/,
+                                 android::media::SharedFileRegion* /*sharedFileRegion*/) override {
         return AAUDIO_ERROR_UNAVAILABLE;
     }
 

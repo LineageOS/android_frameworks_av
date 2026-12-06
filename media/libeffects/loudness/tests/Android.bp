@@ -29,8 +29,6 @@ cc_test {
         "frameworks/av/media/libeffects/loudness",
     ],
     cflags: [
-        "-Wall",
-        "-Werror",
         "-Wthread-safety",
     ],
 }

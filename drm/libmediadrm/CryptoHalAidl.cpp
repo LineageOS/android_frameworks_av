@@ -413,7 +413,8 @@ DrmStatus CryptoHalAidl::getKeyHandle(const uint8_t keyId[16], CryptoPlugin::Mod
         for (size_t i = 0; i < numSubSamples; ++i) {
             size_t currentSubSampleSize;
             if (__builtin_add_overflow(subSamples[i].mNumBytesOfClearData,
-                                       subSamples[i].mNumBytesOfEncryptedData, &currentSubSampleSize) ||
+                                       subSamples[i].mNumBytesOfEncryptedData,
+                                       &currentSubSampleSize) ||
                 __builtin_add_overflow(totalSampleSize, currentSubSampleSize, &totalSampleSize)) {
                 return DrmStatus(BAD_VALUE, "Subsample sizes overflow.");
             }

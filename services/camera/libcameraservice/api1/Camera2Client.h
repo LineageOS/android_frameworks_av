@@ -19,7 +19,7 @@
 
 #include <atomic>
 
-#include <gui/Flags.h>
+#include <gui/Surface.h>
 #include <gui/view/Surface.h>
 #include <media/RingBuffer.h>
 #include "CameraService.h"
@@ -57,9 +57,9 @@ public:
     virtual status_t        connect(const sp<hardware::ICameraClient>& client);
     virtual status_t        lock();
     virtual status_t        unlock();
-    virtual status_t        setPreviewTarget(const sp<SurfaceType>& target);
+    virtual status_t        setPreviewTarget(const sp<Surface>& target);
     virtual void            setPreviewCallbackFlag(int flag);
-    virtual status_t        setPreviewCallbackTarget(const sp<SurfaceType>& target);
+    virtual status_t        setPreviewCallbackTarget(const sp<Surface>& target);
 
     virtual status_t        startPreview();
     virtual void            stopPreview();
@@ -80,7 +80,7 @@ public:
     virtual status_t        sendCommand(int32_t cmd, int32_t arg1, int32_t arg2);
     virtual void            notifyError(int32_t errorCode,
                                         const CaptureResultExtras& resultExtras);
-    virtual status_t        setVideoTarget(const sp<SurfaceType>& target);
+    virtual status_t        setVideoTarget(const sp<Surface>& target);
     virtual status_t        setAudioRestriction(
                                     hardware::camera2::ICameraDeviceUser::AudioRestriction mode);
     virtual hardware::camera2::ICameraDeviceUser::AudioRestriction
@@ -180,12 +180,7 @@ private:
     /** ICamera interface-related private members */
     typedef camera2::Parameters Parameters;
 
-#if WB_LIBCAMERASERVICE_WITH_DEPENDENCIES
     status_t setPreviewWindowL(const view::Surface& viewSurface, const sp<Surface>& window);
-#else
-    status_t setPreviewWindowL(const sp<IBinder>& binder,
-            const sp<Surface>& window);
-#endif
     status_t startPreviewL(Parameters &params, bool restart);
     void     stopPreviewL();
     status_t startRecordingL(Parameters &params, bool restart);
@@ -222,13 +217,8 @@ private:
 
     /* Preview/Recording related members */
 
-#if WB_LIBCAMERASERVICE_WITH_DEPENDENCIES
     uint64_t mPreviewViewSurfaceID;
     uint64_t mVideoSurfaceID;
-#else
-    sp<IBinder> mPreviewSurface;
-    sp<IBinder> mVideoSurface;
-#endif
     sp<camera2::StreamingProcessor> mStreamingProcessor;
 
     /** Preview callback related members */

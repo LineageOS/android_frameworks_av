@@ -1143,6 +1143,11 @@ status_t ATSParser::Stream::parse(
         return OK;
     }
 
+    if (mScrambled && mDescrambler == NULL) {
+        ALOGE("received scrambled packets without descrambler!");
+        return ERROR_DRM_DECRYPT_UNIT_NOT_INITIALIZED;
+    }
+
     if (mExpectedContinuityCounter >= 0
             && (unsigned)mExpectedContinuityCounter != continuity_counter) {
         ALOGI("discontinuity on stream pid 0x%04x", mElementaryPID);
@@ -1636,13 +1641,13 @@ uint32_t ATSParser::Stream::getPesScramblingControl(
 status_t ATSParser::Stream::flushScrambled(SyncEvent *event) {
     if (mDescrambler == NULL) {
         ALOGE("received scrambled packets without descrambler!");
-        return UNKNOWN_ERROR;
+        return ERROR_DRM_DECRYPT_UNIT_NOT_INITIALIZED;
     }
 
     if (mDescrambledBuffer == NULL || mHidlMemory == NULL) {
         ALOGE("received scrambled packets without shared memory!");
 
-        return UNKNOWN_ERROR;
+        return ERROR_DRM_DECRYPT_UNIT_NOT_INITIALIZED;
     }
 
     int32_t pesOffset = 0;

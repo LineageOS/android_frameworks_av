@@ -54,6 +54,8 @@ protected:
     aaudio_result_t requestFlush_l() REQUIRES(mStreamMutex) override;
     aaudio_result_t requestStop_l() REQUIRES(mStreamMutex) override;
     aaudio_result_t systemStopInternal_l() REQUIRES(mStreamMutex) final;
+    aaudio_result_t flushFromFrame_l(AAudio_FlushFromAccuracy accuracy, int64_t* position)
+            REQUIRES(mStreamMutex) EXCLUDES(mTransferMutex, mTransferEntryMutex) override;
 
     aaudio_result_t setPlaybackParameters_l(
             const AAudioPlaybackParameters* parameters) final REQUIRES(mStreamMutex);
@@ -81,7 +83,8 @@ public:
 
     aaudio_result_t write(const void *buffer,
                              int32_t numFrames,
-                             int64_t timeoutNanoseconds) EXCLUDES(mStreamMutex) override;
+                             int64_t timeoutNanoseconds)
+        EXCLUDES(mStreamMutex, mTransferMutex, mTransferEntryMutex) override;
 
     aaudio_result_t setBufferSize(int32_t requestedFrames) override;
     int32_t getBufferSize() const override;
@@ -120,7 +123,7 @@ public:
         mPresentationEndCallbackUserData = userData;
     }
 
-    void maybeCallPresentationEndCallback();
+    void maybeCallPresentationEndCallback() EXCLUDES(mStreamMutex);
 
     bool shouldStopStream() final EXCLUDES(mStreamMutex);
     // Offload end ----------------------------------------
@@ -135,9 +138,18 @@ protected:
 
     int32_t getFramesPerBurstFromDevice() const override;
     int32_t getBufferCapacityFromDevice() const override;
+
+    // android::AudioTrack::IAudioTrackCallback
+    size_t onMoreData(const android::AudioTrack::Buffer& buffer) override;
     void onNewIAudioTrack() override;
 
 private:
+
+    // mTransferEntryMutex is used to ensure fair access to the TransferMutex.
+    mutable std::mutex mTransferEntryMutex ACQUIRED_AFTER(mStreamMutex);
+
+    // mTransferMutex is used to synchronize write() and flushFromFrame_l().
+    mutable std::mutex mTransferMutex ACQUIRED_AFTER(mTransferEntryMutex);
 
     android::sp<android::AudioTrack> mAudioTrack;
 

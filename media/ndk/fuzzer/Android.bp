@@ -24,9 +24,9 @@ package {
 }
 
 cc_defaults {
-     name: "libmediandk_fuzzer_defaults",
-     shared_libs: [
-        "libandroid_runtime_lazy",
+    name: "libmediandk_fuzzer_defaults",
+    shared_libs: [
+        "libandroid_runtime",
         "libbase",
         "libdatasource",
         "libmedia",
@@ -43,15 +43,15 @@ cc_defaults {
         "libgui",
         "libui",
         "libmediandk",
-     ],
-     static_libs: [
+    ],
+    static_libs: [
         "libmediandk_utils",
         "libnativehelper_lazy",
-     ],
-     header_libs: [
-         "media_ndk_headers",
-     ],
-     fuzz_config: {
+    ],
+    header_libs: [
+        "media_ndk_headers",
+    ],
+    fuzz_config: {
         cc: [
             "android-media-fuzzing-reports@google.com",
         ],
@@ -79,66 +79,66 @@ cc_fuzz {
 }
 
 cc_fuzz {
-     name: "ndk_image_reader_fuzzer",
-     srcs: [
+    name: "ndk_image_reader_fuzzer",
+    srcs: [
         "ndk_image_reader_fuzzer.cpp",
-     ],
-     shared_libs: [
+    ],
+    shared_libs: [
         "android.hidl.token@1.0-utils",
         "android.hardware.graphics.bufferqueue@1.0",
-     ],
-     cflags: [
+    ],
+    cflags: [
         "-D__ANDROID_VNDK__",
-     ],
-     defaults: ["libmediandk_fuzzer_defaults"],
+    ],
+    defaults: ["libmediandk_fuzzer_defaults"],
 }
 
 cc_fuzz {
     name: "ndk_extractor_fuzzer",
     srcs: ["ndk_extractor_fuzzer.cpp"],
     defaults: ["libmediandk_fuzzer_defaults"],
-    shared_libs: ["libbinder_ndk",],
+    shared_libs: ["libbinder_ndk"],
     corpus: ["corpus/*"],
 }
 
 cc_fuzz {
     name: "ndk_mediaformat_fuzzer",
     srcs: ["ndk_mediaformat_fuzzer.cpp"],
-    defaults: ["libmediandk_fuzzer_defaults",],
+    defaults: ["libmediandk_fuzzer_defaults"],
 }
 
 cc_fuzz {
     name: "ndk_drm_fuzzer",
     srcs: ["ndk_drm_fuzzer.cpp"],
-    defaults: ["libmediandk_fuzzer_defaults",],
+    defaults: ["libmediandk_fuzzer_defaults"],
 }
 
 cc_fuzz {
     name: "ndk_mediamuxer_fuzzer",
     srcs: ["ndk_mediamuxer_fuzzer.cpp"],
     defaults: ["libmediandk_fuzzer_defaults"],
-    shared_libs: ["libbinder_ndk",],
+    shared_libs: ["libbinder_ndk"],
 }
 
 cc_fuzz {
     name: "ndk_sync_codec_fuzzer",
     srcs: [
-            "ndk_sync_codec_fuzzer.cpp",
-             "NdkMediaCodecFuzzerBase.cpp",
-          ],
-    header_libs: ["libnativewindow_headers",],
-    defaults: ["libmediandk_fuzzer_defaults",],
+        "ndk_sync_codec_fuzzer.cpp",
+        "NdkMediaCodecFuzzerBase.cpp",
+    ],
+    header_libs: ["libnativewindow_headers"],
+    defaults: ["libmediandk_fuzzer_defaults"],
 }
 
 cc_fuzz {
     name: "ndk_async_codec_fuzzer",
     srcs: [
-           "ndk_async_codec_fuzzer.cpp",
-           "NdkMediaCodecFuzzerBase.cpp",
-          ],
+        "ndk_async_codec_fuzzer.cpp",
+        "NdkMediaCodecFuzzerBase.cpp",
+    ],
     header_libs: [
-           "libnativewindow_headers",
-           "libutils_headers",
-          ],
-    defaults: ["libmediandk_fuzzer_defaults",],
+        "libnativewindow_headers",
+        "libutils_headers",
+    ],
+    defaults: ["libmediandk_fuzzer_defaults"],
 }

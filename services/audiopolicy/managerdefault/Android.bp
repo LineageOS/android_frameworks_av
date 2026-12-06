@@ -12,18 +12,19 @@ cc_library_shared {
     name: "libaudiopolicymanagerdefault",
 
     defaults: [
-        "latest_android_media_audio_common_types_cpp_shared",
+        "system_android_media_audio_common_types_cpp_shared",
     ],
 
     srcs: [
         "AudioPolicyManager.cpp",
+        "AudioRoutingCacheImpl.cpp",
         "EngineLibrary.cpp",
     ],
 
     export_include_dirs: ["."],
 
     shared_libs: [
-        "libaudiofoundation",
+        "libaudiofoundation_system",
         "libaudiopolicy",
         "libaudiopolicycomponents",
         "libbinder",
@@ -56,10 +57,4 @@ cc_library_shared {
         "libaudiopolicyengine_interface_headers",
         "libaudiopolicymanager_interface_headers",
     ],
-
-    cflags: [
-        "-Wall",
-        "-Werror",
-    ],
-
 }

@@ -16,16 +16,19 @@
 
 package com.android.media.benchmark.tests;
 
-import com.android.media.benchmark.R;
-import com.android.media.benchmark.library.Extractor;
-import com.android.media.benchmark.library.Native;
-import com.android.media.benchmark.library.Stats;
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertTrue;
 
 import android.content.Context;
 import android.media.MediaFormat;
 import android.util.Log;
 
 import androidx.test.platform.app.InstrumentationRegistry;
+
+import com.android.media.benchmark.R;
+import com.android.media.benchmark.library.Extractor;
+import com.android.media.benchmark.library.Native;
+import com.android.media.benchmark.library.Stats;
 
 import org.junit.BeforeClass;
 import org.junit.Test;
@@ -35,15 +38,9 @@ import org.junit.runners.Parameterized;
 import java.io.File;
 import java.io.FileDescriptor;
 import java.io.FileInputStream;
-import java.io.FileOutputStream;
 import java.io.IOException;
 import java.util.Arrays;
 import java.util.Collection;
-
-import static org.junit.Assert.assertTrue;
-import static org.junit.Assert.assertEquals;
-
-import static org.junit.Assert.assertTrue;
 
 @RunWith(Parameterized.class)
 public class ExtractorTest {
@@ -94,7 +91,7 @@ public class ExtractorTest {
                 inputFile.exists());
         FileInputStream fileInput = new FileInputStream(inputFile);
         FileDescriptor fileDescriptor = fileInput.getFD();
-        Extractor extractor = new Extractor();
+        Extractor extractor = Extractor.create(Extractor.Type.MEDIA_EXTRACTOR);
         extractor.setUpExtractor(fileDescriptor);
         MediaFormat format = extractor.getFormat(mTrackId);
         String mime = format.getString(MediaFormat.KEY_MIME);

@@ -77,7 +77,7 @@ public:
                                int /*delayMs*/) override { return NO_INIT; }
     status_t setAudioPortConfig(const struct audio_port_config* /*config*/,
                                 int /*delayMs*/) override { return NO_INIT; }
-    void onAudioPortListUpdate() override { }
+    void onAudioPortListUpdate(audio_port_type_t) override { }
     void onAudioPatchListUpdate() override { }
     void onAudioVolumeGroupChanged(volume_group_t /*group*/, int /*flags*/) override { }
     audio_unique_id_t newAudioUniqueId(audio_unique_id_use_t /*use*/) override { return 0; }

@@ -5,17 +5,12 @@ package {
     // to get the below license kinds:
     //   SPDX-license-identifier-Apache-2.0
     default_applicable_licenses: ["frameworks_av_license"],
+    default_team: "trendy_team_media_codec_framework",
 }
-
-minijail_common_cflags = [
-    "-Wall",
-    "-Werror",
-]
 
 cc_defaults {
     name: "libavservices_minijail_defaults",
     srcs: ["minijail.cpp"],
-    cflags: minijail_common_cflags,
     shared_libs: [
         "libbase",
         "libminijail",

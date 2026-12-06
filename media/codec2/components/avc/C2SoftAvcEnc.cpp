@@ -16,7 +16,6 @@
 
 //#define LOG_NDEBUG 0
 #define LOG_TAG "C2SoftAvcEnc"
-#include <android_media_swcodec_flags.h>
 #include <log/log.h>
 #include <utils/misc.h>
 
@@ -680,7 +679,7 @@ void  C2SoftAvcEnc::initEncParams() {
     mReconEnable = DEFAULT_RECON_ENABLE;
     mEntropyMode = DEFAULT_ENTROPY_MODE;
     mBframes = DEFAULT_B_FRAMES;
-    mKeepThreadsActive = false;
+    mKeepThreadsActive = true;
 
     mTimeStart = mTimeEnd = systemTime();
 }
@@ -1169,9 +1168,6 @@ c2_status_t C2SoftAvcEnc::initEncoder() {
     WORD32 level;
 
     CHECK(!mStarted);
-
-    c2_status_t errType = C2_OK;
-    mKeepThreadsActive = android::media::swcodec::flags::avc_keep_threads_active();
 
     std::shared_ptr<C2StreamGopTuning::output> gop;
     {

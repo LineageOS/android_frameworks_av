@@ -65,30 +65,6 @@ cc_library_shared {
         // Turning on the optimization in order to reduce effect processing time.
         // The latency is around 1/5 less than without the optimization.
         "-O2",
-        "-Wall",
-        "-Werror",
         "-fvisibility=hidden",
-    ],
-}
-
-cc_library_shared {
-    name: "libhapticgeneratoraidl",
-
-    srcs: [
-        "aidl/EffectHapticGenerator.cpp",
-        "aidl/HapticGeneratorContext.cpp",
-    ],
-
-    defaults: [
-        "aidlaudioeffectservice_defaults",
-        "hapticgeneratordefaults",
-    ],
-
-    cflags: [
-        "-Wthread-safety",
-    ],
-
-    visibility: [
-        "//hardware/interfaces/audio/aidl/default:__subpackages__",
     ],
 }

@@ -82,7 +82,8 @@ public:
                                      bool /*deviceError*/,
                                      std::pair<int32_t, int32_t> /*mostRequestedFpsRange*/,
                                      const std::vector<hardware::CameraStreamStats>&,
-                                     int32_t) {}
+                                     int32_t, int32_t /*nightModeIndicator*/,
+                                     int32_t /*aeMode*/) {}
     virtual void          notifyShutter(const CaptureResultExtras& resultExtras,
                                         nsecs_t timestamp);
     virtual void          notifyAutoFocus(uint8_t newState, int triggerId);
@@ -99,7 +100,9 @@ public:
                                      std::pair<int32_t, int32_t> mostRequestedFpsRange,
                                      const std::vector<hardware::CameraStreamStats>& streamStats,
                                      const std::string& userTag, int videoStabilizationMode,
-                                     bool usedUltraWide, bool usedZoomOverride, int32_t errorState);
+                                     bool usedUltraWide, bool usedZoomOverride,
+                                     int32_t errorState,
+                                     int32_t nightModeIndicator, int32_t aeMode);
 
     int                   getCameraId() const;
     const sp<CameraDeviceBase>&

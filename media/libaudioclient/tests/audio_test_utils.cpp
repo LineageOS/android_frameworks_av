@@ -48,16 +48,19 @@ void OnAudioDeviceUpdateNotifier::onAudioDeviceUpdate(audio_io_handle_t audioIo,
 status_t OnAudioDeviceUpdateNotifier::waitForAudioDeviceCb(audio_port_handle_t expDeviceId) {
     std::unique_lock lock(mMutex);
     base::ScopedLockAssertion lock_assertion(mMutex);
-    if (mAudioIo == AUDIO_IO_HANDLE_NONE ||
-        (expDeviceId != AUDIO_PORT_HANDLE_NONE &&
-         std::find(mDeviceIds.begin(), mDeviceIds.end(), expDeviceId) == mDeviceIds.end())) {
-        mCondition.wait_for(lock, std::chrono::milliseconds(500));
-        if (mAudioIo == AUDIO_IO_HANDLE_NONE ||
-            (expDeviceId != AUDIO_PORT_HANDLE_NONE &&
-             std::find(mDeviceIds.begin(), mDeviceIds.end(), expDeviceId) == mDeviceIds.end())) {
-            return TIMED_OUT;
-        }
+    auto predicate = [this, expDeviceId]() {
+        base::ScopedLockAssertion lock_assertion(mMutex);
+        return mAudioIo != AUDIO_IO_HANDLE_NONE &&
+               (expDeviceId == AUDIO_PORT_HANDLE_NONE ||
+                std::find(mDeviceIds.begin(), mDeviceIds.end(), expDeviceId) != mDeviceIds.end());
+    };
+    if (!mCondition.wait_for(lock, std::chrono::milliseconds(500), predicate)) {
+        ALOGW("%s: Timeout waiting for device %d. Current devices: %s", __func__, expDeviceId,
+              toString(mDeviceIds).c_str());
+        return TIMED_OUT;
     }
+    ALOGI("%s: expDeviceId=%d, audioIo=%d, devices=%s", __func__, expDeviceId, mAudioIo,
+          toString(mDeviceIds).c_str());
     return OK;
 }
 

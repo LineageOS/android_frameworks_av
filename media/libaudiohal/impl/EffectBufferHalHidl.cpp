@@ -104,6 +104,9 @@ void* EffectBufferHalHidl::externalData() const {
 }
 
 void EffectBufferHalHidl::setFrameCount(size_t frameCount) {
+    if (mHidlBuffer.frameCount == frameCount && mAudioBuffer.frameCount == frameCount) {
+        return;
+    }
     mHidlBuffer.frameCount = frameCount;
     mAudioBuffer.frameCount = frameCount;
     mFrameCountChanged = true;

@@ -17,7 +17,6 @@
 package com.android.media.benchmark.library;
 
 import android.media.MediaCodec;
-import android.media.MediaExtractor;
 import android.media.MediaFormat;
 import android.util.Log;
 
@@ -25,17 +24,16 @@ import java.io.FileDescriptor;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 
-public class Extractor {
+public abstract class Extractor {
     private static final String TAG = "Extractor";
-    private static final int kMaxBufSize = 1024 * 1024 * 16;
-    private MediaExtractor mExtractor;
-    private ByteBuffer mFrameBuffer;
-    private MediaCodec.BufferInfo mBufferInfo;
-    private Stats mStats;
-    private long mDurationUs;
+    protected static final int MAX_BUF_SIZE = 1024 * 1024 * 16;
+    protected ByteBuffer mFrameBuffer;
+    protected MediaCodec.BufferInfo mBufferInfo;
+    protected Stats mStats;
+    protected long mDurationUs;
 
     public Extractor() {
-        mFrameBuffer = ByteBuffer.allocate(kMaxBufSize);
+        mFrameBuffer = ByteBuffer.allocate(MAX_BUF_SIZE);
         mBufferInfo = new MediaCodec.BufferInfo();
         mStats = new Stats();
     }
@@ -49,13 +47,14 @@ public class Extractor {
      */
     public int setUpExtractor(FileDescriptor fileDescriptor) throws IOException {
         long sTime = mStats.getCurTime();
-        mExtractor = new MediaExtractor();
-        mExtractor.setDataSource(fileDescriptor);
+        int trackCount = initExtractor(fileDescriptor);
         long eTime = mStats.getCurTime();
         long timeTaken = mStats.getTimeDiff(sTime, eTime);
         mStats.setInitTime(timeTaken);
-        return mExtractor.getTrackCount();
+        return trackCount;
     }
+
+    protected abstract int initExtractor(FileDescriptor fileDescriptor) throws IOException;
 
     /**
      * Returns the track format of the specified index
@@ -63,7 +62,7 @@ public class Extractor {
      * @param trackID Index of the track
      * @return Format of the track
      */
-    public MediaFormat getFormat(int trackID) { return mExtractor.getTrackFormat(trackID); }
+    public abstract MediaFormat getFormat(int trackID);
 
     /**
      * Returns the extracted buffer for the input clip
@@ -77,18 +76,10 @@ public class Extractor {
 
     /**
      * Returns the maximum sample size for the selected track
+     *
      * @return max sample size in the given track
      */
-    public int getMaxSampleSize() {
-        int size = 0;
-        int maxSampleSize = 0;
-        while ((size = (int) mExtractor.getSampleSize()) != -1) {
-            maxSampleSize = Math.max(maxSampleSize, size);
-            mExtractor.advance();
-        }
-        mExtractor.seekTo(0, MediaExtractor.SEEK_TO_CLOSEST_SYNC);
-        return maxSampleSize;
-    }
+    public abstract int getMaxSampleSize();
 
     /**
      * Returns the duration of the sample
@@ -96,61 +87,67 @@ public class Extractor {
     public long getClipDuration() { return this.mDurationUs; }
 
     /**
-     * Retrieve the current sample and store it in the byte buffer
-     * Also, sets the information related to extracted sample and store it in buffer info
+     * Retrieve the current sample and store it in the byte buffer Also, sets the information
+     * related to extracted sample and store it in buffer info
      *
      * @return Sample size of the extracted sample
      */
-    public int getFrameSample() {
-        int sampleSize = mExtractor.readSampleData(mFrameBuffer, 0);
-        if (sampleSize < 0) {
-            mBufferInfo.flags = MediaCodec.BUFFER_FLAG_END_OF_STREAM;
-            mBufferInfo.size = 0;
-        } else {
-            mBufferInfo.size = sampleSize;
-            mBufferInfo.offset = 0;
-            mBufferInfo.flags = mExtractor.getSampleFlags();
-            mBufferInfo.presentationTimeUs = mExtractor.getSampleTime();
-            mExtractor.advance();
-        }
-        return sampleSize;
-    }
+    public abstract int getFrameSample();
 
     /**
      * Setup the track format and get the duration of the sample
      * Track is selected here for extraction
      *
+     * <p><b>Safety Note</b>: Media formats returned by {@link #getFormat(int)} are not
+     * guaranteed to be non-null (especially for lazy-initialized parsers like
+     * {@code MediaParserImpl} if the track index is invalid or out of bounds).
+     * Implementations must safely check for {@code null} and handle missing metadata
+     * (like {@link MediaFormat#KEY_DURATION}) gracefully.
+     *
      * @param trackId Track index to be selected
      * @return 0 for valid track, otherwise -1
      */
     public int selectExtractorTrack(int trackId) {
-        MediaFormat trackFormat = mExtractor.getTrackFormat(trackId);
-        mDurationUs = trackFormat.getLong(MediaFormat.KEY_DURATION);
+        MediaFormat trackFormat = getFormat(trackId);
+        if (trackFormat == null) {
+            Log.e(TAG, "Failed to select track: format is null for track " + trackId);
+            return -1;
+        }
+        if (trackFormat.containsKey(MediaFormat.KEY_DURATION)) {
+            mDurationUs = trackFormat.getLong(MediaFormat.KEY_DURATION);
+        } else {
+            mDurationUs = 0;
+            Log.w(TAG, "Duration missing in MediaFormat for track " + trackId);
+        }
         if (mDurationUs < 0) {
             Log.e(TAG, "Invalid Clip");
             return -1;
         }
-        mExtractor.selectTrack(trackId);
+        doSelectTrack(trackId);
         return 0;
     }
+
+    protected abstract void doSelectTrack(int trackId);
 
     /**
      * Unselect the track
      *
      * @param trackId Track Index to be unselected
      */
-    public void unselectExtractorTrack(int trackId) { mExtractor.unselectTrack(trackId); }
+    public abstract void unselectExtractorTrack(int trackId);
 
     /**
      * Free up the resources
      */
     public void deinitExtractor() {
         long sTime = mStats.getCurTime();
-        mExtractor.release();
+        releaseExtractor();
         long eTime = mStats.getCurTime();
         long timeTaken = mStats.getTimeDiff(sTime, eTime);
         mStats.setDeInitTime(timeTaken);
     }
+
+    protected abstract void releaseExtractor();
 
     /**
      * Performs extract operation
@@ -189,5 +186,17 @@ public class Extractor {
             throws IOException {
         String operation = "extract";
         mStats.dumpStatistics(inputReference, operation, mimeType, "", mDurationUs, statsFile);
+    }
+
+    public enum Type {
+        MEDIA_EXTRACTOR,
+        MEDIA_PARSER
+    }
+
+    public static Extractor create(Type type) {
+        return switch (type) {
+            case MEDIA_EXTRACTOR -> new MediaExtractorImpl();
+            case MEDIA_PARSER -> new MediaParserImpl();
+        };
     }
 }

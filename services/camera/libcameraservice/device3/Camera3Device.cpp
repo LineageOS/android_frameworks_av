@@ -400,6 +400,8 @@ status_t Camera3Device::disconnectImpl() {
         if (stream != nullptr) {
             ALOGE("%s: Stream %d leaked! strong reference (%d)!",
                     __FUNCTION__, stream->getId(), stream->getStrongCount() - 1);
+            mCameraServiceProxyWrapper->notifyWatchdog(getCallingPid(), mIsNativeClient);
+
         }
     }
     ALOGV("%s: X", __FUNCTION__);
@@ -1439,6 +1441,11 @@ status_t Camera3Device::configureStreams(const CameraMetadata& sessionParams, in
     Mutex::Autolock il(mInterfaceLock);
     Mutex::Autolock l(mLock);
 
+    if (mRequestThread == nullptr) {
+        ALOGE("%s: Camera %s: mRequestThread is null!", __FUNCTION__, mId.c_str());
+        return INVALID_OPERATION;
+    }
+
     // In case the client doesn't include any session parameter, try a
     // speculative configuration using the values from the last cached
     // default request.
@@ -1501,6 +1508,14 @@ status_t Camera3Device::filterParamsAndConfigureLocked(const CameraMetadata& par
         }
 
         filteredParams = request->mSettingsList.begin()->metadata;
+    }
+
+    if (mRequestThread != nullptr) {
+        CameraMetadata cachedInjectedSessionParams = mRequestThread->getInjectedSessionParams();
+        if (!cachedInjectedSessionParams.isEmpty()) {
+            mRequestThread->injectSessionParamsIntoMetadata(filteredParams,
+                    cachedInjectedSessionParams);
+        }
     }
 
     return configureStreamsLocked(operatingMode, filteredParams);
@@ -1623,7 +1638,7 @@ status_t Camera3Device::waitUntilDrainedLocked(nsecs_t maxExpectedDuration) {
     status_t res = waitUntilStateThenRelock(/*active*/ false, maxExpectedDuration,
                            /*requestThreadInvocation*/ false);
     if (res != OK) {
-        mStatusTracker->dumpActiveComponents();
+        logInfoForDrainErrorLocked();
         SET_ERR_L(CAMERA_HAL_DEVICE_ERROR,
         "Error waiting for HAL to drain: %s (%d)", strerror(-res),
                 res);
@@ -1652,7 +1667,7 @@ status_t Camera3Device::internalPauseAndWaitLocked(nsecs_t maxExpectedDuration,
     status_t res = waitUntilStateThenRelock(/*active*/ false, maxExpectedDuration,
                            requestThreadInvocation);
     if (res != OK) {
-        mStatusTracker->dumpActiveComponents();
+        logInfoForDrainErrorLocked();
         SET_ERR_L(CAMERA_HAL_DEVICE_ERROR,
         "Can't idle device in %f seconds!",
                 maxExpectedDuration/1e9);
@@ -2071,8 +2086,11 @@ void Camera3Device::notifyStatus(bool idle) {
             std::pair<int32_t, int32_t> mostRequestedFpsRange;
             std::map<int, StreamStats> streamStatsMap;
             int32_t errorState;
+            int32_t nightModeIndicator;
+            int32_t aeMode;
             mSessionStatsBuilder.buildAndReset(&requestCount, &resultErrorCount,
-                    &deviceError, &mostRequestedFpsRange, &streamStatsMap, &errorState);
+                    &deviceError, &mostRequestedFpsRange, &streamStatsMap, &errorState,
+                    &nightModeIndicator, &aeMode);
             for (size_t i = 0; i < streamIds.size(); i++) {
                 int streamId = streamIds[i];
                 auto stats = streamStatsMap.find(streamId);
@@ -2091,7 +2109,8 @@ void Camera3Device::notifyStatus(bool idle) {
                 }
             }
             listener->notifyIdle(requestCount, resultErrorCount, deviceError,
-                mostRequestedFpsRange, streamStats, errorState);
+                mostRequestedFpsRange, streamStats, errorState,
+                nightModeIndicator, aeMode);
         } else {
             res = listener->notifyActive(sessionMaxPreviewFps);
         }
@@ -2222,6 +2241,7 @@ status_t Camera3Device::updateStream(int streamId, const std::vector<SurfaceHold
         // buffer callback. For context, within regular output streams the internal
         // 'mLock' is temporarily released when de-queuing buffers.
         mRequestBufferInterfaceLock.lock();
+        mUpdateStreamLock.lock();
     } else {
         for (const auto &it : removedSurfaceIds) {
             if (mRequestThread->isOutputSurfacePending(streamId, it)) {
@@ -2243,6 +2263,7 @@ status_t Camera3Device::updateStream(int streamId, const std::vector<SurfaceHold
     }
     // Resume buffer requests
     if (modifyRequests) {
+        mUpdateStreamLock.unlock();
         mRequestBufferInterfaceLock.unlock();
     }
 
@@ -2522,7 +2543,7 @@ bool Camera3Device::reconfigureCamera(const CameraMetadata& sessionParams, int c
         rc = waitUntilStateThenRelock(/*active*/ false, maxExpectedDuration,
                 /*requestThreadInvocation*/ true);
         if (rc != OK) {
-            mStatusTracker->dumpActiveComponents();
+            logInfoForDrainErrorLocked();
             SET_ERR_L(CAMERA_SERVICE_INTERNAL_ERROR,
             "Can't idle device in %f seconds!",
                 maxExpectedDuration/1e9);
@@ -3449,17 +3470,6 @@ status_t Camera3Device::RequestThread::setRepeatingRequests(
     return OK;
 }
 
-bool Camera3Device::RequestThread::isRepeatingRequestLocked(const sp<CaptureRequest>& requestIn) {
-    if (mRepeatingRequests.empty()) {
-        return false;
-    }
-    int32_t requestId = requestIn->mResultExtras.requestId;
-    const RequestList &repeatRequests = mRepeatingRequests;
-    // All repeating requests are guaranteed to have same id so only check first quest
-    const sp<CaptureRequest> firstRequest = *repeatRequests.begin();
-    return (firstRequest->mResultExtras.requestId == requestId);
-}
-
 status_t Camera3Device::RequestThread::clearRepeatingRequests(/*out*/int64_t *lastFrameNumber) {
     ATRACE_CALL();
     Mutex::Autolock l(mRequestLock);
@@ -4093,6 +4103,15 @@ status_t Camera3Device::removeFwkOnlyKeys(CameraMetadata *request) {
             }
         }
     }
+    // Remove dynamic keys from capture requests for consistency.
+    for (const auto &key : kFwkOnlyDynamicKeys) {
+        if (request->exists(key)) {
+            res = request->erase(key);
+            if (res != OK) {
+                return res;
+            }
+        }
+    }
     return OK;
 }
 
@@ -4432,7 +4451,7 @@ status_t Camera3Device::RequestThread::prepareHalRequests() {
                 // buffers are requested.
                 outputStream->markUnpreparable();
             } else {
-                std::lock_guard<std::mutex> l(parent->mRequestBufferInterfaceLock);
+                std::lock_guard<std::mutex> l(parent->mUpdateStreamLock);
                 res = outputStream->getBuffer(&outputBuffers->editItemAt(j),
                         waitDuration,
                         captureRequest->mOutputSurfaces[streamId]);
@@ -4512,12 +4531,10 @@ status_t Camera3Device::RequestThread::prepareHalRequests() {
                 isZslCapture = true;
             }
 
-            if (flags::zoom_method()) {
-                e = camera_metadata_ro_entry_t();
-                find_camera_metadata_ro_entry(settings, ANDROID_CONTROL_ZOOM_METHOD, &e);
-                if ((e.count > 0) && (e.data.u8[0] == ANDROID_CONTROL_ZOOM_METHOD_ZOOM_RATIO)) {
-                    useZoomRatio = true;
-                }
+            e = camera_metadata_ro_entry_t();
+            find_camera_metadata_ro_entry(settings, ANDROID_CONTROL_ZOOM_METHOD, &e);
+            if ((e.count > 0) && (e.data.u8[0] == ANDROID_CONTROL_ZOOM_METHOD_ZOOM_RATIO)) {
+                useZoomRatio = true;
             }
         }
         bool passSurfaceMap =
@@ -4589,6 +4606,7 @@ status_t Camera3Device::RequestThread::updateOngoingRepeatingRequest(const Surfa
     }
 
     sp<CaptureRequest> curRequest = *mRepeatingRequests.begin();
+    sp<CaptureRequest> newRequest = new CaptureRequest(*curRequest);
     std::vector<int32_t> outputStreamIds;
     Vector<sp<camera3::Camera3OutputStreamInterface>> outputStreams;
     for (const auto& [key, value] : surfaceMap) {
@@ -4607,8 +4625,9 @@ status_t Camera3Device::RequestThread::updateOngoingRepeatingRequest(const Surfa
         }
         outputStreams.push(stream);
     }
-    curRequest->mOutputStreams = outputStreams;
-    curRequest->mOutputSurfaces = surfaceMap;
+    newRequest->mOutputStreams = outputStreams;
+    newRequest->mOutputSurfaces = surfaceMap;
+    *mRepeatingRequests.begin() = newRequest;
 
     ALOGV("RequestThread::%s", __FUNCTION__);
     return OK;
@@ -4831,6 +4850,18 @@ int32_t Camera3Device::getErrorState() {
     Mutex::Autolock il(mInterfaceLock);
     Mutex::Autolock l(mLock);
     return mSessionStatsBuilder.getErrorState();
+}
+
+int32_t Camera3Device::getNightModeIndicator() {
+    Mutex::Autolock il(mInterfaceLock);
+    Mutex::Autolock l(mLock);
+    return mSessionStatsBuilder.getNightModeIndicator();
+}
+
+int32_t Camera3Device::getAeMode() {
+    Mutex::Autolock il(mInterfaceLock);
+    Mutex::Autolock l(mLock);
+    return mSessionStatsBuilder.getAeMode();
 }
 
 void Camera3Device::RequestThread::cleanUpFailedRequests(bool sendRequestError) {
@@ -5412,13 +5443,12 @@ bool Camera3Device::RequestThread::overrideAutoframing(const sp<CaptureRequest> 
     return false;
 }
 
-void Camera3Device::RequestThread::injectSessionParams(
-    const sp<CaptureRequest> &request,
+void Camera3Device::RequestThread::injectSessionParamsIntoMetadata(
+    CameraMetadata& metadata,
     const CameraMetadata& injectedSessionParams) {
     if (injectedSessionParams.isEmpty()) {
         return; // nothing to inject
     }
-    CameraMetadata &requestMetadata = request->mSettingsList.begin()->metadata;
     uint32_t tag_section;
     camera_metadata_ro_entry entry;
     for (auto tag : mSessionParamKeys) {
@@ -5429,9 +5459,16 @@ void Camera3Device::RequestThread::injectSessionParams(
         }
         entry = injectedSessionParams.find(tag);
         if (entry.count > 0) {
-            requestMetadata.update(entry);
+            metadata.update(entry);
         }
     }
+}
+
+void Camera3Device::RequestThread::injectSessionParams(
+    const sp<CaptureRequest> &request,
+    const CameraMetadata& injectedSessionParams) {
+    CameraMetadata &requestMetadata = request->mSettingsList.begin()->metadata;
+    injectSessionParamsIntoMetadata(requestMetadata, injectedSessionParams);
 }
 
 status_t Camera3Device::RequestThread::setInjectedSessionParams(
@@ -5440,6 +5477,11 @@ status_t Camera3Device::RequestThread::setInjectedSessionParams(
     Mutex::Autolock l(mTriggerMutex);
     mInjectedSessionParams = injectedSessionParams;
     return OK;
+}
+
+CameraMetadata Camera3Device::RequestThread::getInjectedSessionParams() {
+    Mutex::Autolock l(mTriggerMutex);
+    return mInjectedSessionParams;
 }
 
 status_t Camera3Device::injectSessionParams(const CameraMetadata& injectedSessionParams) {
@@ -6211,6 +6253,16 @@ status_t Camera3Device::deriveAndSetTransformLocked(
     }
     stream.setTransform(transform, surfaceId);
     return OK;
+}
+
+void Camera3Device::logInfoForDrainErrorLocked() {
+    mStatusTracker->dumpActiveComponents();
+    for (size_t i = 0; i < mOutputStreams.size(); i++) {
+        mOutputStreams[i]->logActiveIdleState();
+    }
+    if (mInputStream != nullptr) {
+        mInputStream->logActiveIdleState();
+    }
 }
 
 } // namespace android

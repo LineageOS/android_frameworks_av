@@ -32,7 +32,7 @@ cc_library {
 
     defaults: [
         "audioflinger_utils_flags_defaults",
-        "latest_android_media_audio_common_types_cpp_shared", // PropertyUtils.cpp
+        "system_android_media_audio_common_types_cpp_shared", // PropertyUtils.cpp
     ],
 
     srcs: [
@@ -62,9 +62,6 @@ cc_library {
 
     header_libs: [
         "libaaudio_headers", // PropertyUtils.cpp
-    ],
-
-    include_dirs: [
-        "frameworks/av/services/audioflinger", // for configuration
+        "libaudioflinger_headers",
     ],
 }

@@ -19,9 +19,13 @@
 
 #include <android-base/stringprintf.h>
 #include <audio_utils/string.h>
-#include <media/AidlConversion.h>
 #include <media/DeviceDescriptorBase.h>
 #include <media/TypeConverter.h>
+#include <system/audio.h>
+
+#ifndef AUDIO_NO_SYSTEM_DECLARATIONS
+#include <media/AidlConversion.h>
+#endif  // AUDIO_NO_SYSTEM_DECLARATIONS
 
 namespace android {
 
@@ -93,22 +97,6 @@ void DeviceDescriptorBase::toAudioPort(struct audio_port_v7 *port) const {
     toAudioPortInternal(port);
 }
 
-status_t DeviceDescriptorBase::setEncapsulationModes(uint32_t encapsulationModes) {
-    if ((encapsulationModes & ~AUDIO_ENCAPSULATION_MODE_ALL_POSITION_BITS) != 0) {
-        return BAD_VALUE;
-    }
-    mEncapsulationModes = encapsulationModes & ~(1 << AUDIO_ENCAPSULATION_MODE_NONE);
-    return NO_ERROR;
-}
-
-status_t DeviceDescriptorBase::setEncapsulationMetadataTypes(uint32_t encapsulationMetadataTypes) {
-    if ((encapsulationMetadataTypes & ~AUDIO_ENCAPSULATION_METADATA_TYPE_ALL_POSITION_BITS) != 0) {
-        return BAD_VALUE;
-    }
-    mEncapsulationMetadataTypes =
-            encapsulationMetadataTypes & ~(1 << AUDIO_ENCAPSULATION_METADATA_TYPE_NONE);
-    return NO_ERROR;
-}
 
 void DeviceDescriptorBase::dump(std::string *dst, int spaces,
                                 const char* extraInfo, bool verbose) const
@@ -122,9 +110,11 @@ void DeviceDescriptorBase::dump(std::string *dst, int spaces,
     dst->append(base::StringPrintf("{%s}\n",
                     mDeviceTypeAddr.toString(true /*includeSensitiveInfo*/).c_str()));
 
+#ifndef AUDIO_NO_SYSTEM_DECLARATIONS
     dst->append(base::StringPrintf(
                     "%*sEncapsulation modes: %u, metadata types: %u\n", spaces, "",
                     mEncapsulationModes, mEncapsulationMetadataTypes));
+#endif  // AUDIO_NO_SYSTEM_DECLARATIONS
     if (!mEncodedFormats.empty()) {
         std::string s;
         for (const auto& format : mEncodedFormats) {
@@ -190,6 +180,24 @@ bool DeviceDescriptorBase::supportsFormat(audio_format_t format)
     return false;
 }
 
+#ifndef AUDIO_NO_SYSTEM_DECLARATIONS
+status_t DeviceDescriptorBase::setEncapsulationModes(uint32_t encapsulationModes) {
+    if ((encapsulationModes & ~AUDIO_ENCAPSULATION_MODE_ALL_POSITION_BITS) != 0) {
+        return BAD_VALUE;
+    }
+    mEncapsulationModes = encapsulationModes & ~(1 << AUDIO_ENCAPSULATION_MODE_NONE);
+    return NO_ERROR;
+}
+
+status_t DeviceDescriptorBase::setEncapsulationMetadataTypes(uint32_t encapsulationMetadataTypes) {
+    if ((encapsulationMetadataTypes & ~AUDIO_ENCAPSULATION_METADATA_TYPE_ALL_POSITION_BITS) != 0) {
+        return BAD_VALUE;
+    }
+    mEncapsulationMetadataTypes =
+            encapsulationMetadataTypes & ~(1 << AUDIO_ENCAPSULATION_METADATA_TYPE_NONE);
+    return NO_ERROR;
+}
+
 status_t DeviceDescriptorBase::writeToParcelable(media::AudioPortFw* parcelable) const {
     AudioPort::writeToParcelable(parcelable);
     AudioPortConfig::writeToParcelable(&parcelable->sys.activeConfig.hal, useInputChannelMask());
@@ -238,6 +246,7 @@ status_t DeviceDescriptorBase::readFromParcelable(const media::AudioPortFw& parc
             UNION_GET(parcelable.sys.ext, device));
     return OK;
 }
+#endif  // AUDIO_NO_SYSTEM_DECLARATIONS
 
 std::string toString(const DeviceDescriptorBaseVector& devices)
 {
@@ -260,6 +269,7 @@ AudioDeviceTypeAddrVector deviceTypeAddrsFromDescriptors(const DeviceDescriptorB
     return deviceTypeAddrs;
 }
 
+#ifndef AUDIO_NO_SYSTEM_DECLARATIONS
 ConversionResult<sp<DeviceDescriptorBase>>
 aidl2legacy_DeviceDescriptorBase(const media::AudioPortFw& aidl) {
     sp<DeviceDescriptorBase> result = new DeviceDescriptorBase(AUDIO_DEVICE_NONE);
@@ -279,5 +289,6 @@ legacy2aidl_DeviceDescriptorBase(const sp<DeviceDescriptorBase>& legacy) {
     }
     return aidl;
 }
+#endif  // AUDIO_NO_SYSTEM_DECLARATIONS
 
 } // namespace android

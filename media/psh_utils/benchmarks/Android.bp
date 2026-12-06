@@ -11,10 +11,6 @@ package {
 cc_defaults {
     name: "audio_psh_utils_benchmark_defaults",
 
-    cflags: [
-        "-Wall",
-        "-Werror",
-    ],
     static_libs: [
         "libpshutils",
     ],

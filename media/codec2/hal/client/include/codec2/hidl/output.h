@@ -17,11 +17,11 @@
 #ifndef CODEC2_HIDL_V1_0_UTILS_OUTPUT_BUFFER_QUEUE
 #define CODEC2_HIDL_V1_0_UTILS_OUTPUT_BUFFER_QUEUE
 
-#include <gui/FrameTimestamps.h>
-#include <gui/IGraphicBufferProducer.h>
+#include <C2Work.h>
 #include <codec2/hidl/1.0/types.h>
 #include <codec2/hidl/1.2/types.h>
-#include <C2Work.h>
+#include <gui/FrameTimestamps.h>
+#include <gui/Surface.h>
 
 struct C2_HIDE _C2BlockPoolData;
 class C2SurfaceSyncMemory;
@@ -45,11 +45,8 @@ struct OutputBufferQueue {
 
     // Configure a new surface to render graphic blocks.
     // Graphic blocks from older surface will be migrated to new surface.
-    bool configure(const sp<IGraphicBufferProducer>& igbp,
-                   uint32_t generation,
-                   uint64_t bqId,
-                   int maxDequeueBufferCount,
-                   std::shared_ptr<V1_2::SurfaceSyncObj> *syncObj);
+    bool configure(const sp<Surface>& igbp, uint32_t generation, uint64_t bqId,
+                   int maxDequeueBufferCount, std::shared_ptr<V1_2::SurfaceSyncObj>* syncObj);
 
     // If there are waiters to allocate from the old surface, wake up and expire
     // them.
@@ -64,10 +61,15 @@ struct OutputBufferQueue {
     sp<::android::hardware::graphics::bufferqueue::V2_0::IGraphicBufferProducer> getHgbp() const;
 
     // Render a graphic block to current surface.
+#if COM_ANDROID_GRAPHICS_LIBGUI_FLAGS(WB_MEDIA_MIGRATION)
+    status_t outputBuffer(const C2ConstGraphicBlock& block, const SurfaceQueueBufferInput& input,
+                          SurfaceQueueBufferOutput* output);
+#else
     status_t outputBuffer(
             const C2ConstGraphicBlock& block,
             const BnGraphicBufferProducer::QueueBufferInput& input,
             BnGraphicBufferProducer::QueueBufferOutput* output);
+#endif
 
     // Nofify a buffer is released from the output surface. If HAL ver is 1.2
     // update the number of dequeueable/allocatable buffers.
@@ -76,8 +78,14 @@ struct OutputBufferQueue {
     // Nofify a buffer is attached to the output surface.
     void onBufferAttached(uint32_t generation);
 
+#if COM_ANDROID_GRAPHICS_LIBGUI_FLAGS(WB_MEDIA_MIGRATION)
+    // Retrieve a single frame's timestamp from the current surface if any.
+    status_t getFrameTimestamps(uint64_t frameNumber, nsecs_t* outLatchTime,
+                                nsecs_t* outDisplayPresentTime);
+#else
     // Retrieve frame event history from the output surface.
     void pollForRenderedFrames(FrameEventHistoryDelta* delta);
+#endif
 
     // Call holdBufferQueueBlock() on output blocks in the given workList.
     // The OutputBufferQueue will take the ownership of output blocks.

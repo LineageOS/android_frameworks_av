@@ -13,7 +13,6 @@ cc_library {
         "libcodec2_soft-defaults",
         "libcodec2_soft_sanitize_signed-defaults",
         "libcodec2_soft_sanitize_cfi-defaults",
-        "no_bti",
     ],
 
     cflags: [
@@ -24,6 +23,7 @@ cc_library {
 
     static_libs: ["libhevcdec"],
 
+    shared_libs: ["android.media.swcodec.flags-aconfig-cc"],
 }
 
 cc_library {
@@ -32,11 +32,9 @@ cc_library {
         "libcodec2_soft-defaults",
         "libcodec2_soft_sanitize_signed-defaults",
         "libcodec2_soft_sanitize_cfi-defaults",
-        "no_bti",
     ],
 
     srcs: ["C2SoftHevcEnc.cpp"],
 
     static_libs: ["libhevcenc"],
-
 }

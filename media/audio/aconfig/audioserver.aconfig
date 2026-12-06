@@ -7,13 +7,11 @@ container: "system"
 
 # go/keep-sorted start block=yes newline_separated=yes by_regex=name:\s*"([^"]+)"
 flag {
-    name: "cap_engine_preferred_device_improvement"
+    name: "ambisonics_updownmix"
     namespace: "media_audio"
-    description:
-        "Enables improvements in the CAP engine for preferred audio input and output "
-        "device selection, including sound settings control and Bluetooth A2DP/SCO "
-        "switching behavior."
-    bug: "436398891"
+    description: "Supports use of Ambisonics audio tracks on mixer threads by enabling "
+        "up/downmixing for audio with Ambisonics channel masks."
+    bug: "508227775"
 }
 
 flag {
@@ -31,10 +29,12 @@ flag {
 }
 
 flag {
-    name: "enable_strict_port_routing_checks"
+    name: "enable_hotword_concurrent_recording"
     namespace: "media_audio"
-    description: "Enables strict routing checks on associating ports"
-    bug: "367117623"
+    description:
+        "Permit HOTWORD recording regardless of concurrent recording activity, during "
+        "non-sensitive capture."
+    bug: "518719177"
 }
 
 flag {
@@ -44,24 +44,6 @@ flag {
         "Fix the audio policy logic that decides to reuse or close "
         "input streams when resources are exhausted"
     bug: "338446410"
-}
-
-flag {
-    name: "mmap_freezer_awareness"
-    namespace: "media_audio"
-    description: "MMAP freezer awareness"
-    bug: "477685932"
-    metadata {
-        purpose: PURPOSE_BUGFIX
-    }
-}
-
-flag {
-    name: "optimize_call_routing"
-    namespace: "media_audio"
-    description:
-        "Optimize call route update sequence"
-    bug: "382818781"
 }
 
 flag {

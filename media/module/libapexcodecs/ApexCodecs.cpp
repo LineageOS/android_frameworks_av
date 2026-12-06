@@ -25,7 +25,6 @@
 #include <C2Param.h>
 #include <C2ParamInternal.h>
 #include <C2Work.h>
-#include <android_media_swcodec_flags.h>
 #include <media/stagefright/foundation/AUtils.h>
 
 #include <android-base/no_destructor.h>
@@ -221,17 +220,11 @@ ApexCodec_ComponentStore *ApexCodec_GetComponentStore() {
 
 ApexCodec_ComponentTraits *ApexCodec_Traits_get(
         ApexCodec_ComponentStore *store, size_t index) {
-    if (!android::media::swcodec::flags::apexcodecs_base()) {
-        return nullptr;
-    }
     return store->getTraits(index);
 }
 
 ApexCodec_Status ApexCodec_Component_create(
         ApexCodec_ComponentStore *store, const char *name, ApexCodec_Component **comp) {
-    if (!android::media::swcodec::flags::apexcodecs_base()) {
-        return APEXCODEC_STATUS_NOT_FOUND;
-    }
     if (store == nullptr) {
         LOG(ERROR) << "ApexCodec_Component_create: store is nullptr";
         return APEXCODEC_STATUS_BAD_VALUE;

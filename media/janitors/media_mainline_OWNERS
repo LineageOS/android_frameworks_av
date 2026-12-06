@@ -1,0 +1,10 @@
+# Bug component: 1051309
+# go/android-media-reliability
+
+# 2026/8: responsibilities shift to codec framework team
+# some continued discussion over whether they own both media.swcodec and media
+#
+
+essick@google.com
+lajos@google.com
+wonsik@google.com

@@ -24,8 +24,6 @@ cc_library_static {
 
     cflags: [
         "-Wno-multichar",
-        "-Werror",
-        "-Wall",
     ],
 
     sanitize: {

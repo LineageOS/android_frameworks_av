@@ -19,6 +19,7 @@
 
 #include "Configuration.h"
 #include <stdint.h>
+#include <algorithm>
 #include <sys/time.h>
 #include <dlfcn.h>
 
@@ -33,20 +34,41 @@
 #include <utils/threads.h>
 #include "AudioRecordClient.h"
 #include "AudioPolicyService.h"
+
+#include <dlfcn.h>
+#include <sys/mman.h>
+#include <sys/time.h>
+
+#include <cstdint>
+
+#include <AudioPolicyConfig.h>
+#include <AudioPolicyManager.h>
+#include <audio_utils/clock.h>
+#include <binder/IPCThreadState.h>
+#include <binder/IResultReceiver.h>
+#include <binder/IServiceManager.h>
+#include <binder/PermissionController.h>
+#include <com_android_media_audio.h>
+#include <cutils/ashmem.h>
+#include <cutils/properties.h>
+#include <fcntl.h>
 #include <hardware_legacy/power.h>
+#include <log/log.h>
 #include <media/AidlConversion.h>
 #include <media/AudioEffect.h>
 #include <media/AudioParameter.h>
 #include <mediautils/MethodStatistics.h>
 #include <mediautils/TimeCheck.h>
 #include <sensorprivacy/SensorPrivacyManager.h>
-
 #include <system/audio.h>
 #include <system/audio_policy.h>
-#include <AudioPolicyConfig.h>
-#include <AudioPolicyManager.h>
+#include <utils/String16.h>
+#include <utils/threads.h>
 
-#include <com_android_media_audio.h>
+#include <com_android_media_audioserver.h>
+#include "AudioRecordClient.h"
+#include "AudioRoutingCache.h"
+#include "Configuration.h"
 
 namespace android {
 using binder::Status;
@@ -299,6 +321,22 @@ void AudioPolicyService::onFirstRef()
 
         loadAudioPolicyManager();
         mAudioPolicyManager = mCreateAudioPolicyManager(mAudioPolicyClient);
+
+        if (mAudioPolicyManager != nullptr
+                && com::android::media::audio::audio_service_routing_cache_shared_memory()) {
+            mRoutingCacheFd.reset(
+                    ashmem_create_region("AudioRoutingCache",
+                                         sizeof(AudioRoutingStateQueueLayout)));
+            if (mRoutingCacheFd.get() >= 0) {
+                ashmem_set_prot_region(mRoutingCacheFd.get(), PROT_READ | PROT_WRITE);
+                mAudioPolicyManager->initRoutingCache(mRoutingCacheFd.get());
+                if (fcntl(mRoutingCacheFd.get(), F_ADD_SEALS, F_SEAL_FUTURE_WRITE) == -1) {
+                    ALOGW("%s: Failed to seal routing cache: %s", __func__, strerror(errno));
+                }
+            } else {
+                ALOGE("%s: Failed to create ashmem region: %s", __func__, strerror(errno));
+            }
+        }
     }
 
     // load audio processing modules
@@ -465,16 +503,16 @@ void AudioPolicyService::removeNotificationClient(uid_t uid, pid_t pid)
     }
 }
 
-void AudioPolicyService::onAudioPortListUpdate()
+void AudioPolicyService::onAudioPortListUpdate(audio_port_type_t type)
 {
-    mOutputCommandThread->updateAudioPortListCommand();
+    mOutputCommandThread->updateAudioPortListCommand(type);
 }
 
-void AudioPolicyService::doOnAudioPortListUpdate()
+void AudioPolicyService::doOnAudioPortListUpdate(audio_port_type_t type)
 {
     audio_utils::lock_guard _l(mNotificationClientsMutex);
     for (size_t i = 0; i < mNotificationClients.size(); i++) {
-        mNotificationClients.valueAt(i)->onAudioPortListUpdate();
+        mNotificationClients.valueAt(i)->onAudioPortListUpdate(type);
     }
 }
 
@@ -564,9 +602,7 @@ void AudioPolicyService::doOnRoutingUpdated()
         }
     }
 
-    if (com_android_media_audio_stereo_spatialization_binaural_transaural()) {
-        doOnCheckSpatializer();
-    }
+    doOnCheckSpatializer();
 }
 
 void AudioPolicyService::onVolumeRangeInitRequest()
@@ -593,14 +629,6 @@ void AudioPolicyService::onCheckSpatializer_l()
     if (mSpatializer != nullptr) {
         mOutputCommandThread->checkSpatializerCommand();
     }
-}
-
-void AudioPolicyService::maybeCheckSpatializer_l() {
-    if (mSpatializer == nullptr ||
-            com_android_media_audio_stereo_spatialization_binaural_transaural()) {
-        return;
-    }
-    onCheckSpatializer_l();
 }
 
 void AudioPolicyService::doOnCheckSpatializer()
@@ -729,10 +757,12 @@ void AudioPolicyService::NotificationClient::binderDied(const wp<IBinder>& who _
     }
 }
 
-void AudioPolicyService::NotificationClient::onAudioPortListUpdate()
+void AudioPolicyService::NotificationClient::onAudioPortListUpdate(audio_port_type_t type)
 {
     if (mAudioPolicyServiceClient != 0 && mAudioPortCallbacksEnabled) {
-        mAudioPolicyServiceClient->onAudioPortListUpdate();
+        media::AudioPortType typeAidl = VALUE_OR_FATAL(
+                legacy2aidl_audio_port_type_t_AudioPortType(type));
+        mAudioPolicyServiceClient->onAudioPortListUpdate(typeAidl);
     }
 }
 
@@ -1195,6 +1225,13 @@ void AudioPolicyService::updateUidStates_l()
                     && canCaptureIfInCallOrCommunication) {
                 allowCapture = true;
             }
+            // Workaround: permit HOTWORD recording during non-sensitive capture,
+            // regardless of concurrent recording activity.
+            if (com::android::media::audioserver::enable_hotword_concurrent_recording()
+                    && topSensitiveActive == nullptr
+                    && !isInCall) {
+                allowCapture = true;
+            }
         } else if (mUidPolicy->isCurrentImeUid(currentUid)) {
             // For current InputMethodService allow capture if:
             //     A RTT call is active AND the source is VOICE_RECOGNITION
@@ -1536,6 +1573,12 @@ status_t AudioPolicyService::unregisterOutput(audio_io_handle_t output) {
 
 // -----------  AudioPolicyService::UidPolicy implementation ----------
 
+AudioPolicyService::UidPolicy::UidPolicy(wp<AudioPolicyService> service)
+    : mService(std::move(service)) {
+    setMinSchedulerPolicy(SCHED_NORMAL, ANDROID_PRIORITY_AUDIO);
+    setInheritRt(true);
+}
+
 void AudioPolicyService::UidPolicy::registerSelf() {
     status_t res = mAm.linkToDeath(this);
     mAm.registerUidObserver(this, ActivityManager::UID_OBSERVER_GONE
@@ -1797,6 +1840,13 @@ void AudioPolicyService::UidPolicy::dumpInternals(int fd) {
 }
 
 // -----------  AudioPolicyService::SensorPrivacyService implementation ----------
+
+AudioPolicyService::SensorPrivacyPolicy::SensorPrivacyPolicy(wp<AudioPolicyService> service)
+    : mService(std::move(service)) {
+    setMinSchedulerPolicy(SCHED_NORMAL, ANDROID_PRIORITY_AUDIO);
+    setInheritRt(true);
+}
+
 void AudioPolicyService::SensorPrivacyPolicy::registerSelf() {
     SensorPrivacyManager spm;
     mSensorPrivacyEnabled = spm.isSensorPrivacyEnabled();
@@ -1956,12 +2006,14 @@ bool AudioPolicyService::AudioCommandThread::threadLoop()
                     } break;
                 case UPDATE_AUDIOPORT_LIST: {
                     ALOGV("AudioCommandThread() processing update audio port list");
+                    AudioPortListData *data =
+                            static_cast<AudioPortListData *>(command->mParam.get());
                     svc = mService.promote();
                     if (svc == 0) {
                         break;
                     }
                     ul.unlock();
-                    svc->doOnAudioPortListUpdate();
+                    svc->doOnAudioPortListUpdate(data->mType);
                     ul.lock();
                     }break;
                 case UPDATE_AUDIOPATCH_LIST: {
@@ -2312,9 +2364,11 @@ status_t AudioPolicyService::AudioCommandThread::releaseAudioPatchCommand(audio_
     return sendCommand(command, delayMs);
 }
 
-void AudioPolicyService::AudioCommandThread::updateAudioPortListCommand()
+void AudioPolicyService::AudioCommandThread::updateAudioPortListCommand(audio_port_type_t type)
 {
-    auto command = sp<AudioCommand>::make(UPDATE_AUDIOPORT_LIST, false, nullptr);
+    auto data = sp<AudioPortListData>::make();
+    data->mType = type;
+    auto command = sp<AudioCommand>::make(UPDATE_AUDIOPORT_LIST, false, data);
     ALOGV("AudioCommandThread() adding update audio port list");
     sendCommand(command);
 }

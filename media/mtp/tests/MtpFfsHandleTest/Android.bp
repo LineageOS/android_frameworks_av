@@ -34,9 +34,4 @@ cc_test {
         "server_configurable_flags",
         "android.hardware.usb.flags-aconfig-cc-lib",
     ],
-    cflags: [
-        "-Wall",
-        "-Wextra",
-        "-Werror",
-    ],
 }

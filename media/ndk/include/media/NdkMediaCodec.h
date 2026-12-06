@@ -176,97 +176,76 @@ typedef void (*AMediaCodecOnFrameRendered)(
  * Create codec by name. Use this if you know the exact codec you want to use.
  * When configuring, you will need to specify whether to use the codec as an
  * encoder or decoder.
- *
- * Available since API level 21.
  */
-AMediaCodec* AMediaCodec_createCodecByName(const char *name) __INTRODUCED_IN(21);
+AMediaCodec* AMediaCodec_createCodecByName(const char *name);
 
 /**
  * Create codec by mime type. Most applications will use this, specifying a
  * mime type obtained from media extractor.
- *
- * Available since API level 21.
  */
-AMediaCodec* AMediaCodec_createDecoderByType(const char *mime_type) __INTRODUCED_IN(21);
+AMediaCodec* AMediaCodec_createDecoderByType(const char *mime_type);
 
 /**
  * Create encoder by name.
- *
- * Available since API level 21.
  */
-AMediaCodec* AMediaCodec_createEncoderByType(const char *mime_type) __INTRODUCED_IN(21);
+AMediaCodec* AMediaCodec_createEncoderByType(const char *mime_type);
 
 /**
  * Delete the codec and free its resources.
- *
- * Available since API level 21.
  */
-media_status_t AMediaCodec_delete(AMediaCodec*) __INTRODUCED_IN(21);
+media_status_t AMediaCodec_delete(AMediaCodec*);
 
 /**
  * Configure the codec. For decoding you would typically get the format from an extractor.
- *
- * Available since API level 21.
  */
 media_status_t AMediaCodec_configure(
         AMediaCodec*,
         const AMediaFormat* format,
         ANativeWindow* surface,
         AMediaCrypto *crypto,
-        uint32_t flags) __INTRODUCED_IN(21);
+        uint32_t flags);
 
 /**
  * Start the codec. A codec must be configured before it can be started, and must be started
  * before buffers can be sent to it.
- *
- * Available since API level 21.
  */
-media_status_t AMediaCodec_start(AMediaCodec*) __INTRODUCED_IN(21);
+media_status_t AMediaCodec_start(AMediaCodec*);
 
 /**
  * Stop the codec.
- *
- * Available since API level 21.
  */
-media_status_t AMediaCodec_stop(AMediaCodec*) __INTRODUCED_IN(21);
+media_status_t AMediaCodec_stop(AMediaCodec*);
 
 /*
  * Flush the codec's input and output. All indices previously returned from calls to
  * AMediaCodec_dequeueInputBuffer and AMediaCodec_dequeueOutputBuffer become invalid.
- *
- * Available since API level 21.
  */
-media_status_t AMediaCodec_flush(AMediaCodec*) __INTRODUCED_IN(21);
+media_status_t AMediaCodec_flush(AMediaCodec*);
 
 /**
  * Get an input buffer. The specified buffer index must have been previously obtained from
  * dequeueInputBuffer, and not yet queued.
- *
- * Available since API level 21.
  */
-uint8_t* AMediaCodec_getInputBuffer(AMediaCodec*, size_t idx, size_t *out_size) __INTRODUCED_IN(21);
+uint8_t* AMediaCodec_getInputBuffer(AMediaCodec*, size_t idx, size_t *out_size);
 
 /**
  * Get an output buffer. The specified buffer index must have been previously obtained from
  * dequeueOutputBuffer, and not yet queued.
  *
- * Available since API level 21.
  * <p>
  * At or before API level 35, the out_size returned was invalid, and instead the
  * size returned in the AMediaCodecBufferInfo struct from
  * AMediaCodec_dequeueOutputBuffer() should be used. After API
  * level 35, this API returns the correct output buffer size as well.
  */
-uint8_t* AMediaCodec_getOutputBuffer(AMediaCodec*, size_t idx, size_t *out_size) __INTRODUCED_IN(21);
+uint8_t* AMediaCodec_getOutputBuffer(AMediaCodec*, size_t idx, size_t *out_size);
 
 /**
  * Get the index of the next available input buffer. An app will typically use this with
  * getInputBuffer() to get a pointer to the buffer, then copy the data to be encoded or decoded
  * into the buffer before passing it to the codec.
- *
- * Available since API level 21.
  */
-ssize_t AMediaCodec_dequeueInputBuffer(AMediaCodec*, int64_t timeoutUs) __INTRODUCED_IN(21);
+ssize_t AMediaCodec_dequeueInputBuffer(AMediaCodec*, int64_t timeoutUs);
 
 /*
  * __USE_FILE_OFFSET64 changes the type of off_t in LP32, which changes the ABI
@@ -294,22 +273,18 @@ static_assert(sizeof(_off_t_compat) == sizeof(long),
 
 /**
  * Send the specified buffer to the codec for processing.
- *
- * Available since API level 21.
  */
 media_status_t AMediaCodec_queueInputBuffer(AMediaCodec*, size_t idx,
                                             _off_t_compat offset, size_t size,
-                                            uint64_t time, uint32_t flags) __INTRODUCED_IN(21);
+                                            uint64_t time, uint32_t flags);
 
 /**
  * Send the specified buffer to the codec for processing.
- *
- * Available since API level 21.
  */
 media_status_t AMediaCodec_queueSecureInputBuffer(AMediaCodec*, size_t idx,
                                                   _off_t_compat offset,
                                                   AMediaCodecCryptoInfo*,
-                                                  uint64_t time, uint32_t flags) __INTRODUCED_IN(21);
+                                                  uint64_t time, uint32_t flags);
 
 #undef _off_t_compat
 
@@ -317,7 +292,6 @@ media_status_t AMediaCodec_queueSecureInputBuffer(AMediaCodec*, size_t idx,
  * Get the index of the next available buffer of processed data along with the
  * metadata associated with it.
  *
- * Available since API level 21.
  * <p>
  * At or before API level 35, the offset in the AMediaCodecBufferInfo struct
  * was invalid and should be ignored; however, at the same time
@@ -326,24 +300,20 @@ media_status_t AMediaCodec_queueSecureInputBuffer(AMediaCodec*, size_t idx,
  * buffer size can also be obtained from the AMediaCodec_getOutputBuffer() call.
  */
 ssize_t AMediaCodec_dequeueOutputBuffer(AMediaCodec*, AMediaCodecBufferInfo *info,
-        int64_t timeoutUs) __INTRODUCED_IN(21);
+        int64_t timeoutUs);
 
 /**
  * Returns the format of the codec's output.
  * The caller must free the returned format.
- *
- * Available since API level 21.
  */
-AMediaFormat* AMediaCodec_getOutputFormat(AMediaCodec*) __INTRODUCED_IN(21);
+AMediaFormat* AMediaCodec_getOutputFormat(AMediaCodec*);
 
 /**
  * If you are done with a buffer, use this call to return the buffer to
  * the codec. If you previously specified a surface when configuring this
  * video decoder you can optionally render the buffer.
- *
- * Available since API level 21.
  */
-media_status_t AMediaCodec_releaseOutputBuffer(AMediaCodec*, size_t idx, bool render) __INTRODUCED_IN(21);
+media_status_t AMediaCodec_releaseOutputBuffer(AMediaCodec*, size_t idx, bool render);
 
 /**
  * Dynamically sets the output surface of a codec.
@@ -366,11 +336,9 @@ media_status_t AMediaCodec_setOutputSurface(AMediaCodec*, ANativeWindow* surface
  * this call will simply return the buffer to the codec.
  *
  * For more details, see the Java documentation for MediaCodec.releaseOutputBuffer.
- *
- * Available since API level 21.
  */
 media_status_t AMediaCodec_releaseOutputBufferAtTime(
-        AMediaCodec *mData, size_t idx, int64_t timestampNs) __INTRODUCED_IN(21);
+        AMediaCodec *mData, size_t idx, int64_t timestampNs);
 
 /**
  * Creates a Surface that can be used as the input to encoder, in place of input buffers
@@ -604,8 +572,6 @@ typedef struct {
  * numBytesOfClearData can be null to indicate that all data is encrypted.
  * This information encapsulates per-sample metadata as outlined in
  * ISO/IEC FDIS 23001-7:2011 "Common encryption in ISO base media file format files".
- *
- * Available since API level 21.
  */
 AMediaCodecCryptoInfo *AMediaCodecCryptoInfo_new(
         int numsubsamples,
@@ -613,15 +579,13 @@ AMediaCodecCryptoInfo *AMediaCodecCryptoInfo_new(
         uint8_t iv[16],
         cryptoinfo_mode_t mode,
         size_t *clearbytes,
-        size_t *encryptedbytes) __INTRODUCED_IN(21);
+        size_t *encryptedbytes);
 
 /**
  * Delete an AMediaCodecCryptoInfo created previously with AMediaCodecCryptoInfo_new, or
  * obtained from AMediaExtractor.
- *
- * Available since API level 21.
  */
-media_status_t AMediaCodecCryptoInfo_delete(AMediaCodecCryptoInfo*) __INTRODUCED_IN(21);
+media_status_t AMediaCodecCryptoInfo_delete(AMediaCodecCryptoInfo*);
 
 /**
  * Set the crypto pattern on an AMediaCryptoInfo object.
@@ -634,46 +598,34 @@ void AMediaCodecCryptoInfo_setPattern(
 
 /**
  * The number of subsamples that make up the buffer's contents.
- *
- * Available since API level 21.
  */
-size_t AMediaCodecCryptoInfo_getNumSubSamples(AMediaCodecCryptoInfo*) __INTRODUCED_IN(21);
+size_t AMediaCodecCryptoInfo_getNumSubSamples(AMediaCodecCryptoInfo*);
 
 /**
  * A 16-byte opaque key.
- *
- * Available since API level 21.
  */
-media_status_t AMediaCodecCryptoInfo_getKey(AMediaCodecCryptoInfo*, uint8_t *dst) __INTRODUCED_IN(21);
+media_status_t AMediaCodecCryptoInfo_getKey(AMediaCodecCryptoInfo*, uint8_t *dst);
 
 /**
  * A 16-byte initialization vector.
- *
- * Available since API level 21.
  */
-media_status_t AMediaCodecCryptoInfo_getIV(AMediaCodecCryptoInfo*, uint8_t *dst) __INTRODUCED_IN(21);
+media_status_t AMediaCodecCryptoInfo_getIV(AMediaCodecCryptoInfo*, uint8_t *dst);
 
 /**
  * The type of encryption that has been applied,
  * one of AMEDIACODECRYPTOINFO_MODE_CLEAR or AMEDIACODECRYPTOINFO_MODE_AES_CTR.
- *
- * Available since API level 21.
  */
-cryptoinfo_mode_t AMediaCodecCryptoInfo_getMode(AMediaCodecCryptoInfo*) __INTRODUCED_IN(21);
+cryptoinfo_mode_t AMediaCodecCryptoInfo_getMode(AMediaCodecCryptoInfo*);
 
 /**
  * The number of leading unencrypted bytes in each subsample.
- *
- * Available since API level 21.
  */
-media_status_t AMediaCodecCryptoInfo_getClearBytes(AMediaCodecCryptoInfo*, size_t *dst) __INTRODUCED_IN(21);
+media_status_t AMediaCodecCryptoInfo_getClearBytes(AMediaCodecCryptoInfo*, size_t *dst);
 
 /**
  * The number of trailing encrypted bytes in each subsample.
- *
- * Available since API level 21.
  */
-media_status_t AMediaCodecCryptoInfo_getEncryptedBytes(AMediaCodecCryptoInfo*, size_t *dst) __INTRODUCED_IN(21);
+media_status_t AMediaCodecCryptoInfo_getEncryptedBytes(AMediaCodecCryptoInfo*, size_t *dst);
 
 extern const char* AMEDIACODEC_KEY_HDR10_PLUS_INFO __INTRODUCED_IN(31);
 extern const char* AMEDIACODEC_KEY_LOW_LATENCY __INTRODUCED_IN(31);

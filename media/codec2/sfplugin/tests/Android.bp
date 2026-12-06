@@ -46,11 +46,6 @@ cc_test {
         "libcodec2_hidl@1.0",
         "libstagefright_bufferpool@2.0",
     ],
-
-    cflags: [
-        "-Werror",
-        "-Wall",
-    ],
 }
 
 cc_test {
@@ -77,10 +72,5 @@ cc_test {
         "libstagefright",
         "libstagefright_foundation",
         "libutils",
-    ],
-
-    cflags: [
-        "-Werror",
-        "-Wall",
     ],
 }

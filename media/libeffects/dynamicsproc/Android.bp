@@ -50,8 +50,6 @@ cc_defaults {
         "libeigen",
     ],
     cflags: [
-        "-Wall",
-        "-Werror",
         "-Wthread-safety",
     ],
     relative_install_path: "soundfx",
@@ -73,27 +71,5 @@ cc_library_shared {
     cflags: [
         "-O2",
         "-fvisibility=hidden",
-    ],
-}
-
-cc_library_shared {
-    name: "libdynamicsprocessingaidl",
-
-    srcs: [
-        "aidl/DynamicsProcessing.cpp",
-        "aidl/DynamicsProcessingContext.cpp",
-    ],
-
-    defaults: [
-        "aidlaudioeffectservice_defaults",
-        "dynamicsprocessingdefaults",
-    ],
-
-    static_libs: [
-        "libaudioaidlranges",
-    ],
-
-    visibility: [
-        "//hardware/interfaces/audio/aidl/default:__subpackages__",
     ],
 }

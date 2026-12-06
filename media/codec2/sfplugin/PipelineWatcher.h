@@ -26,8 +26,22 @@
 namespace android {
 
 /**
- * PipelineWatcher watches the pipeline and infers the status of work items from
- * events.
+ * @brief Pipeline monitor tracking processing latencies, active load stats, and work
+ * cycles in Codec2 components.
+ *
+ * PipelineWatcher plays a critical role in lock-free execution path planning inside
+ * @c CCodecBufferChannel. By measuring real-time frame progress against the configured
+ * latency constraints, it determines when the pipeline is at maximum capability load,
+ * safely scheduling incoming frame feeds.
+ *
+ * It acts on four core latency metrics:
+ * - **Input Delay (Input Buffer Lag):** Initial frame count buffered to resolve B-frame
+ *   reordering dependencies.
+ * - **Pipeline Delay (Hardware Mid-flight Lag):** Active operational steps running on
+ *   the decoder hardware loops.
+ * - **Output Delay (Display Lag):** Output segments buffered to satisfy window swap chains.
+ * - **Smoothness Factor:** Safety scheduling buffer pad preventing starvation under
+ *   sudden load changes.
  */
 class PipelineWatcher {
 public:
@@ -107,9 +121,14 @@ public:
     void flush();
 
     /**
-     * \return  true  if pipeline does not need more work items to proceed
-     *                smoothly, considering delays and smoothness factor;
-     *          false otherwise.
+     * @brief Checks if the active processing load has hit the safe capacity limits of the system.
+     *
+     * CCodecBufferChannel queries this state before pushing new frame requests to the HAL driver.
+     * When @c pipelineFull() returns true, the feed is temporarily throttled to prevent
+     * memory page exhaustion and buffer pool starvations.
+     *
+     * @return true if the number of in-flight frames meets or exceeds total delay
+     *         capacities; false otherwise.
      */
     bool pipelineFull() const;
 

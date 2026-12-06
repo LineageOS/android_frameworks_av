@@ -328,6 +328,39 @@ size_t AudioOutputDescriptor::sameExclusivePreferredDevicesCount() const
     return count;
 }
 
+bool AudioOutputDescriptor::isLastActiveClientWithPreferredDevice(
+        const sp<TrackClientDescriptor>& client) const
+{
+    if (client == nullptr || !client->hasPreferredDevice()) {
+        return false;
+    }
+    ALOGV("%s: checking client %p, preferredDevice %d",
+          __func__, client.get(), client->preferredDeviceId());
+    if (client->isPreferredDeviceForExclusiveUse()) {
+        // For exclusive-use preferred devices, the client is the last active client if:
+        // - sameExclusivePreferredDevicesCount() returns less than 2 (meaning this is the
+        //   only active exclusive preferred device client on the output).
+        return sameExclusivePreferredDevicesCount() < 2;
+    } else {
+        // For standard shared preferred devices, the client is the last active client if:
+        // - there is no other active client on this output sharing the same preferred device.
+        for (const auto &activeClient : getClientIterable()) {
+            ALOGV("%s: client loop: activeClient %p, active %d, hasPref %d, prefDevice %d",
+                  __func__, activeClient.get(), activeClient->active(),
+                  activeClient->hasPreferredDevice(), activeClient->preferredDeviceId());
+            if (activeClient->active() && activeClient != client &&
+                    activeClient->hasPreferredDevice() &&
+                    activeClient->preferredDeviceId() == client->preferredDeviceId()) {
+                ALOGV("%s: found matching client %p, returning false",
+                      __func__, activeClient.get());
+                return false;
+            }
+        }
+        ALOGV("%s: no matching client found, returning true", __func__);
+        return true;
+    }
+}
+
 bool AudioOutputDescriptor::isAnyActive(VolumeSource volumeSourceToIgnore) const
 {
     return std::find_if(begin(mActiveClients), end(mActiveClients),

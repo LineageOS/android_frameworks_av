@@ -31,7 +31,6 @@
 #include <EngineConfig.h>
 #include <policy.h>
 #include <AudioIODescriptorInterface.h>
-#include <com_android_media_audioserver.h>
 #include <media/AudioContainers.h>
 
 #include <media/TypeConverter.h>
@@ -499,20 +498,18 @@ DeviceVector Engine::getDevicesForProductStrategy(product_strategy_t ps) const
         }
     }
 
-    if (com::android::media::audioserver::cap_engine_preferred_device_improvement()) {
-        // If the devices contains Bluetooth type(i.e A2DP or BLE) and SCO is active
-        // then replace them by SCO output.
-        auto selectedA2dpDevices =
-                selectedDevices.getDevicesFromTypes(getAudioDeviceOutAllA2dpSet());
-        auto selectedBleDevices = selectedDevices.getDevicesFromTypes(getAudioDeviceOutAllBleSet());
-        if (isBtScoActive(availableOutputDevices) &&
-            (!selectedA2dpDevices.isEmpty() || !selectedBleDevices.isEmpty())) {
-            selectedDevices.remove(selectedA2dpDevices);
-            selectedDevices.remove(selectedBleDevices);
-            // This won't be empty because isBtScoActive() made sure SCO exists.
-            selectedDevices.add(
-                availableOutputDevices.getDevicesFromTypes(getAudioDeviceOutAllScoSet()));
-        }
+    // If the devices contains Bluetooth type(i.e A2DP or BLE) and SCO is active
+    // then replace them by SCO output.
+    auto selectedA2dpDevices =
+            selectedDevices.getDevicesFromTypes(getAudioDeviceOutAllA2dpSet());
+    auto selectedBleDevices = selectedDevices.getDevicesFromTypes(getAudioDeviceOutAllBleSet());
+    if (isBtScoActive(availableOutputDevices) &&
+        (!selectedA2dpDevices.isEmpty() || !selectedBleDevices.isEmpty())) {
+        selectedDevices.remove(selectedA2dpDevices);
+        selectedDevices.remove(selectedBleDevices);
+        // This won't be empty because isBtScoActive() made sure SCO exists.
+        selectedDevices.add(
+            availableOutputDevices.getDevicesFromTypes(getAudioDeviceOutAllScoSet()));
     }
     return selectedDevices;
 }
@@ -601,16 +598,14 @@ sp<DeviceDescriptor> Engine::getInputDeviceForAttributes(const audio_attributes_
         return device;
     }
 
-    if (com::android::media::audioserver::cap_engine_preferred_device_improvement()) {
-        // Use the preferred device for the input source if it is available.
-        DeviceVector preferredInputDevices =
-                getPreferredAvailableDevicesForInputSource(availableInputDevices, attr.source);
-        if (!preferredInputDevices.isEmpty()) {
-            // Currently, only support single device for input. The public JAVA API also only
-            // support setting single device as preferred device. In that case, returning the
-            // first device is OK here.
-            return preferredInputDevices[0];
-        }
+    // Use the preferred device for the input source if it is available.
+    DeviceVector preferredInputDevices =
+            getPreferredAvailableDevicesForInputSource(availableInputDevices, attr.source);
+    if (!preferredInputDevices.isEmpty()) {
+        // Currently, only support single device for input. The public JAVA API also only
+        // support setting single device as preferred device. In that case, returning the
+        // first device is OK here.
+        return preferredInputDevices[0];
     }
 
     audio_devices_t deviceType = getPropertyForKey<audio_devices_t, audio_source_t>(attr.source);

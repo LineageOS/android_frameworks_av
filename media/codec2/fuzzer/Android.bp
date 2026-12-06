@@ -33,11 +33,6 @@ cc_defaults {
     srcs: [
         "C2Fuzzer.cpp",
     ],
-
-    cflags: [
-        "-Wall",
-        "-Werror",
-    ],
 }
 
 cc_defaults {
@@ -82,8 +77,6 @@ cc_fuzz {
     name: "C2FuzzerAvcDec",
     defaults: [
         "C2Fuzzer-defaults-shipped",
-        //TODO: b/485868924
-        "no_bti",
     ],
 
     cflags: [
@@ -100,8 +93,6 @@ cc_fuzz {
     name: "C2FuzzerHevcDec",
     defaults: [
         "C2Fuzzer-defaults-shipped",
-        //TODO: b/485868924
-        "no_bti",
     ],
 
     cflags: [
@@ -112,14 +103,14 @@ cc_fuzz {
         "libhevcdec",
         "libcodec2_soft_hevcdec",
     ],
+
+    shared_libs: ["android.media.swcodec.flags-aconfig-cc"],
 }
 
 cc_fuzz {
     name: "C2FuzzerMpeg2Dec",
     defaults: [
         "C2Fuzzer-defaults-shipped",
-        //TODO: b/485868924
-        "no_bti",
     ],
 
     cflags: [
@@ -346,6 +337,7 @@ cc_fuzz {
     ],
 
     static_libs: [
+        "libstagefright_mp3dec_sandboxed",
         "libstagefright_mp3dec",
         "libcodec2_soft_mp3dec",
     ],

@@ -89,6 +89,12 @@ status_t aidl2legacy_AudioHwModule_HwModule(const media::AudioHwModule& aidl,
         // Since audio_port_v7 lacks some fields, for example, 'maxOpen/ActiveCount',
         // replace the converted data with the actual data from the HAL.
         fwPort.hal = aidlPort;
+        for (size_t i = 0; i < fwPort.hal.profiles.size(); ++i) {
+            fwPort.sys.profiles[i].isDynamicFormat = fwPort.hal.profiles[i].format ==
+                    media::audio::common::AudioFormatDescription{};
+            fwPort.sys.profiles[i].isDynamicChannels = fwPort.hal.profiles[i].channelMasks.empty();
+            fwPort.sys.profiles[i].isDynamicRate = fwPort.hal.profiles[i].sampleRates.empty();
+        }
         if (aidlPort.ext.getTag() == AudioPortExt::mix) {
             auto mixPort = sp<IOProfile>::make("", AUDIO_PORT_ROLE_NONE);
             RETURN_STATUS_IF_ERROR(mixPort->readFromParcelable(fwPort));

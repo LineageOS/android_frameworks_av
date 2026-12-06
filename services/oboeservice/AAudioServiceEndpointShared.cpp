@@ -33,6 +33,7 @@
 #include "AAudioServiceStreamMMAP.h"
 #include "AAudioMixer.h"
 #include "AAudioService.h"
+#include <binder/IPCThreadState.h>
 
 using namespace android;
 using namespace aaudio;
@@ -93,8 +94,10 @@ aaudio_result_t AAudioServiceEndpointShared::open(const aaudio::AAudioStreamRequ
 }
 
 void AAudioServiceEndpointShared::close() {
+    const int64_t token = IPCThreadState::self()->clearCallingIdentity();
     stopSharingThread();
     getStreamInternal()->safeReleaseClose();
+    IPCThreadState::self()->restoreCallingIdentity(token);
 }
 
 // Glue between C and C++ callbacks.
@@ -149,6 +152,7 @@ aaudio_result_t AAudioServiceEndpointShared::startStream(
         audio_port_handle_t clientHandle)
         NO_THREAD_SAFETY_ANALYSIS {
     aaudio_result_t result = AAUDIO_OK;
+    const int64_t token = IPCThreadState::self()->clearCallingIdentity();
 
     {
         std::lock_guard<std::mutex> lock(mLockStreams);
@@ -176,11 +180,13 @@ aaudio_result_t AAudioServiceEndpointShared::startStream(
         }
     }
 
+    IPCThreadState::self()->restoreCallingIdentity(token);
     return result;
 }
 
 aaudio_result_t AAudioServiceEndpointShared::stopStream(
         sp<AAudioServiceStreamBase> /*sharedStream*/, audio_port_handle_t clientHandle) {
+    const int64_t token = IPCThreadState::self()->clearCallingIdentity();
     // Ignore result.
     (void) getStreamInternal()->stopClient(clientHandle);
 
@@ -188,18 +194,28 @@ aaudio_result_t AAudioServiceEndpointShared::stopStream(
         stopSharingThread(); // the sharing thread locks mLockStreams
         getStreamInternal()->systemStopFromApp();
     }
+    IPCThreadState::self()->restoreCallingIdentity(token);
     return AAUDIO_OK;
 }
 
 aaudio_result_t AAudioServiceEndpointShared::createClient(const android::AudioClient& client,
                                                           const audio_attributes_t& attr,
                                                           audio_port_handle_t* clientHandle,
-                                                          audio_io_handle_t* ioHandle) {
-    return getStreamInternal()->createClient(client, attr, clientHandle, ioHandle);
+                                                          audio_io_handle_t* ioHandle,
+                                                          android::media::SharedFileRegion*
+                                                                  sharedFileRegion) {
+    const int64_t token = IPCThreadState::self()->clearCallingIdentity();
+    aaudio_result_t result = getStreamInternal()->createClient(client, attr, clientHandle, ioHandle,
+                                             sharedFileRegion);
+    IPCThreadState::self()->restoreCallingIdentity(token);
+    return result;
 }
 
 aaudio_result_t AAudioServiceEndpointShared::releaseClient(audio_port_handle_t clientHandle) {
-    return getStreamInternal()->releaseClient(clientHandle);
+    const int64_t token = IPCThreadState::self()->clearCallingIdentity();
+    aaudio_result_t result = getStreamInternal()->releaseClient(clientHandle);
+    IPCThreadState::self()->restoreCallingIdentity(token);
+    return result;
 }
 
 // Get timestamp that was written by the real-time service thread, eg. mixer.

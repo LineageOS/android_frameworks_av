@@ -20,6 +20,7 @@
 // go/keep-sorted start
 #include <aaudio/AAudio.h>
 #include <aaudio/BnAAudioClientCallback.h>
+#include <android/media/SharedFileRegion.h>
 #include <core/AudioStream.h>
 #include <media/AudioSystem.h>
 #include <utility/AudioClock.h>
@@ -92,7 +93,8 @@ public:
     aaudio_result_t createClient(const android::AudioClient& client,
                                  const audio_attributes_t& attr,
                                  audio_port_handle_t* clientHandle,
-                                 audio_io_handle_t* ioHandle);
+                                 audio_io_handle_t* ioHandle,
+                                 android::media::SharedFileRegion* sharedFileRegion);
 
     aaudio_result_t startClient(audio_port_handle_t clientHandle);
 

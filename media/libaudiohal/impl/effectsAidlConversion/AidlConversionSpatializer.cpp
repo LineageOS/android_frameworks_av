@@ -246,6 +246,28 @@ status_t AidlConversionSpatializer::getParameter(EffectParamWriter& param) {
                 }
                 return OK;
             }
+            case SPATIALIZER_PARAM_SPATIALIZED_CHANNEL_MASKS: {
+                Parameter aidlParam;
+                Parameter::Id id = MAKE_SPECIFIC_PARAMETER_ID(
+                        Spatializer, spatializerTag, Spatializer::spatializedChannelLayout);
+                RETURN_STATUS_IF_ERROR(
+                        statusTFromBinderStatus(mEffect->getParameter(id, &aidlParam)));
+                const auto& spatializedLayouts = VALUE_OR_RETURN_STATUS(
+                        GET_PARAMETER_SPECIFIC_FIELD(aidlParam, Spatializer, spatializer,
+                                                     Spatializer::spatializedChannelLayout,
+                                                     std::vector<AudioChannelLayout>));
+                // first uint32_t is the number of channel masks followed by the corresponding
+                // number of audio_channel_mask_t as defined in effect_spatializer.h
+                const uint32_t num = spatializedLayouts.size();
+                RETURN_STATUS_IF_ERROR(param.writeToValue(&num));
+                for (const auto& layout : spatializedLayouts) {
+                    audio_channel_mask_t mask = VALUE_OR_RETURN_STATUS(
+                            ::aidl::android::aidl2legacy_AudioChannelLayout_audio_channel_mask_t(
+                                    layout, false /* isInput */));
+                    RETURN_STATUS_IF_ERROR(param.writeToValue(&mask));
+                }
+                return OK;
+            }
             case SPATIALIZER_PARAM_SUPPORTED_SPATIALIZATION_MODES: {
                 std::vector<Spatialization::Mode> modes;
                 for (const auto mode : ::ndk::enum_range<Spatialization::Mode>()) {

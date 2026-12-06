@@ -1324,7 +1324,7 @@ TEST_F(C2ParamTest, ParamOpsTest) {
         EXPECT_TRUE(inp1 == inp2);
         EXPECT_TRUE(outp1 == outp2);
         EXPECT_TRUE(binp1 == boutp1);
-        EXPECT_TRUE(binp2 != boutp2);
+        EXPECT_TRUE(static_cast<const C2Param&>(binp2) != static_cast<const C2Param&>(boutp2));
 
         EXPECT_TRUE(inp1 != binp1);
         binp1.mNumber = 100;
@@ -1558,7 +1558,7 @@ TEST_F(C2ParamTest, ParamOpsTest) {
         EXPECT_TRUE(ins1 == ins2);
         EXPECT_TRUE(outs1 == outs2);
         EXPECT_TRUE(bins1 == bouts1);
-        EXPECT_TRUE(bins2 != bouts2);
+        EXPECT_TRUE(static_cast<const C2Param&>(bins2) != static_cast<const C2Param&>(bouts2));
 
         EXPECT_TRUE(ins1 != bins1);
         bins1.mNumber = 100;
@@ -1920,7 +1920,7 @@ TEST_F(C2ParamTest, FlexParamOpsTest) {
         EXPECT_TRUE(*inp1 == *inp2);
         EXPECT_TRUE(*outp1 == *outp2);
         EXPECT_TRUE(*binp1 == *boutp1);
-        EXPECT_TRUE(*binp2 != *boutp2);
+        EXPECT_TRUE(static_cast<const C2Param&>(*binp2) != static_cast<const C2Param&>(*boutp2));
 
         EXPECT_TRUE(*inp1 != *binp1);
         binp1->m.mNumbers[0] = 100;
@@ -2153,7 +2153,7 @@ TEST_F(C2ParamTest, FlexParamOpsTest) {
         EXPECT_TRUE(*ins1 == *ins2);
         EXPECT_TRUE(*outs1 == *outs2);
         EXPECT_TRUE(*bins1 == *bouts1);
-        EXPECT_TRUE(*bins2 != *bouts2);
+        EXPECT_TRUE(static_cast<const C2Param&>(*bins2) != static_cast<const C2Param&>(*bouts2));
 
         EXPECT_TRUE(*ins1 != *bins1);
         bins1->m.mNumbers[0] = 100;

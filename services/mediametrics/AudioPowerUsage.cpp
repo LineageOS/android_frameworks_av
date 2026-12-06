@@ -18,16 +18,20 @@
 #define LOG_TAG "AudioPowerUsage"
 #include <utils/Log.h>
 
+// keep-sorted start
+#include <android-base/strings.h>
 #include <audio_utils/StringUtils.h>
 #include <audio_utils/clock.h>
 #include <cutils/properties.h>
+#include <map>
 #include <media/TypeConverter.h>
+#include <sstream>
 #include <stats_media_metrics.h>
+#include <string>
 #include <sys/timerfd.h>
 #include <system/audio.h>
-#include <map>
-#include <sstream>
-#include <string>
+// keep-sorted end
+
 #include "AudioAnalytics.h"
 #include "MediaMetricsService.h"
 #include "StringUtils.h"
@@ -600,6 +604,86 @@ std::pair<std::string, int32_t> AudioPowerUsage::dump(int limit) const {
         slot++;
     }
     return { ss.str(), slot };
+}
+
+void AudioPowerUsage::checkVolumeIndex(const std::shared_ptr<const mediametrics::Item>& item) {
+    if (mDisabled) return;
+
+    const std::string key = item->getKey();
+    std::vector<std::string> parts = android::base::Split(key, ".");
+
+    if (parts.size() != 4) {
+        ALOGW("%s: invalid key %s", __func__, key.c_str());
+        return;
+    }
+
+    const std::string& streamType = parts[2];
+    const std::string& device = parts[3];
+
+    int32_t index = 0;
+    int32_t maxIndex = 0;
+    if (!item->getInt32("index", &index)) return;
+    if (!item->getInt32("maxIndex", &maxIndex)) return;
+
+    int64_t currentGeneration = 0;
+    std::string compositeKey = streamType + ":" + device;
+    {
+        std::lock_guard<std::mutex> l(mLock);
+        auto& state = mPendingVolumeLogs[compositeKey];
+        state.index = index;
+        state.maxIndex = maxIndex;
+        state.device = device;
+        state.generation++;
+        currentGeneration = state.generation;
+    }
+
+    mAudioAnalytics->mTimedAction.postIn(
+        std::chrono::seconds(1),
+        [this, streamType, compositeKey, currentGeneration]() {
+            VolumeIndexState logState;
+            bool found = false;
+            {
+                std::lock_guard<std::mutex> l(mLock);
+                auto it = mPendingVolumeLogs.find(compositeKey);
+                if (it != mPendingVolumeLogs.end() && it->second.generation == currentGeneration) {
+                    logState = it->second;
+                    found = true;
+                    mPendingVolumeLogs.erase(it);
+                }
+            }
+            if (found) {
+                std::stringstream log;
+                log << " { mediametrics_audio_volume_index_changed:"
+                    << " stream_type:" << streamType
+                    << " device:" << logState.device
+                    << " index:" << logState.index
+                    << " max_index:" << logState.maxIndex << " }";
+                mStatsdLog->log(stats::media_metrics::AUDIO_POWER_USAGE_DATA_REPORTED, log.str());
+
+                // Map stream type string to enum
+                std::string streamTypeStr = streamType;
+                if (streamTypeStr.rfind("STREAM_", 0) == 0) {
+                    streamTypeStr = "AUDIO_" + streamTypeStr;
+                }
+                audio_stream_type_t streamTypeEnum = AUDIO_STREAM_DEFAULT;
+                StreamTypeConverter::fromString(streamTypeStr, streamTypeEnum);
+
+                int32_t deviceInt = 0;
+                deviceFromString(logState.device, deviceInt);
+
+                if (__builtin_available(android 33, *)) {
+                    int result = stats::media_metrics::stats_write(
+                        stats::media_metrics::AUDIO_VOLUME_INDEX_CHANGED,
+                        (int32_t)streamTypeEnum,
+                        deviceInt,
+                        logState.index,
+                        logState.maxIndex
+                    );
+                    ALOGV("%s: stats_write AUDIO_VOLUME_INDEX_CHANGED returned %d", __func__, result);
+                }
+            }
+        }
+    );
 }
 
 } // namespace android::mediametrics

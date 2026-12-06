@@ -139,6 +139,14 @@ interface IResourceManagerService {
     void reclaimResourcesFromClientsPendingRemoval(int pid);
 
     /**
+     * Set a binder handle for a client.
+     *
+     * @param clientInfo info of the client.
+     * @param clientHandle binder handle of the client (e.g. IComponent for Codecs).
+     */
+    void setClientHandle(in ClientInfoParcel clientInfo, IBinder clientHandle);
+
+    /**
      * Notify that the client has been created.
      *
      * This call is made to collect the (concurrent) metrics about the

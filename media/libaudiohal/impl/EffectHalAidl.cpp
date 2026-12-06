@@ -68,6 +68,16 @@ using ::aidl::android::hardware::audio::effect::Parameter;
 using ::aidl::android::hardware::audio::effect::State;
 using ::aidl::android::media::audio::common::AudioDeviceDescription;
 
+#define RETURN_STATUS_UPDATE_STATE_IF_ERROR(exp)             \
+    ({                                                       \
+        auto _ret = (exp);                                   \
+        if (!errorIsOk(_ret)) {                              \
+            ALOGW("%s failed, updating state", __func__);    \
+            mConversion->updateCachedStateFromHal(__func__); \
+            return _ret;                                     \
+        }                                                    \
+    })
+
 namespace android {
 namespace effect {
 
@@ -185,13 +195,15 @@ status_t EffectHalAidl::setOutBuffer(const sp<EffectBufferHalInterface>& buffer)
 
 // write to input FMQ here, wait for statusMQ STATUS_OK, and read from output FMQ
 status_t EffectHalAidl::process() {
-    State state = State::INIT;
-    if (mConversion->isBypassing() || !mEffect->getState(&state).isOk() ||
+    State state = mConversion->getCachedState();
+    // The HAL can transition from DRAINING to IDLE autonomously after draining completes.
+    // Query the actual HAL state to avoid using a stale cached state.
+    if (state == State::DRAINING) {
+        mConversion->updateCachedStateFromHal(__func__);
+        state = mConversion->getCachedState();
+    }
+    if (mConversion->isBypassing() ||
         (state != State::PROCESSING && state != State::DRAINING)) {
-        ALOGI("%s skipping process because it's %s", mEffectName.c_str(),
-              mConversion->isBypassing()
-                      ? "bypassing"
-                      : aidl::android::hardware::audio::effect::toString(state).c_str());
         return -ENODATA;
     }
 
@@ -208,8 +220,9 @@ status_t EffectHalAidl::process() {
         return INVALID_OPERATION;
     }
 
-    RETURN_STATUS_IF_ERROR(waitHalStatusFmq(samplesWritten));
-    RETURN_STATUS_IF_ERROR(readFromHalOutputFmq(samplesWritten));
+    RETURN_STATUS_UPDATE_STATE_IF_ERROR(waitHalStatusFmq(samplesWritten));
+    RETURN_STATUS_UPDATE_STATE_IF_ERROR(readFromHalOutputFmq(samplesWritten));
+
     return OK;
 }
 

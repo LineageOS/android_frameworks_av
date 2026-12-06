@@ -25,6 +25,7 @@
 #include <android_media_audio.h>
 #include <binder/Enums.h>
 #include <com_android_media_audio.h>
+#include <cutils/ashmem.h>
 #include <cutils/properties.h>
 #include <error/expected_utils.h>
 #include <media/AidlConversion.h>
@@ -49,7 +50,7 @@ namespace audio_flags = android::media::audiopolicy;
 namespace android {
 using binder::Status;
 using aidl_utils::binderStatusFromStatusT;
-using android::media::audio::concurrent_audio_record_bypass_permission;
+using android::media::audio::concurrent_audio_record_bypass_permission_enforcement;
 using com::android::media::permission::NativePermissionController;
 using com::android::media::permission::PermissionEnum;
 using com::android::media::permission::PermissionEnum::ACCESS_ULTRASOUND;
@@ -183,12 +184,8 @@ Status AudioPolicyService::setDeviceConnectionState(
     ALOGV("setDeviceConnectionState()");
     audio_utils::lock_guard _l(mMutex);
     AutoCallerClear acc;
-    status_t status = mAudioPolicyManager->setDeviceConnectionState(
-            state, port, encodedFormat, deviceSwitch);
-    if (status == NO_ERROR) {
-        maybeCheckSpatializer_l();
-    }
-    return binderStatusFromStatusT(status);
+    return binderStatusFromStatusT(mAudioPolicyManager->setDeviceConnectionState(
+            state, port, encodedFormat, deviceSwitch));
 }
 
 Status AudioPolicyService::getDeviceConnectionState(const AudioDevice& deviceAidl,
@@ -233,13 +230,9 @@ Status AudioPolicyService::handleDeviceConfigChange(
     ALOGV("handleDeviceConfigChange()");
     audio_utils::lock_guard _l(mMutex);
     AutoCallerClear acc;
-    status_t status =  mAudioPolicyManager->handleDeviceConfigChange(
-            device, address.c_str(), deviceNameAidl.c_str(), encodedFormat);
 
-    if (status == NO_ERROR) {
-       maybeCheckSpatializer_l();
-    }
-    return binderStatusFromStatusT(status);
+    return binderStatusFromStatusT(mAudioPolicyManager->handleDeviceConfigChange(
+            device, address.c_str(), deviceNameAidl.c_str(), encodedFormat));
 }
 
 Status AudioPolicyService::setPhoneState(AudioMode stateAidl, int32_t uidAidl)
@@ -314,7 +307,6 @@ Status AudioPolicyService::setForceUse(media::AudioPolicyForceUse usageAidl,
     audio_utils::lock_guard _l(mMutex);
     AutoCallerClear acc;
     mAudioPolicyManager->setForceUse(usage, config);
-    maybeCheckSpatializer_l();
     return Status::ok();
 }
 
@@ -396,7 +388,7 @@ Status AudioPolicyService::getOutputForAttr(const media::audio::common::AudioAtt
     ALOGV("%s()", __func__);
     const auto captureRes =
             getPermissionProvider().doesUidPermitPlaybackCapture(attributionSource.uid);
-    if (!captureRes.ok()) {
+    if (!captureRes.has_value()) {
         ALOGE("%s Failed to get playback capture flag for %d due to %s", __func__,
               attributionSource.uid, captureRes.error().toString8().c_str());
     }
@@ -877,16 +869,10 @@ Status AudioPolicyService::getInputForAttr(const media::audio::common::AudioAttr
         inputSource = AudioSource::MIC;
     }
 
-    //TODO(b/374751406): remove forcing canBypassConcurrentPolicy to canCaptureOutput
-    // once all system apps using CAPTURE_AUDIO_OUTPUT to capture during calls
-    // are updated to use the new BYPASS_CONCURRENT_RECORD_AUDIO_RESTRICTION permission.
-    bool canBypassConcurrentPolicy = CHECK_PERM(CAPTURE_AUDIO_OUTPUT, attributionSource.uid);
-    if (concurrent_audio_record_bypass_permission()) {
-        // TODO(b/374751406): allow either capture output or bypass permission until
-        // all system apps have migrated to new permission.
-        canBypassConcurrentPolicy |=
+    bool canBypassConcurrentPolicy = concurrent_audio_record_bypass_permission_enforcement() ?
+            false : CHECK_PERM(CAPTURE_AUDIO_OUTPUT, attributionSource.uid);
+    canBypassConcurrentPolicy |=
                 CHECK_PERM(BYPASS_CONCURRENT_RECORD_AUDIO_RESTRICTION, attributionSource.uid);
-    }
 
     sp<AudioPolicyEffects> audioPolicyEffects;
     base::expected<media::GetInputForAttrResponse, std::variant<binder::Status, AudioConfigBase>>
@@ -1489,6 +1475,29 @@ Status AudioPolicyService::getStrategyForStream(AudioStreamType streamAidl, int3
             legacy2aidl_product_strategy_t_int32_t(
                     mAudioPolicyManager->getStrategyForStream(stream, uid)));
     return Status::ok();
+}
+
+Status AudioPolicyService::getRoutingCache(::android::os::ParcelFileDescriptor* _aidl_return) {
+    if (mAudioPolicyManager == nullptr) {
+        return binderStatusFromStatusT(NO_INIT);
+    }
+    if (!CHECK_PERM(MODIFY_AUDIO_ROUTING, IPCThreadState::self()->getCallingUid())) {
+        return binderStatusFromStatusT(PERMISSION_DENIED);
+    }
+    if (mRoutingCacheFd.get() >= 0) {
+        int dupFd = dup(mRoutingCacheFd.get());
+        if (dupFd < 0) {
+            return binderStatusFromStatusT(-errno);
+        }
+        if (ashmem_set_prot_region(dupFd, PROT_READ) < 0) {
+            ALOGE("%s: Failed to set PROT_READ on routing cache: %s", __func__, strerror(errno));
+            close(dupFd);
+            return binderStatusFromStatusT(-errno);
+        }
+        _aidl_return->reset(binder::unique_fd(dupFd));
+        return Status::ok();
+    }
+    return binderStatusFromStatusT(BAD_VALUE);
 }
 
 Status AudioPolicyService::getDevicesForAttributes(
@@ -2650,11 +2659,7 @@ Status AudioPolicyService::setDevicesRoleForStrategy(
         return binderStatusFromStatusT(NO_INIT);
     }
     audio_utils::lock_guard _l(mMutex);
-    status_t status = mAudioPolicyManager->setDevicesRoleForStrategy(strategy, role, devices);
-    if (status == NO_ERROR) {
-       maybeCheckSpatializer_l();
-    }
-    return binderStatusFromStatusT(status);
+    return binderStatusFromStatusT(mAudioPolicyManager->setDevicesRoleForStrategy(strategy, role, devices));
 }
 
 Status AudioPolicyService::removeDevicesRoleForStrategy(
@@ -2673,11 +2678,8 @@ Status AudioPolicyService::removeDevicesRoleForStrategy(
         return binderStatusFromStatusT(NO_INIT);
     }
     audio_utils::lock_guard _l(mMutex);
-    status_t status = mAudioPolicyManager->removeDevicesRoleForStrategy(strategy, role, devices);
-    if (status == NO_ERROR) {
-       maybeCheckSpatializer_l();
-    }
-    return binderStatusFromStatusT(status);
+    return binderStatusFromStatusT(
+            mAudioPolicyManager->removeDevicesRoleForStrategy(strategy, role, devices));
 }
 
 Status AudioPolicyService::clearDevicesRoleForStrategy(int32_t strategyAidl,
@@ -2690,11 +2692,8 @@ Status AudioPolicyService::clearDevicesRoleForStrategy(int32_t strategyAidl,
         return binderStatusFromStatusT(NO_INIT);
     }
     audio_utils::lock_guard _l(mMutex);
-    status_t status = mAudioPolicyManager->clearDevicesRoleForStrategy(strategy, role);
-    if (status == NO_ERROR) {
-       maybeCheckSpatializer_l();
-    }
-    return binderStatusFromStatusT(status);
+    return binderStatusFromStatusT(
+            mAudioPolicyManager->clearDevicesRoleForStrategy(strategy, role));
 }
 
 Status AudioPolicyService::getDevicesForRoleAndStrategy(

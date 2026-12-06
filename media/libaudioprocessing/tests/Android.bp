@@ -27,11 +27,6 @@ cc_defaults {
         "libutils",
         "libvibrator",
     ],
-
-    cflags: [
-        "-Wall",
-        "-Werror",
-    ],
 }
 
 //
@@ -98,4 +93,14 @@ cc_test {
     name: "mixerops_tests",
     defaults: ["libaudioprocessing_test_defaults"],
     srcs: ["mixerops_tests.cpp"],
+}
+
+//
+// AudioMixer unit test
+//
+cc_test {
+    name: "AudioMixer_tests",
+    defaults: ["libaudioprocessing_test_defaults"],
+    srcs: ["AudioMixer_tests.cpp"],
+    test_suites: ["general-tests"],
 }

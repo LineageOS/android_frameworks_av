@@ -14,8 +14,23 @@
  * limitations under the License.
  */
 
+#ifndef ANDROID_RESOURCEMANAGERSERVICE_TEST_UTILS_H
+#define ANDROID_RESOURCEMANAGERSERVICE_TEST_UTILS_H
+
+#include <condition_variable>
+#include <memory>
+#include <mutex>
+#include <optional>
+#include <set>
+#include <string>
+#include <vector>
+
 #include <gtest/gtest.h>
 #include <android/binder_process.h>
+#include <binder/IActivityManager.h>
+#include <binder/IPCThreadState.h>
+#include <binder/IServiceManager.h>
+#include <binder/IUidObserver.h>
 
 #include "ResourceManagerService.h"
 #include <aidl/android/media/BnResourceManagerClient.h>
@@ -32,53 +47,65 @@ using ::aidl::android::media::IResourceManagerService;
 using ::aidl::android::media::IResourceManagerClient;
 using ::aidl::android::media::MediaResourceParcel;
 
-static int64_t getId(const std::shared_ptr<IResourceManagerClient>& client) {
-    return (int64_t) client.get();
-}
+// Shared test constants
+static const int kTestPid1 = 30;
+static const int kTestUid1 = 1010;
+static const int kTestPid2 = 20;
+static const int kTestUid2 = 1011;
+static const int kLowPriorityPid = 40;
+static const int kMidPriorityPid = 25;
+static const int kHighPriorityPid = 10;
+static const int kLowPriorityClientId = 1111;
+static const int kMidPriorityClientId = 2222;
+static const int kHighPriorityClientId = 3333;
+static const int32_t kHighestCodecImportance = 0;
+static const int32_t kLowestCodecImportance = 100;
+static const int32_t kMidCodecImportance = 50;
+
+int64_t getId(const std::shared_ptr<IResourceManagerClient>& client);
 
 struct TestProcessInfo : public ProcessInfoInterface {
-    TestProcessInfo() {}
-    virtual ~TestProcessInfo() {}
+    TestProcessInfo();
+    virtual ~TestProcessInfo();
 
-    virtual bool getPriority(int pid, int *priority) {
-        // For testing, use pid as priority.
-        // Lower the value higher the priority.
-        *priority = pid;
-        return true;
-    }
+    bool getPriority(int pid, int* priority) override;
+    bool isPidTrusted(int pid) override;
+    bool isPidUidTrusted(int pid, int uid) override;
+    bool overrideProcessInfo(int pid, int procState, int oomScore) override;
+    void removeProcessInfoOverride(int pid) override;
 
-    virtual bool isPidTrusted(int /* pid */) {
-        return true;
-    }
+    // Integrated from MockProcessInfo
+    void setProcessExistent(int32_t pid, bool existent);
+    bool checkProcessExistent(
+            const std::vector<int32_t>& pids, std::vector<bool>* existent) override;
 
-    virtual bool isPidUidTrusted(int /* pid */, int /* uid */) {
-        return true;
-    }
-
-    virtual bool overrideProcessInfo(
-            int /* pid */, int /* procState */, int /* oomScore */) {
-        return true;
-    }
-
-    virtual void removeProcessInfoOverride(int /* pid */) {
-    }
+    void setPidUntrusted(int pid);
+    void setPidUidUntrusted(int pid, int uid);
 
 private:
+    struct OverrideInfo {
+        int procState;
+        int oomScore;
+    };
+    std::mutex mLock;
+    std::set<int> mUntrustedPids;
+    std::set<std::pair<int, int>> mUntrustedPidUids;
+    std::set<int32_t> mAlivePids;
+    std::map<int, OverrideInfo> mOverrides;
     DISALLOW_EVIL_CONSTRUCTORS(TestProcessInfo);
 };
 
-struct TestSystemCallback :
-        public ResourceManagerService::SystemCallbackInterface {
-    TestSystemCallback() :
-        mLastEvent({EventType::INVALID, 0}), mEventCount(0) {}
+struct TestSystemCallback : public ResourceManagerService::SystemCallbackInterface {
+    TestSystemCallback();
+    virtual ~TestSystemCallback();
 
     enum EventType {
-        INVALID          = -1,
-        VIDEO_ON         = 0,
-        VIDEO_OFF        = 1,
-        VIDEO_RESET      = 2,
-        CPUSET_ENABLE    = 3,
-        CPUSET_DISABLE   = 4,
+        INVALID = -1,
+        VIDEO_ON = 0,
+        VIDEO_OFF = 1,
+        VIDEO_RESET = 2,
+        CPUSET_ENABLE = 3,
+        CPUSET_DISABLE = 4,
     };
 
     struct EventEntry {
@@ -86,187 +113,193 @@ struct TestSystemCallback :
         int arg;
     };
 
-    virtual void noteStartVideo(int uid) override {
-        mLastEvent = {EventType::VIDEO_ON, uid};
-        mEventCount++;
-    }
+    void noteStartVideo(int uid) override;
+    void noteStopVideo(int uid) override;
+    void noteResetVideo() override;
+    bool requestCpusetBoost(bool enable) override;
 
-    virtual void noteStopVideo(int uid) override {
-        mLastEvent = {EventType::VIDEO_OFF, uid};
-        mEventCount++;
-    }
-
-    virtual void noteResetVideo() override {
-        mLastEvent = {EventType::VIDEO_RESET, 0};
-        mEventCount++;
-    }
-
-    virtual bool requestCpusetBoost(bool enable) override {
-        mLastEvent = {enable ? EventType::CPUSET_ENABLE : EventType::CPUSET_DISABLE, 0};
-        mEventCount++;
-        return true;
-    }
-
-    size_t eventCount() { return mEventCount; }
-    EventType lastEventType() { return mLastEvent.type; }
-    EventEntry lastEvent() { return mLastEvent; }
-
-protected:
-    virtual ~TestSystemCallback() {}
+    size_t eventCount();
+    EventType lastEventType();
+    EventEntry lastEvent();
 
 private:
     EventEntry mLastEvent;
     size_t mEventCount;
-
     DISALLOW_EVIL_CONSTRUCTORS(TestSystemCallback);
 };
 
-
 struct TestClient : public BnResourceManagerClient {
-    TestClient(int pid, int uid, int32_t clientImportance,
-               const std::shared_ptr<ResourceManagerService> &service)
-        : mPid(pid), mUid(uid), mClientImportance(clientImportance), mService(service) {}
+    TestClient(
+            int pid, int uid, int32_t clientImportance,
+            const std::shared_ptr<ResourceManagerService>& service);
+    virtual ~TestClient();
 
-    Status reclaimResource(bool* _aidl_return) override {
-        ClientInfoParcel clientInfo{.pid = static_cast<int32_t>(mPid),
-                                    .uid = static_cast<int32_t>(mUid),
-                                    .id = getId(ref<TestClient>()),
-                                    .name = "none",
-                                    .importance = mClientImportance};
-        mService->removeClient(clientInfo);
-        mWasReclaimResourceCalled = true;
-        *_aidl_return = true;
-        return Status::ok();
-    }
+    Status reclaimResource(bool* _aidl_return) override;
+    Status getName(::std::string* _aidl_return) override;
 
-    Status getName(::std::string* _aidl_return) override {
-        *_aidl_return = "test_client";
-        return Status::ok();
-    }
+    bool checkIfReclaimedAndReset();
 
-    bool checkIfReclaimedAndReset() {
-        bool wasReclaimResourceCalled = mWasReclaimResourceCalled;
-        mWasReclaimResourceCalled = false;
-        return wasReclaimResourceCalled;
-    }
+    void setShouldBlockInReclaim(bool block);
+    void setBlockDurationInReclaim(int ms);
+    void waitForReclaimToBlock();
 
-    virtual ~TestClient() {}
-
-    inline int pid() const { return mPid; }
-    inline int uid() const { return mUid; }
-    inline int32_t clientImportance() const { return mClientImportance; }
+    int pid() const { return mPid; }
+    int uid() const { return mUid; }
+    int32_t clientImportance() const { return mClientImportance; }
 
 private:
+    std::mutex mReclaimLock;
+    std::condition_variable mReclaimCv;
+    bool mShouldBlockInReclaim = false;
+    int mBlockDurationMs = 0;
+    bool mReclaimBlocked = false;
     bool mWasReclaimResourceCalled = false;
     int mPid;
     int mUid;
     int32_t mClientImportance = 0;
-    std::shared_ptr<ResourceManagerService> mService;
+    std::weak_ptr<ResourceManagerService> mService;
     DISALLOW_EVIL_CONSTRUCTORS(TestClient);
 };
 
-// [pid, uid] used by the test.
-static const int kTestPid1 = 30;
-static const int kTestUid1 = 1010;
-
-static const int kTestPid2 = 20;
-static const int kTestUid2 = 1011;
-
-static const int kLowPriorityPid = 40;
-static const int kMidPriorityPid = 25;
-static const int kHighPriorityPid = 10;
-
-// Client Ids used by the test.
-static const int kLowPriorityClientId = 1111;
-static const int kMidPriorityClientId = 2222;
-static const int kHighPriorityClientId = 3333;
-
-// Client importance used by the test.
-static const int32_t kHighestCodecImportance = 0;
-static const int32_t kLowestCodecImportance = 100;
-static const int32_t kMidCodecImportance = 50;
+bool operator==(
+        const TestSystemCallback::EventEntry& lhs, const TestSystemCallback::EventEntry& rhs);
 
 using EventType = TestSystemCallback::EventType;
 using EventEntry = TestSystemCallback::EventEntry;
-bool operator== (const EventEntry& lhs, const EventEntry& rhs) {
-    return lhs.type == rhs.type && lhs.arg == rhs.arg;
-}
 
-// The condition is expected to return a status but also update the local
-// result variable.
-#define CHECK_STATUS_TRUE(conditionThatUpdatesResult) \
-    do { \
-        bool result = false; \
-        EXPECT_TRUE((conditionThatUpdatesResult).isOk()); \
-        EXPECT_TRUE(result); \
-    } while(false)
+// Mock ActivityManager to capture IUidObserver registration
+class MockActivityManager : public BnInterface<IActivityManager> {
+public:
+    MockActivityManager();
+    virtual ~MockActivityManager() = default;
 
-// The condition is expected to return a status but also update the local
-// result variable.
-#define CHECK_STATUS_FALSE(conditionThatUpdatesResult) \
-    do { \
-        bool result = true; \
-        EXPECT_TRUE((conditionThatUpdatesResult).isOk()); \
-        EXPECT_FALSE(result); \
-    } while(false)
+    int openContentUri(const String16&) override;
+    status_t registerUidObserver(
+            const sp<IUidObserver>& observer, const int32_t event, const int32_t cutpoint,
+            const String16& callingPackage) override;
+    status_t registerUidObserverForUids(
+            const sp<IUidObserver>&, const int32_t, const int32_t, const String16&,
+            const int32_t[], size_t, sp<IBinder>&) override;
+    status_t unregisterUidObserver(const sp<IUidObserver>& observer) override;
+
+    status_t addUidToObserver(const sp<IBinder>&, const String16&, int32_t) override;
+    status_t removeUidFromObserver(const sp<IBinder>&, const String16&, int32_t) override;
+    bool isUidActive(const uid_t, const String16&) override;
+    int32_t getUidProcessState(const uid_t, const String16&) override;
+    status_t checkPermission(const String16&, const pid_t, const uid_t, int32_t*) override;
+    status_t logFgsApiBegin(int32_t, int32_t, int32_t) override;
+    status_t logFgsApiEnd(int32_t, int32_t, int32_t) override;
+    status_t logFgsApiStateChanged(int32_t, int32_t, int32_t, int32_t) override;
+    status_t registerProcessObserver(const sp<app::IProcessObserver>&) override;
+    status_t unregisterProcessObserver(const sp<app::IProcessObserver>&) override;
+    status_t getRunningAppProcesses(std::vector<app::RunningAppProcessInfo>*) override;
+
+    status_t linkToDeath(
+            const sp<DeathRecipient>& recipient, void* cookie = nullptr,
+            uint32_t flags = 0) override;
+    status_t unlinkToDeath(
+            const wp<DeathRecipient>& recipient, void* cookie = nullptr, uint32_t flags = 0,
+            wp<DeathRecipient>* outRecipient = nullptr) override;
+
+    sp<IUidObserver> getRegisteredObserver();
+    int32_t getRegisteredEvent();
+
+    // Helpers for testing AMS death & recovery
+    void triggerDeath();
+    void resetRegistrationHistory();
+
+private:
+    std::mutex mLock;
+    sp<IUidObserver> mRegisteredObserver;
+    int32_t mEvent;
+    wp<DeathRecipient> mDeathRecipient;
+    DISALLOW_EVIL_CONSTRUCTORS(MockActivityManager);
+};
+
+// Test ServiceManager to intercept "activity" lookup locally within the process
+class TestServiceManager : public IServiceManager, public BBinder {
+public:
+    TestServiceManager();
+    virtual ~TestServiceManager() = default;
+
+    static void setMockAm(const sp<MockActivityManager>& mockAm);
+
+    sp<IInterface> queryLocalInterface(const String16& descriptor) override;
+    const String16& getInterfaceDescriptor() const override;
+    IBinder* onAsBinder() override;
+
+    sp<IBinder> getService(const String16& name) const override;
+    sp<IBinder> checkService(const String16& name) const override;
+
+    status_t addService(const String16&, const sp<IBinder>&, bool, int) override;
+    Vector<String16> listServices(int) override;
+    sp<IBinder> waitForService(const String16& name) override;
+
+    bool isDeclared(const String16&) override;
+    Vector<String16> getDeclaredInstances(const String16&) override;
+    std::optional<String16> updatableViaApex(const String16&) override;
+    Vector<String16> getUpdatableNames(const String16&) override;
+    std::optional<ConnectionInfo> getConnectionInfo(const String16&) override;
+
+    status_t registerForNotifications(
+            const String16& name, const sp<LocalRegistrationCallback>& callback) override;
+    status_t unregisterForNotifications(
+            const String16&, const sp<LocalRegistrationCallback>&) override;
+    std::vector<ServiceDebugInfo> getServiceDebugInfo() override;
+    void enableAddServiceCache(bool) override;
+    bool checkServiceAccess(
+            const String16&, pid_t, uid_t, const String16&, const String16&) override;
+
+private:
+    static std::recursive_mutex sLock;
+    static sp<MockActivityManager> sMockAm;
+    DISALLOW_EVIL_CONSTRUCTORS(TestServiceManager);
+};
+
+#define CHECK_STATUS_TRUE(conditionThatUpdatesResult)          \
+    do {                                                       \
+        bool result = false;                                   \
+        EXPECT_TRUE((conditionThatUpdatesResult).isOk());      \
+        EXPECT_TRUE(result);                                   \
+    } while (false)
+
+#define CHECK_STATUS_FALSE(conditionThatUpdatesResult)         \
+    do {                                                       \
+        bool result = true;                                    \
+        EXPECT_TRUE((conditionThatUpdatesResult).isOk());      \
+        EXPECT_FALSE(result);                                  \
+    } while (false)
 
 class ResourceManagerServiceTestBase : public ::testing::Test {
 public:
-    static TestClient* toTestClient(std::shared_ptr<IResourceManagerClient> testClient) {
-        return static_cast<TestClient*>(testClient.get());
-    }
+    static TestClient* toTestClient(std::shared_ptr<IResourceManagerClient> testClient);
 
-    ResourceManagerServiceTestBase(bool newRM = false) : mNewRM(newRM) {
-        ALOGI("ResourceManagerServiceTestBase created with %s RM", newRM ? "new" : "old");
-    }
+    ResourceManagerServiceTestBase(bool newRM = false);
+    virtual ~ResourceManagerServiceTestBase() = default;
 
-    void SetUp() override {
-        // Need thread pool to receive callbacks, otherwise oneway callbacks are
-        // silently ignored.
-        ABinderProcess_startThreadPool();
-        mSystemCB = new TestSystemCallback();
-        if (mNewRM) {
-            mService = ResourceManagerService::CreateNew(new TestProcessInfo, mSystemCB);
-        } else {
-            mService = ResourceManagerService::Create(new TestProcessInfo, mSystemCB);
-        }
-        mTestClient1 = ::ndk::SharedRefBase::make<TestClient>(kTestPid1, kTestUid1, 0, mService);
-        mTestClient2 = ::ndk::SharedRefBase::make<TestClient>(kTestPid2, kTestUid2, 0, mService);
-        mTestClient3 = ::ndk::SharedRefBase::make<TestClient>(kTestPid2, kTestUid2, 0, mService);
-    }
+    void SetUp() override;
+    void TearDown() override;
 
-    std::shared_ptr<IResourceManagerClient> createTestClient(int pid, int uid,
-                                                             int32_t importance = 0) {
-        return ::ndk::SharedRefBase::make<TestClient>(pid, uid, importance, mService);
-    }
+    std::shared_ptr<IResourceManagerClient> createTestClient(
+            int pid, int uid, int32_t importance = 0);
 
     sp<TestSystemCallback> mSystemCB;
+    sp<TestProcessInfo> mProcessInfo;
     std::shared_ptr<ResourceManagerService> mService;
     std::shared_ptr<IResourceManagerClient> mTestClient1;
     std::shared_ptr<IResourceManagerClient> mTestClient2;
     std::shared_ptr<IResourceManagerClient> mTestClient3;
 
 protected:
-    static bool isEqualResources(const std::vector<MediaResourceParcel> &resources1,
-            const ResourceList &resources2) {
-        // convert resource1 to ResourceList
-        ResourceList r1;
-        for (size_t i = 0; i < resources1.size(); ++i) {
-            r1.addOrUpdate(resources1[i]);
-        }
-        return r1 == resources2;
-    }
-
-    static void expectEqResourceInfo(const ResourceInfo &info,
-            int uid,
-            std::shared_ptr<IResourceManagerClient> client,
-            const std::vector<MediaResourceParcel> &resources) {
-        EXPECT_EQ(uid, info.uid);
-        EXPECT_EQ(client, info.client);
-        EXPECT_TRUE(isEqualResources(resources, info.resources));
-    }
+    static bool isEqualResources(
+            const std::vector<MediaResourceParcel>& resources1, const ResourceList& resources2);
+    static void expectEqResourceInfo(
+            const ResourceInfo& info, int uid, std::shared_ptr<IResourceManagerClient> client,
+            const std::vector<MediaResourceParcel>& resources);
 
     bool mNewRM = false;
 };
 
-} // namespace android
+}  // namespace android
+
+#endif  // ANDROID_RESOURCEMANAGERSERVICE_TEST_UTILS_H

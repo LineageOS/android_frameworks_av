@@ -50,9 +50,4 @@ cc_library {
         "libbase",
         "liblog",
     ],
-
-    cflags: [
-        "-Wall",
-        "-Werror",
-    ],
 }

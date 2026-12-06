@@ -1518,8 +1518,7 @@ status_t convertMetaDataToMessage(
         buffer->meta()->setInt64("timeUs", 0);
         msg->setBuffer("csd-0", buffer);
         parseAV1ProfileLevelFromCsd(buffer, msg);
-    } else if (com::android::media::extractor::flags::extractor_mp4_enable_apv() &&
-               meta->findData(kKeyAPVC, &type, &data, &size)) {
+    } else if (meta->findData(kKeyAPVC, &type, &data, &size)) {
         sp<ABuffer> buffer = new (std::nothrow) ABuffer(size);
         if (buffer.get() == NULL || buffer->base() == NULL) {
             return NO_MEMORY;
@@ -1530,8 +1529,7 @@ status_t convertMetaDataToMessage(
         buffer->meta()->setInt64("timeUs", 0);
         msg->setBuffer("csd-0", buffer);
         parseAPVProfileLevelFromCsd(buffer, msg);
-    } else if (com::android::media::extractor::flags::extractor_mp4_enable_vvc() &&
-               meta->findData(kKeyVVCC, &type, &data, &size)) {
+    } else if (meta->findData(kKeyVVCC, &type, &data, &size)) {
         const uint8_t *ptr = (const uint8_t *)data;
         ABitReader br(ptr, size);
 
@@ -1689,6 +1687,14 @@ status_t convertMetaDataToMessage(
             ALOGV("Num_NALUs %d", num_nalus);
             for (int j = 0; j < num_nalus; j++) {
                 uint16_t nal_unit_length = br.getBitsWithFallback(16, 0);
+
+                if (nal_unit_length > br.numBitsLeft() / 8) {
+                    ALOGI("NAL unit length (%hu) exceeds buffer size(%zu), skip this NALU",
+                          nal_unit_length, br.numBitsLeft() / 8);
+                    // Skip this invalid NALU and continue with next one
+                    continue;
+                }
+
                 status_t err = copyNALUToABuffer(&buffer,
                         ptr + (totalBits - br.numBitsLeft())/8, nal_unit_length);
                 if (err != OK) {
@@ -2101,6 +2107,13 @@ status_t convertMessageToMetaData(const sp<AMessage> &msg, sp<MetaData> &meta) {
 
     convertMessageToMetaDataFromMappings(msg, meta);
 
+    if (mime == MEDIA_MIMETYPE_AUDIO_AAC) {
+        int32_t audioProfile;
+        if (meta->findInt32(kKeyAudioProfile, &audioProfile)) {
+            meta->setInt32(kKeyAACProfile, audioProfile);
+        }
+    }
+
     int32_t systemId;
     if (msg->findInt32("ca-system-id", &systemId)) {
         meta->setInt32(kKeyCASystemID, systemId);
@@ -2354,6 +2367,7 @@ status_t convertMessageToMetaData(const sp<AMessage> &msg, sp<MetaData> &meta) {
         int32_t aacProfile = -1;
         if (msg->findInt32("aac-profile", &aacProfile)) {
             meta->setInt32(kKeyAACAOT, aacProfile);
+            meta->setInt32(kKeyAACProfile, aacProfile);
         }
 
         int32_t pcmEncoding;
@@ -2426,11 +2440,9 @@ status_t convertMessageToMetaData(const sp<AMessage> &msg, sp<MetaData> &meta) {
         } else if (mime == MEDIA_MIMETYPE_VIDEO_AV1 ||
                    mime == MEDIA_MIMETYPE_IMAGE_AVIF) {
             meta->setData(kKeyAV1C, 0, csd0->data(), csd0->size());
-        } else if (com::android::media::extractor::flags::extractor_mp4_enable_apv() &&
-                   mime == MEDIA_MIMETYPE_VIDEO_APV) {
+        } else if (mime == MEDIA_MIMETYPE_VIDEO_APV) {
             meta->setData(kKeyAPVC, 0, csd0->data(), csd0->size());
-        } else if (com::android::media::extractor::flags::extractor_mp4_enable_vvc() &&
-                   mime == MEDIA_MIMETYPE_VIDEO_VVC) {
+        } else if (mime == MEDIA_MIMETYPE_VIDEO_VVC) {
             std::vector<uint8_t> vvcc(csd0size + 1024);
             size_t outsize = reassembleVVCC(csd0, vvcc.data(), vvcc.size(), 4);
             meta->setData(kKeyVVCC, 0, vvcc.data(), outsize);

@@ -8,12 +8,28 @@ package {
     default_applicable_licenses: ["frameworks_av_license"],
 }
 
+cc_library_static {
+    name: "libaudiopolicy_tests_aidl_helper",
+    defaults: [
+        "system_android_media_audio_common_types_cpp_static",
+    ],
+    srcs: ["AudioAidlTestConfigs.cpp"],
+    export_include_dirs: ["."],
+    shared_libs: [
+        "audiopolicy-aidl-cpp",
+        "libaudioclient_aidl_conversion",
+    ],
+    header_libs: [
+        "libaudiopolicycommon",
+    ],
+}
+
 cc_test {
     name: "audiopolicy_tests",
 
     defaults: [
         "aconfig_lib_cc_shared_link.defaults",
-        "latest_android_media_audio_common_types_cpp_static",
+        "system_android_media_audio_common_types_cpp_static",
         "libaudioclient_client",
     ],
 
@@ -23,7 +39,8 @@ cc_test {
 
     shared_libs: [
         "audiopolicy-aidl-cpp",
-        "libaudiofoundation",
+        "libaudioclient_aidl_conversion",
+        "libaudiofoundation_system",
         "libaudiopolicy",
         "libaudiopolicymanagerdefault",
         "libbase",
@@ -39,11 +56,12 @@ cc_test {
     ],
 
     static_libs: [
+        "libaudiopolicy_tests_aidl_helper",
         "android.media.audiopolicy-aconfig-cc",
         "audioclient-types-aidl-cpp",
         "com.android.media.audio-aconfig-cc",
         "com.android.media.audioserver-aconfig-cc",
-        "libaudio_aidl_conversion_common_cpp",
+        "libaudio_aidl_conversion_common_cpp_system",
         "libaudiopolicycomponents",
         "libflagtest",
         "libgmock",
@@ -62,11 +80,6 @@ cc_test {
 
     data: [":audiopolicytest_configuration_files"],
 
-    cflags: [
-        "-Wall",
-        "-Werror",
-    ],
-
     test_suites: [
         "automotive-tests",
         "device-tests",
@@ -78,7 +91,7 @@ cc_test {
     name: "audio_health_tests",
 
     defaults: [
-        "latest_android_media_audio_common_types_cpp_shared",
+        "system_android_media_audio_common_types_cpp_shared",
     ],
 
     require_root: true,
@@ -93,7 +106,7 @@ cc_test {
         "libaconfig_storage_read_api_cc",
         "libaudiobase",
         "libaudioclient_aidl_conversion",
-        "libaudiofoundation",
+        "libaudiofoundation_system",
         "libaudiopolicycomponents",
         "libaudiopolicymanagerdefault",
         "libcutils",
@@ -114,11 +127,6 @@ cc_test {
 
     srcs: ["audio_health_tests.cpp"],
 
-    cflags: [
-        "-Wall",
-        "-Werror",
-    ],
-
     test_suites: ["general-tests"],
 
 }
@@ -127,7 +135,7 @@ cc_test {
     name: "spatializer_tests",
 
     defaults: [
-        "latest_android_media_audio_common_types_cpp_shared",
+        "system_android_media_audio_common_types_cpp_shared",
         "libaudiopolicyservice_dependencies",
     ],
 
@@ -135,7 +143,7 @@ cc_test {
 
     shared_libs: [
         "libaudiobase",
-        "libaudiofoundation",
+        "libaudiofoundation_system",
         "libcutils",
         "liblog",
     ],
@@ -145,17 +153,12 @@ cc_test {
     ],
 
     header_libs: [
-        "libaudiohal_headers",
+        "libaudiohal_headers_system",
         "libaudiopolicyservice_headers",
         "libmediametrics_headers",
     ],
 
     srcs: ["spatializer_tests.cpp"],
-
-    cflags: [
-        "-Wall",
-        "-Werror",
-    ],
 
     test_suites: ["device-tests"],
 }

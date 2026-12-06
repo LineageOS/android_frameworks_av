@@ -314,6 +314,13 @@ AAUDIO_API void AAudioStreamBuilder_setChannelMask(AAudioStreamBuilder* builder,
     streamBuilder->setChannelMask(channelMask);
 }
 
+AAUDIO_API void AAudioStreamBuilder_setChannelAcnMask(AAudioStreamBuilder* builder,
+                                                      AAudio_ChannelAcnMask channelMask)
+{
+    AudioStreamBuilder *streamBuilder = convertAAudioBuilderToStreamBuilder(builder);
+    streamBuilder->setChannelAcnMask(channelMask);
+}
+
 AAUDIO_API aaudio_result_t  AAudioStreamBuilder_openStream(AAudioStreamBuilder* builder,
                                                      AAudioStream** streamPtr)
 {
@@ -767,6 +774,12 @@ AAUDIO_API aaudio_channel_mask_t AAudioStream_getChannelMask(AAudioStream* strea
     const aaudio_channel_mask_t channelMask = audioStream->getChannelMask();
     // Do not return channel index masks as they are not public.
     return AAudio_isChannelIndexMask(channelMask) ? AAUDIO_UNSPECIFIED : channelMask;
+}
+
+AAUDIO_API AAudio_ChannelAcnMask AAudioStream_getChannelAcnMask(AAudioStream* stream)
+{
+    AudioStream *audioStream = convertAAudioStreamToAudioStream(stream);
+    return audioStream->getChannelAcnMask();
 }
 
 AAUDIO_API aaudio_result_t AAudioStream_setOffloadDelayPadding(

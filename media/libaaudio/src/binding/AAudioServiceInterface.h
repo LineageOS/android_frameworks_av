@@ -20,6 +20,7 @@
 // go/keep-sorted start
 #include <aaudio/DrainType.h>
 #include <aaudio/IAAudioClient.h>
+#include <android/media/SharedFileRegion.h>
 #include <audio_utils/TimerQueue.h>
 #include <media/AudioClient.h>
 #include <media/AudioResamplerPublic.h>
@@ -102,7 +103,8 @@ public:
                                          const android::AudioClient& client,
                                          const audio_attributes_t& attr,
                                          audio_port_handle_t* clientHandle,
-                                         audio_io_handle_t* ioHandle) = 0;
+                                         audio_io_handle_t* ioHandle,
+                                         android::media::SharedFileRegion* sharedFileRegion) = 0;
 
     virtual aaudio_result_t startClient(const AAudioHandleInfo& streamHandleInfo,
                                         audio_port_handle_t clientHandle) = 0;

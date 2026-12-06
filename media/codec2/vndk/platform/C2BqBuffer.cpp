@@ -54,9 +54,9 @@ using ::android::hardware::Return;
 
 using HBuffer = ::android::hardware::graphics::common::V1_2::HardwareBuffer;
 using HStatus = ::android::hardware::graphics::bufferqueue::V2_0::Status;
-using ::android::hardware::graphics::bufferqueue::V2_0::utils::b2h;
-using ::android::hardware::graphics::bufferqueue::V2_0::utils::h2b;
-using ::android::hardware::graphics::bufferqueue::V2_0::utils::HFenceWrapper;
+using ::android::codec2::bufferqueue_utils::b2h;
+using ::android::codec2::bufferqueue_utils::h2b;
+using ::android::codec2::bufferqueue_utils::HFenceWrapper;
 
 using HGraphicBufferProducer = ::android::hardware::graphics::bufferqueue::V2_0
         ::IGraphicBufferProducer;
@@ -564,6 +564,7 @@ private:
                                 mProducerId, slot,
                                 mIgbpValidityToken, mProducer, mSyncMem);
                 mPoolDatas[slot] = poolData;
+                poolData->shadowBuffer(slotBuffer);
                 *block = _C2BlockFactory::CreateGraphicBlock(alloc, poolData);
                 return C2_OK;
             }
@@ -955,6 +956,11 @@ C2BufferQueueBlockPoolData::~C2BufferQueueBlockPoolData() {
 
 C2BufferQueueBlockPoolData::type_t C2BufferQueueBlockPoolData::getType() const {
     return TYPE_BUFFERQUEUE;
+}
+
+void C2BufferQueueBlockPoolData::shadowBuffer(
+        const android::sp<android::GraphicBuffer>& buffer) {
+    mShadowedBuffer = buffer;
 }
 
 int C2BufferQueueBlockPoolData::migrate(

@@ -188,7 +188,10 @@ void OpRecordAudioMonitor::checkOp(bool updateUidStates) {
 
 OpRecordAudioMonitor::RecordAudioOpCallback::RecordAudioOpCallback(
         const wp<OpRecordAudioMonitor>& monitor) : mMonitor(monitor)
-{ }
+{
+    setMinSchedulerPolicy(SCHED_NORMAL, ANDROID_PRIORITY_AUDIO);
+    setInheritRt(true);
+}
 
 binder::Status OpRecordAudioMonitor::RecordAudioOpCallback::opChanged(int32_t op, int32_t,
             const String16&, const String16&) {

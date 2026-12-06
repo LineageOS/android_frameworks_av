@@ -38,8 +38,6 @@
 #include "AAudioServiceStreamMMAP.h"
 #include "AAudioServiceStreamShared.h"
 
-#include <com_android_media_audioserver.h>
-
 using namespace android;
 using namespace aaudio;
 
@@ -48,7 +46,7 @@ using namespace aaudio;
 
 #define VALUE_OR_RETURN_ILLEGAL_ARG_STATUS(x) \
     ({ auto _tmp = (x); \
-       if (!_tmp.ok()) AIDL_RETURN(AAUDIO_ERROR_ILLEGAL_ARGUMENT); \
+       if (!_tmp.has_value()) AIDL_RETURN(AAUDIO_ERROR_ILLEGAL_ARGUMENT); \
        std::move(_tmp.value()); })
 
 using android::AAudioService;
@@ -101,6 +99,11 @@ Status
 AAudioService::openStream(const StreamRequest &_request, StreamParameters* _paramsOut,
                           int32_t *_aidl_return) {
     static_assert(std::is_same_v<aaudio_result_t, std::decay_t<typeof(*_aidl_return)>>);
+
+    if (_request.inService && !isCallerInService()) {
+        ALOGE("openStream(): unauthorized inService request");
+        AIDL_RETURN(AAUDIO_ERROR_ILLEGAL_ARGUMENT);
+    }
 
     const pid_t callingPid = IPCThreadState::self()->getCallingPid();
 
@@ -174,12 +177,9 @@ AAudioService::openStream(const StreamRequest &_request, StreamParameters* _para
 
     if (sharingMode == AAUDIO_SHARING_MODE_EXCLUSIVE
         && AAudioClientTracker::getInstance().isExclusiveEnabled(pid)) {
-        // only trust audioserver for in service indication
-        bool inService = false;
-        if (isCallerInService()) {
-            inService = request.isInService();
-        }
-        serviceStream = new AAudioServiceStreamMMAP(*this, inService);
+        // If the request is not in service and request.isInService() is true,
+        // it is rejected at the beginning of this method.
+        serviceStream = new AAudioServiceStreamMMAP(*this, request.isInService());
         result = serviceStream->open(request);
         if (result != AAUDIO_OK) {
             // Clear it so we can possibly fall back to using a shared stream.
@@ -456,8 +456,7 @@ sp<AAudioServiceStreamBase> AAudioService::convertHandleToServiceStream(
             aidl2legacy_int32_t_uid_t(mAudioClient.attributionSource.uid));
         const bool callerOwnsIt = callingUserId == ownerUserId;
         const bool serverCalling = callingUserId == clientUid;
-        const bool serverOwnsIt = ownerUserId == clientUid;
-        const bool allowed = callerOwnsIt || serverCalling || serverOwnsIt;
+        const bool allowed = callerOwnsIt || serverCalling;
         if (!allowed) {
             ALOGE("AAudioService: calling uid %d cannot access stream 0x%08X owned by %d",
                   callingUserId, streamHandle, ownerUserId);
@@ -471,13 +470,14 @@ aaudio_result_t AAudioService::createClient(aaudio::aaudio_handle_t streamHandle
                                             const android::AudioClient& client,
                                             const audio_attributes_t& attr,
                                             audio_port_handle_t* clientHandle,
-                                            audio_io_handle_t* ioHandle) {
+                                            audio_io_handle_t* ioHandle,
+                                            android::media::SharedFileRegion* sharedFileRegion) {
     const sp<AAudioServiceStreamBase> serviceStream = convertHandleToServiceStream(streamHandle);
     if (serviceStream.get() == nullptr) {
         ALOGW("%s(), invalid streamHandle = 0x%0x", __func__, streamHandle);
         return AAUDIO_ERROR_INVALID_HANDLE;
     }
-    return serviceStream->createClient(client, attr, clientHandle, ioHandle);
+    return serviceStream->createClient(client, attr, clientHandle, ioHandle, sharedFileRegion);
 }
 
 aaudio_result_t AAudioService::startClient(aaudio_handle_t streamHandle,

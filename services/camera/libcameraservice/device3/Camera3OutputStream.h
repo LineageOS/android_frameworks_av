@@ -210,8 +210,9 @@ class Camera3OutputStream :
             */
             virtual void onBufferReleased();
             virtual bool needsReleaseNotify() { return mNeedsReleaseNotify; }
-            virtual void onBuffersDiscarded(const std::vector<sp<GraphicBuffer>>& buffers);
-            virtual void onBufferDetached(uint64_t /*bufferId*/) override {};
+            virtual void onBuffersDiscarded(const std::vector<sp<GraphicBuffer>>& buffers,
+                                            const std::vector<uint64_t>& bufferIds);
+            virtual void onBufferDetached(uint64_t bufferId);
 
         private:
             wp<Camera3OutputStream> mParent;
@@ -474,7 +475,9 @@ class Camera3OutputStream :
     bool    mFixedFps = false;
     nsecs_t mMinExpectedDuration = 0;
     bool mSyncToDisplay = false;
-    DisplayEventReceiver mDisplayEventReceiver;
+    // DisplayEventReceiver is initialized synchronously in configureConsumerQueueLocked
+    // if display synchronization is enabled.
+    std::shared_ptr<DisplayEventReceiver> mDisplayEventReceiver = nullptr;
     nsecs_t mLastCaptureTime = 0;
     nsecs_t mLastPresentTime = 0;
     nsecs_t mCaptureToPresentOffset = 0;

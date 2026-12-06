@@ -34,7 +34,7 @@
 
 #define VALUE_OR_RETURN_BINDER_STATUS(x) \
     ({ auto _tmp = (x); \
-       if (!_tmp.ok()) return ::android::aidl_utils::binderStatusFromStatusT(_tmp.error()); \
+       if (!_tmp.has_value()) return ::android::aidl_utils::binderStatusFromStatusT(_tmp.error()); \
        std::move(_tmp.value()); \
      })
 

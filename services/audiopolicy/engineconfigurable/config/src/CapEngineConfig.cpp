@@ -100,6 +100,8 @@ ConversionResult<audio_policy_forced_cfg_t>
             return AUDIO_POLICY_FORCE_BT_BLE;
         case AudioPolicyForceUse::CommunicationDeviceCategory::WIRED_ACCESSORY:
             return AUDIO_POLICY_FORCE_WIRED_ACCESSORY;
+        case AudioPolicyForceUse::CommunicationDeviceCategory::BT_ASHA:
+            return AUDIO_POLICY_FORCE_BT_ASHA;
     }
     return unexpected(BAD_VALUE);
 }
@@ -643,13 +645,15 @@ ParsingResult convert(const ::android::media::audio::common::AudioHalEngineConfi
         ALOGE("%s: no Cap Engine config", __func__);
         return ParsingResult{};
     }
-    for (auto& aidlCriteria: aidlConfig.capSpecificConfig.value().criteriaV2.value()) {
-        if (aidlCriteria.has_value()) {
-            if (auto conv = aidl2legacy_AudioHalCapCriterionV2_Criterion(aidlCriteria.value());
-                    conv.ok()) {
-                config->capCriteria.push_back(std::move(conv.value()));
-            } else {
-                return ParsingResult{};
+    if (aidlConfig.capSpecificConfig.value().criteriaV2.has_value()) {
+        for (auto& aidlCriteria: aidlConfig.capSpecificConfig.value().criteriaV2.value()) {
+            if (aidlCriteria.has_value()) {
+                if (auto conv = aidl2legacy_AudioHalCapCriterionV2_Criterion(aidlCriteria.value());
+                        conv.has_value()) {
+                    config->capCriteria.push_back(std::move(conv.value()));
+                } else {
+                    return ParsingResult{};
+                }
             }
         }
     }
@@ -657,7 +661,7 @@ ParsingResult convert(const ::android::media::audio::common::AudioHalEngineConfi
     for (auto& aidlDomain: aidlConfig.capSpecificConfig.value().domains.value()) {
         if (aidlDomain.has_value()) {
             if (auto conv = aidl2legacy_AudioHalCapDomain_CapConfigurableDomain(aidlDomain.value());
-                    conv.ok()) {
+                    conv.has_value()) {
                 config->capConfigurableDomains.push_back(std::move(conv.value()));
             } else {
                 return ParsingResult{};

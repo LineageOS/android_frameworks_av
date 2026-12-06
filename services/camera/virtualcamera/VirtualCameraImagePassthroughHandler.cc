@@ -60,8 +60,6 @@ using ScopedAImageReader =
                     CustomDeleter<AImageReader, AImageReader_delete>>;
 using ScopedAImage =
     std::unique_ptr<AImage, CustomDeleter<AImage, AImage_delete>>;
-constexpr int kHardwareBufferUsageFlags = AHARDWAREBUFFER_USAGE_CPU_READ_OFTEN |
-                                          AHARDWAREBUFFER_USAGE_CPU_WRITE_OFTEN;
 constexpr int kImageFrameCount = 10;
 
 const int kSurfaceSizeWidth = kMaxJpegSize + sizeof(CameraBlob);
@@ -77,6 +75,18 @@ void onImageReceived(void* context, AImageReader* /*reader*/) {
       reinterpret_cast<VirtualCameraImagePassthroughHandler*>(context);
   imageConsumer->onFrameAvailable();
 }
+
+void fillCameraBlobFooter(uint8_t* footerBuffer, const int32_t payloadSize,
+                          const Format format) {
+  static constexpr CameraBlobId kCameraBlobIdHeic =
+      static_cast<CameraBlobId>(0x00FE);
+  const CameraBlobId blobId =
+      format == Format::JPEG ? CameraBlobId::JPEG : kCameraBlobIdHeic;
+  CameraBlob cameraBlob{.blobId = blobId, .blobSizeBytes = payloadSize};
+  ALOGV("%s: filling camera blob footer, blobId=0x%x, size=%d", __func__,
+        static_cast<int>(blobId), payloadSize);
+  memcpy(footerBuffer, &cameraBlob, sizeof(CameraBlob));
+}
 }  // namespace
 
 std::unique_ptr<VirtualCameraImagePassthroughHandler>
@@ -89,7 +99,7 @@ VirtualCameraImagePassthroughHandler::create(
   AImageReader* reader = nullptr;
   media_status_t ret = AImageReader_newWithUsage(
       kSurfaceSizeWidth, kSurfaceSizeHeight,
-      static_cast<AIMAGE_FORMATS>(imageFormat), kHardwareBufferUsageFlags,
+      static_cast<AIMAGE_FORMATS>(imageFormat), kCpuOnlyBufferUsage,
       kImageFrameCount, &reader);
 
   if (ret != AMEDIA_OK || !reader) {
@@ -282,7 +292,7 @@ ndk::ScopedAStatus VirtualCameraImagePassthroughHandler::fillOutputBuffer(
   //
   // See
   // hardware/interfaces/camera/device/aidl/android/hardware/camera/device/CameraBlobId.aidl
-  int32_t outBufferSize = halStreamConfig.bufferSize - sizeof(CameraBlob);
+  int32_t maxPayloadSize = halStreamConfig.bufferSize - sizeof(CameraBlob);
   uint8_t* outBuffer = reinterpret_cast<uint8_t*>((*planesLock).planes[0].data);
 
   int planeIndex = 0;
@@ -297,25 +307,23 @@ ndk::ScopedAStatus VirtualCameraImagePassthroughHandler::fillOutputBuffer(
   // Determine the actual payload size by checking for an official HAL footer.
   int32_t payloadSize =
       findActualPayloadSize(inputBuffer, inputBufferSize, mImageFormat);
-
-  if (outBufferSize < payloadSize) {
+  if (maxPayloadSize < payloadSize) {
     ALOGW(
         "%s: BLOB input consumed from surface is larger (%d bytes) than output "
         "buffer size (%d bytes)",
-        __func__, payloadSize, outBufferSize);
+        __func__, payloadSize, maxPayloadSize);
   }
-
-  size_t copySize = std::min(static_cast<int32_t>(outBufferSize), payloadSize);
+  size_t copySize = std::min(static_cast<int32_t>(maxPayloadSize), payloadSize);
 
   // Write BLOB payload to beginning of output buffer
   memcpy(outBuffer, inputBuffer, copySize);
 
-  // TODO(b/457285222): add BLOB footer to output buffer once ByteBuffer bug is
-  // resolved. Note that the footer is an optional optimization so it is
-  // acceptable to omit.
+  // Add the transport header at the end of the output buffer.
+  fillCameraBlobFooter(outBuffer + maxPayloadSize,
+                       static_cast<int32_t>(copySize), mImageFormat);
 
   ALOGV("%s: Successfully transferred BLOB payload, format=0x%x, size=%d",
-        __func__, mImageFormat, payloadSize);
+        __func__, mImageFormat, static_cast<int32_t>(copySize));
 
   return ndk::ScopedAStatus::ok();
 }

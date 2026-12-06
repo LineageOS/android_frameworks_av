@@ -406,7 +406,17 @@ public:
     }
 
     aaudio_channel_mask_t getChannelMask() const {
-        return mChannelMask;
+        if (const aaudio_channel_mask_t* p = std::get_if<aaudio_channel_mask_t>(&mChannelMask)) {
+            return *p;
+        }
+        return AAUDIO_UNSPECIFIED;
+    }
+
+    AAudio_ChannelAcnMask getChannelAcnMask() const {
+        if (const AAudio_ChannelAcnMask* p = std::get_if<AAudio_ChannelAcnMask>(&mChannelMask)) {
+            return *p;
+        }
+        return static_cast<AAudio_ChannelAcnMask>(AAUDIO_UNSPECIFIED);
     }
 
     void setChannelMask(aaudio_channel_mask_t channelMask) {
@@ -414,8 +424,27 @@ public:
         mSamplesPerFrame = AAudioConvert_channelMaskToCount(channelMask);
     }
 
+    void setChannelAcnMask(AAudio_ChannelAcnMask acnMask) {
+        if (acnMask == static_cast<AAudio_ChannelAcnMask>(AAUDIO_UNSPECIFIED)) {
+            mChannelMask = static_cast<aaudio_channel_mask_t>(AAUDIO_UNSPECIFIED);
+            mSamplesPerFrame = AAUDIO_UNSPECIFIED;
+        } else {
+            mChannelMask = acnMask;
+            mSamplesPerFrame = AAudioConvert_channelAcnMaskToCount(acnMask);
+        }
+    }
+
     void setDeviceSamplesPerFrame(int32_t deviceSamplesPerFrame) {
         mDeviceSamplesPerFrame = deviceSamplesPerFrame;
+    }
+
+    void setAAudioChannelMask(const AAudioChannelMask& aaudioChannelMask) {
+        mChannelMask = aaudioChannelMask;
+        mSamplesPerFrame = AAudioConvert_channelMaskToCount(aaudioChannelMask);
+    }
+
+    AAudioChannelMask getAAudioChannelMask() const {
+        return mChannelMask;
     }
 
     audio_format_t getDeviceFormat() const {
@@ -841,7 +870,7 @@ private:
     int32_t                     mSamplesPerFrame = AAUDIO_UNSPECIFIED;
     int32_t                     mDeviceSamplesPerFrame = AAUDIO_UNSPECIFIED;
     int32_t                     mHardwareSamplesPerFrame = AAUDIO_UNSPECIFIED;
-    aaudio_channel_mask_t       mChannelMask = AAUDIO_UNSPECIFIED;
+    AAudioChannelMask           mChannelMask;
     int32_t                     mSampleRate = AAUDIO_UNSPECIFIED;
     int32_t                     mDeviceSampleRate = AAUDIO_UNSPECIFIED;
     int32_t                     mHardwareSampleRate = AAUDIO_UNSPECIFIED;

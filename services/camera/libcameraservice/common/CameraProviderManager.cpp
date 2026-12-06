@@ -179,8 +179,19 @@ CameraProviderManager::AidlServiceInteractionProxyImpl::tryGetService(
     std::shared_ptr<ICameraProvider> interface = ICameraProvider::fromBinder(
                     ndk::SpAIBinder(AServiceManager_checkService(serviceName.c_str())));
     if (interface == nullptr) {
-        ALOGD("%s: AIDL Camera provider HAL '%s' is not actually available", __FUNCTION__,
-              serviceName.c_str());
+        if (kEnableLazyHal) {
+            ALOGD("%s: AIDL Camera provider HAL '%s' is not yet available", __FUNCTION__,
+                  serviceName.c_str());
+            std::thread([serviceName]() {
+                    // IServiceManager doesn't provide a method for asynchronously
+                    // starting a lazy service. Call waitForService on a throwaway
+                    // thread, which will eventually trigger onServiceRegistration.
+                    ::ndk::SpAIBinder(AServiceManager_waitForService(serviceName.c_str()));
+            }).detach();
+        } else {
+            ALOGD("%s: AIDL Camera provider HAL '%s' is not actually available", __FUNCTION__,
+                  serviceName.c_str());
+        }
         return nullptr;
     }
 
@@ -694,10 +705,8 @@ status_t CameraProviderManager::setUpVendorTags() {
     return OK;
 }
 
-sp<CameraProviderManager::ProviderInfo> CameraProviderManager::startExternalLazyProvider() const {
-    std::lock_guard<std::mutex> providerLock(mProviderLifecycleLock);
-    std::lock_guard<std::mutex> lock(mInterfaceMutex);
-
+sp<CameraProviderManager::ProviderInfo>
+        CameraProviderManager::startExternalLazyProviderLocked() const {
     for (const auto& providerInfo : mProviders) {
         if (providerInfo->isExternalLazyHAL()) {
             if (!providerInfo->successfullyStartedProviderInterface()) {
@@ -718,44 +727,18 @@ status_t CameraProviderManager::notifyUsbDeviceEvent(int32_t eventId,
 
     ALOGV("notifySystemEvent: %d usbDeviceId : %s", eventId, usbDeviceId.c_str());
 
+    std::lock_guard<std::mutex> providerLock(mProviderLifecycleLock);
+    std::lock_guard<std::mutex> lock(mInterfaceMutex);
     if (eventId == android::hardware::ICameraService::EVENT_USB_DEVICE_ATTACHED) {
-        sp<ProviderInfo> externalProvider = startExternalLazyProvider();
-        if (externalProvider != nullptr) {
-            auto usbDevices = mExternalUsbDevicesForProvider.first;
-            usbDevices.push_back(usbDeviceId);
-            mExternalUsbDevicesForProvider = {usbDevices, externalProvider};
-        }
+        startExternalLazyProviderLocked();
     } else if (eventId
           == android::hardware::ICameraService::EVENT_USB_DEVICE_DETACHED) {
-        usbDeviceDetached(usbDeviceId);
+        // USB device detach is a no-op; the external camera HAL will send a
+        // cameraDeviceStatusChange callback with NOT_PRESENT for the disconnected camera.
+        ALOGV("%s: USB device detached: %s (handled via HAL callback)", __FUNCTION__,
+              usbDeviceId.c_str());
     }
 
-    return OK;
-}
-
-status_t CameraProviderManager::usbDeviceDetached(const std::string &usbDeviceId) {
-    std::lock_guard<std::mutex> providerLock(mProviderLifecycleLock);
-    std::lock_guard<std::mutex> interfaceLock(mInterfaceMutex);
-
-    auto usbDevices = mExternalUsbDevicesForProvider.first;
-    auto foundId = std::find(usbDevices.begin(), usbDevices.end(), usbDeviceId);
-    if (foundId != usbDevices.end()) {
-        sp<ProviderInfo> providerInfo = mExternalUsbDevicesForProvider.second;
-        if (providerInfo == nullptr) {
-              ALOGE("%s No valid external provider for USB device: %s",
-                    __FUNCTION__,
-                    usbDeviceId.c_str());
-              mExternalUsbDevicesForProvider = {std::vector<std::string>(), nullptr};
-              return DEAD_OBJECT;
-        } else {
-            mInterfaceMutex.unlock();
-            providerInfo->removeAllDevices();
-            mInterfaceMutex.lock();
-            mExternalUsbDevicesForProvider = {std::vector<std::string>(), nullptr};
-        }
-    } else {
-        return DEAD_OBJECT;
-    }
     return OK;
 }
 
@@ -2748,29 +2731,6 @@ void CameraProviderManager::ProviderInfo::removeDevice(const std::string &id) {
     }
 }
 
-void CameraProviderManager::ProviderInfo::removeAllDevices() {
-    std::lock_guard<std::mutex> lock(mLock);
-
-    auto itDevices = mDevices.begin();
-    while (itDevices != mDevices.end()) {
-        std::string id = (*itDevices)->mId;
-        std::string deviceName = (*itDevices)->mName;
-        removeDevice(id);
-        // device was removed, reset iterator
-        itDevices = mDevices.begin();
-
-        //notify CameraService of status change
-        sp<StatusListener> listener = mManager->getStatusListener();
-        if (listener != nullptr) {
-            mLock.unlock();
-            ALOGV("%s: notify device not_present: %s",
-                  __FUNCTION__,
-                  deviceName.c_str());
-            listener->onDeviceStatusChanged(id, CameraDeviceStatus::NOT_PRESENT);
-            mLock.lock();
-        }
-    }
-}
 
 bool CameraProviderManager::ProviderInfo::isExternalLazyHAL() const {
     std::string providerName = mProviderName;
@@ -3142,7 +3102,6 @@ status_t CameraProviderManager::ProviderInfo::DeviceInfo3::addAvailableKeyIfMiss
 }
 
 status_t CameraProviderManager::ProviderInfo::DeviceInfo3::addDeviceTypeTag(CameraMetadata& c) {
-    if (!flags::camera_device_type_api()) return OK;
     status_t res = OK;
     auto entry = c.find(ANDROID_INFO_DEVICE_TYPE);
     if (entry.count == 0) {

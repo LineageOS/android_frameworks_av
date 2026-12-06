@@ -20,6 +20,7 @@
 
 #include "MidiExtractor.h"
 
+#include <cctype>
 #include <com_android_media_extractor_flags.h>
 #include <media/MidiIoWrapper.h>
 #include <media/stagefright/foundation/ADebug.h>
@@ -345,7 +346,7 @@ static bool isValidImelody(const uint8_t *buf, size_t size) {
 
 static bool isValidRtttl(const uint8_t *buf, size_t size) {
     #define RTTTL_MAX_TITLE_LEN 32
-    // rtttl starts with the following:
+    // rtttl and rtx start with the following:
     // <title>:<type>=<value>
     //
     // Where:
@@ -354,16 +355,29 @@ static bool isValidRtttl(const uint8_t *buf, size_t size) {
     //     'd' for duration
     //     'o' for octave
     //     'b' for beats per minute
+    //     'l' for loop count (RTX extension)
+    //     's' for style (RTX extension)
     // - <value>: Corresponding value for the type
     if (size < 4) {
         return false;
     }
     for (size_t i = 0; i < RTTTL_MAX_TITLE_LEN && i < size; i++) {
         if (buf[i] == ':') {
+            if (i == 0) {
+                return false;
+            }
             if (i < (size - 3) && buf[i + 2] == '=') {
-                return true;
+                char type = tolower(buf[i + 1]);
+                if (type == 'd' || type == 'o' || type == 'b' ||
+                    type == 'l' || type == 's') {
+                    return true;
+                }
             }
             break;
+        }
+        // Check if printable
+        if (buf[i] < 32 || buf[i] > 126) {
+            return false;
         }
     }
     return false;
@@ -414,18 +428,8 @@ static bool isValidOta(const uint8_t *buf, size_t size) {
     return false;
 }
 
-bool SniffMidiLegacy(CDataSource *source, float *confidence) {
-    MidiEngine p(source, NULL, NULL);
-    if (p.initCheck() == OK) {
-        *confidence = 0.8;
-        ALOGV("SniffMidi: yes");
-        return true;
-    }
-    ALOGV("SniffMidi: no");
-    return false;
-}
-
-bool SniffMidiEfficiently(CDataSource *source, float *confidence) {
+// Sniffer
+bool SniffMidi(CDataSource *source, float *confidence) {
     uint8_t header[128];
     int filled = source->readAt(source->handle, 0, header, sizeof(header));
 
@@ -456,14 +460,6 @@ bool SniffMidiEfficiently(CDataSource *source, float *confidence) {
     }
     ALOGV("SniffMidi: no");
     return false;
-}
-
-// Sniffer
-bool SniffMidi(CDataSource *source, float *confidence) {
-    if(com::android::media::extractor::flags::extractor_sniff_midi_optimizations()) {
-        return SniffMidiEfficiently(source, confidence);
-    }
-    return SniffMidiLegacy(source, confidence);
 }
 
 static const char *extensions[] = {

@@ -129,8 +129,10 @@ cc_fuzz {
     defaults: [
         "camera_defaults",
     ],
+    header_libs: [
+        "camera_metadata_tests_fake_vendor_headers",
+    ],
     include_dirs: [
-        "system/media/camera/tests",
         "system/media/private/camera/include",
     ],
 }

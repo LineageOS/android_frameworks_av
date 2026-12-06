@@ -27,7 +27,6 @@ namespace android {
 
 class DataSourceHelper;
 
-struct AMessage;
 struct MP3Seeker;
 class String8;
 struct Mp3Meta;

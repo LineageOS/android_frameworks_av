@@ -16,8 +16,6 @@
 
 #include <aidl/android/hardware/graphics/common/Dataspace.h>
 #include <android/native_window.h>
-#include <android_companion_virtualdevice_flags.h>
-#include <flag_macros.h>
 
 #include <cstdint>
 #include <memory>
@@ -368,37 +366,8 @@ class VirtualCameraSessionWithMetadata : public VirtualCameraSessionTestBase {
 
 // Base Virtual Camera Session Tests
 
-TEST_F_WITH_FLAGS(VirtualCameraMultiStreamSessionTest,
-                  ConfigureTriggersClientConfigureCallback,
-                  REQUIRES_FLAGS_DISABLED(
-                      ACONFIG_FLAG(android::companion::virtualdevice::flags,
-                                   camera_multiple_input_streams))) {
-  PixelFormat format = PixelFormat::YCBCR_420_888;
-  StreamConfiguration streamConfiguration;
-  streamConfiguration.streams = {
-      createStream(kOutputStreamId, kVgaWidth, kVgaHeight, format),
-      createStream(kSecondOutputStreamId, kSvgaWidth, kSvgaHeight, format)};
-  std::vector<HalStream> halStreams;
-
-  // Expect highest resolution to be picked for the client input.
-  EXPECT_CALL(*mMockVirtualCameraClientCallback,
-              onStreamConfigured(kSvgaInputStreamId, _, kSvgaWidth, kSvgaHeight,
-                                 Format::YUV_420_888));
-
-  ASSERT_TRUE(
-      mVirtualCameraSession->configureStreams(streamConfiguration, &halStreams)
-          .isOk());
-
-  EXPECT_THAT(halStreams, SizeIs(streamConfiguration.streams.size()));
-  EXPECT_THAT(mVirtualCameraSession->getStreamIds(),
-              ElementsAre(kOutputStreamId, kSecondOutputStreamId));
-}
-
-TEST_F_WITH_FLAGS(VirtualCameraMultiStreamSessionTest,
-                  ConfigureTriggersClientConfigureCallbackMultipleStreams,
-                  REQUIRES_FLAGS_ENABLED(
-                      ACONFIG_FLAG(android::companion::virtualdevice::flags,
-                                   camera_multiple_input_streams))) {
+TEST_F(VirtualCameraMultiStreamSessionTest,
+       ConfigureTriggersClientConfigureCallback) {
   PixelFormat format = PixelFormat::YCBCR_420_888;
   StreamConfiguration streamConfiguration;
   streamConfiguration.streams = {
@@ -463,6 +432,179 @@ TEST_F(VirtualCameraSessionTest, CloseTriggersClientTerminateCallback) {
               onStreamClosed(kVgaInputStreamId));
 
   ASSERT_TRUE(mVirtualCameraSession->close().isOk());
+}
+
+TEST_F(VirtualCameraSessionTest, DoubleCloseDoesNotCrash) {
+  // First, configure a stream.
+  PixelFormat format = PixelFormat::YCBCR_420_888;
+  StreamConfiguration streamConfiguration;
+  streamConfiguration.streams = {
+      createStream(kOutputStreamId, kVgaWidth, kVgaHeight, format)};
+  std::vector<HalStream> halStreams;
+  ASSERT_TRUE(
+      mVirtualCameraSession->configureStreams(streamConfiguration, &halStreams)
+          .isOk());
+
+  // First close triggers the stream close callback.
+  EXPECT_CALL(*mMockVirtualCameraClientCallback,
+              onStreamClosed(kVgaInputStreamId))
+      .Times(1);
+  ASSERT_TRUE(mVirtualCameraSession->close().isOk());
+
+  // Second close should NOT trigger it again (already closed),
+  // and should complete successfully.
+  ASSERT_TRUE(mVirtualCameraSession->close().isOk());
+}
+
+TEST_F(VirtualCameraSessionTest, CloseAfterSessionErrorDoesNotCrash) {
+  // First, configure a stream.
+  PixelFormat format = PixelFormat::YCBCR_420_888;
+  StreamConfiguration streamConfiguration;
+  streamConfiguration.streams = {
+      createStream(kOutputStreamId, kVgaWidth, kVgaHeight, format)};
+  std::vector<HalStream> halStreams;
+  ASSERT_TRUE(
+      mVirtualCameraSession->configureStreams(streamConfiguration, &halStreams)
+          .isOk());
+
+  // Session error triggers stream close callback.
+  EXPECT_CALL(*mMockVirtualCameraClientCallback,
+              onStreamClosed(kVgaInputStreamId))
+      .Times(1);
+  mVirtualCameraSession->onSessionError();
+
+  // Subsequent close should NOT trigger it again,
+  // and must complete successfully without crashing.
+  ASSERT_TRUE(mVirtualCameraSession->close().isOk());
+}
+
+TEST_F(VirtualCameraSessionTest, SessionErrorTriggersClientTerminateCallback) {
+  // First, configure a stream.
+  PixelFormat format = PixelFormat::YCBCR_420_888;
+  StreamConfiguration streamConfiguration;
+  streamConfiguration.streams = {
+      createStream(kOutputStreamId, kVgaWidth, kVgaHeight, format)};
+  std::vector<HalStream> halStreams;
+  ASSERT_TRUE(
+      mVirtualCameraSession->configureStreams(streamConfiguration, &halStreams)
+          .isOk());
+
+  EXPECT_CALL(*mMockVirtualCameraClientCallback,
+              onStreamClosed(kVgaInputStreamId));
+
+  mVirtualCameraSession->onSessionError();
+}
+
+TEST_F(VirtualCameraMultiStreamSessionTest,
+       SessionErrorTriggersClientTerminateCallbackForMultiStream) {
+  // Configure multiple streams.
+  PixelFormat format = PixelFormat::YCBCR_420_888;
+  StreamConfiguration streamConfiguration;
+  streamConfiguration.streams = {
+      createStream(kOutputStreamId, kVgaWidth, kVgaHeight, format),
+      createStream(kSecondOutputStreamId, kSvgaWidth, kSvgaHeight, format)};
+  std::vector<HalStream> halStreams;
+  ASSERT_TRUE(
+      mVirtualCameraSession->configureStreams(streamConfiguration, &halStreams)
+          .isOk());
+
+  EXPECT_CALL(*mMockVirtualCameraClientCallback,
+              onStreamClosed(kVgaInputStreamId));
+  EXPECT_CALL(*mMockVirtualCameraClientCallback,
+              onStreamClosed(kSvgaInputStreamId));
+
+  mVirtualCameraSession->onSessionError();
+}
+
+TEST_F(VirtualCameraMultiStreamSessionTest,
+       DoubleCloseDoesNotCrashForMultiStream) {
+  // Configure multiple streams.
+  PixelFormat format = PixelFormat::YCBCR_420_888;
+  StreamConfiguration streamConfiguration;
+  streamConfiguration.streams = {
+      createStream(kOutputStreamId, kVgaWidth, kVgaHeight, format),
+      createStream(kSecondOutputStreamId, kSvgaWidth, kSvgaHeight, format)};
+  std::vector<HalStream> halStreams;
+  ASSERT_TRUE(
+      mVirtualCameraSession->configureStreams(streamConfiguration, &halStreams)
+          .isOk());
+
+  // First close triggers onStreamClosed for all streams.
+  EXPECT_CALL(*mMockVirtualCameraClientCallback,
+              onStreamClosed(kVgaInputStreamId))
+      .Times(1);
+  EXPECT_CALL(*mMockVirtualCameraClientCallback,
+              onStreamClosed(kSvgaInputStreamId))
+      .Times(1);
+  ASSERT_TRUE(mVirtualCameraSession->close().isOk());
+
+  // Second close should NOT trigger them again,
+  // and must complete successfully without crashing.
+  ASSERT_TRUE(mVirtualCameraSession->close().isOk());
+}
+
+TEST_F(VirtualCameraMultiStreamSessionTest,
+       CloseAfterSessionErrorDoesNotCrashForMultiStream) {
+  // Configure multiple streams.
+  PixelFormat format = PixelFormat::YCBCR_420_888;
+  StreamConfiguration streamConfiguration;
+  streamConfiguration.streams = {
+      createStream(kOutputStreamId, kVgaWidth, kVgaHeight, format),
+      createStream(kSecondOutputStreamId, kSvgaWidth, kSvgaHeight, format)};
+  std::vector<HalStream> halStreams;
+  ASSERT_TRUE(
+      mVirtualCameraSession->configureStreams(streamConfiguration, &halStreams)
+          .isOk());
+
+  // Session error triggers onStreamClosed for all streams.
+  EXPECT_CALL(*mMockVirtualCameraClientCallback,
+              onStreamClosed(kVgaInputStreamId))
+      .Times(1);
+  EXPECT_CALL(*mMockVirtualCameraClientCallback,
+              onStreamClosed(kSvgaInputStreamId))
+      .Times(1);
+  mVirtualCameraSession->onSessionError();
+
+  // Subsequent close should NOT trigger them again,
+  // and must complete successfully without crashing.
+  ASSERT_TRUE(mVirtualCameraSession->close().isOk());
+}
+
+TEST_F(VirtualCameraMultiStreamSessionTest,
+       SignalStreamFlush_OnlyFlushesSpecifiedStreamInMultiInputMode) {
+  PixelFormat format = PixelFormat::YCBCR_420_888;
+  StreamConfiguration streamConfiguration;
+  streamConfiguration.streams = {
+      createStream(kOutputStreamId, kVgaWidth, kVgaHeight, format),
+      createStream(kSecondOutputStreamId, kSvgaWidth, kSvgaHeight, format)};
+  std::vector<HalStream> halStreams;
+
+  ASSERT_TRUE(
+      mVirtualCameraSession->configureStreams(streamConfiguration, &halStreams)
+          .isOk());
+
+  // In multi-input mode, signaling stream flush for kOutputStreamId (VGA)
+  // should only flush the render thread associated with kOutputStreamId,
+  // leaving kSecondOutputStreamId (SVGA) untouched.
+  EXPECT_TRUE(
+      mVirtualCameraSession->signalStreamFlush({kOutputStreamId}, 42).isOk());
+}
+
+TEST_F(VirtualCameraMultiStreamSessionTest,
+       SignalStreamFlush_EmptyStreamIdsFlushesAllStreams) {
+  PixelFormat format = PixelFormat::YCBCR_420_888;
+  StreamConfiguration streamConfiguration;
+  streamConfiguration.streams = {
+      createStream(kOutputStreamId, kVgaWidth, kVgaHeight, format),
+      createStream(kSecondOutputStreamId, kSvgaWidth, kSvgaHeight, format)};
+  std::vector<HalStream> halStreams;
+
+  ASSERT_TRUE(
+      mVirtualCameraSession->configureStreams(streamConfiguration, &halStreams)
+          .isOk());
+
+  // Empty streamIds triggers a global flush.
+  EXPECT_TRUE(mVirtualCameraSession->signalStreamFlush({}, 42).isOk());
 }
 
 TEST_F(VirtualCameraSessionTest, FlushBeforeConfigure) {
@@ -602,10 +744,32 @@ TEST_F(VirtualCameraSessionInputChoiceTest,
           .isOk());
 }
 
-TEST_F_WITH_FLAGS(
-    VirtualCameraSessionInputChoiceTest, heicBasicSingleInputSelection,
-    REQUIRES_FLAGS_ENABLED(ACONFIG_FLAG(android::companion::virtualdevice::flags,
-                                        virtual_camera_direct_blob_transfer))) {
+TEST_F(VirtualCameraSessionInputChoiceTest,
+       HeicSessionErrorTriggersClientTerminateCallback) {
+  auto virtualCameraSession =
+      createSession({SupportedStreamConfiguration{.width = kSvgaWidth,
+                                                  .height = kSvgaHeight,
+                                                  .imageFormat = Format::HEIC,
+                                                  .maxFps = kMaxFps,
+                                                  .index = kSvgaInputStreamId}});
+  std::vector<HalStream> halStreams;
+  StreamConfiguration streamConfiguration;
+  streamConfiguration.streams = {
+      createHeicStream(kOutputStreamId, kSvgaWidth, kSvgaHeight)};
+  EXPECT_CALL(*mMockVirtualCameraClientCallback,
+              onStreamConfigured(kSvgaInputStreamId, _, kSvgaWidth, kSvgaHeight,
+                                 Format::HEIC));
+  ASSERT_TRUE(
+      virtualCameraSession->configureStreams(streamConfiguration, &halStreams)
+          .isOk());
+
+  EXPECT_CALL(*mMockVirtualCameraClientCallback,
+              onStreamClosed(kSvgaInputStreamId));
+
+  virtualCameraSession->onSessionError();
+}
+
+TEST_F(VirtualCameraSessionInputChoiceTest, heicBasicSingleInputSelection) {
   auto virtualCameraSession =
       createSession({SupportedStreamConfiguration{.width = kSvgaWidth,
                                                   .height = kSvgaHeight,
@@ -623,30 +787,7 @@ TEST_F_WITH_FLAGS(
           .isOk());
 }
 
-TEST_F_WITH_FLAGS(VirtualCameraSessionInputChoiceTest,
-                  heicBasicSingleInputSelectionFailWithoutFlagEnabled,
-                  REQUIRES_FLAGS_DISABLED(
-                      ACONFIG_FLAG(android::companion::virtualdevice::flags,
-                                   virtual_camera_direct_blob_transfer))) {
-  auto virtualCameraSession =
-      createSession({SupportedStreamConfiguration{.width = kSvgaWidth,
-                                                  .height = kSvgaHeight,
-                                                  .imageFormat = Format::HEIC,
-                                                  .maxFps = kMaxFps}});
-  std::vector<HalStream> halStreams;
-  StreamConfiguration streamConfiguration;
-  streamConfiguration.streams = {
-      createHeicStream(kOutputStreamId, kSvgaWidth, kSvgaHeight)};
-  EXPECT_THAT(
-      virtualCameraSession->configureStreams(streamConfiguration, &halStreams)
-          .getServiceSpecificError(),
-      Eq(static_cast<int32_t>(Status::ILLEGAL_ARGUMENT)));
-}
-
-TEST_F_WITH_FLAGS(
-    VirtualCameraSessionInputChoiceTest, heicMultipleInputSelectionSuccess,
-    REQUIRES_FLAGS_ENABLED(ACONFIG_FLAG(android::companion::virtualdevice::flags,
-                                        virtual_camera_direct_blob_transfer))) {
+TEST_F(VirtualCameraSessionInputChoiceTest, heicMultipleInputSelectionSuccess) {
   auto virtualCameraSession = createSession(
       {SupportedStreamConfiguration{.width = kSvgaWidth,
                                     .height = kSvgaHeight,
@@ -671,10 +812,8 @@ TEST_F_WITH_FLAGS(
           .isOk());
 }
 
-TEST_F_WITH_FLAGS(
-    VirtualCameraSessionInputChoiceTest, heicMultipleHeicInputSelectionFailure,
-    REQUIRES_FLAGS_ENABLED(ACONFIG_FLAG(android::companion::virtualdevice::flags,
-                                        virtual_camera_direct_blob_transfer))) {
+TEST_F(VirtualCameraSessionInputChoiceTest,
+       heicMultipleHeicInputSelectionFailure) {
   auto virtualCameraSession = createSession(
       {SupportedStreamConfiguration{.width = kSvgaWidth,
                                     .height = kSvgaHeight,
@@ -695,10 +834,7 @@ TEST_F_WITH_FLAGS(
       Eq(static_cast<int32_t>(Status::ILLEGAL_ARGUMENT)));
 }
 
-TEST_F_WITH_FLAGS(
-    VirtualCameraSessionInputChoiceTest, heicMultipleHeicInputSelection,
-    REQUIRES_FLAGS_ENABLED(ACONFIG_FLAG(android::companion::virtualdevice::flags,
-                                        virtual_camera_direct_blob_transfer))) {
+TEST_F(VirtualCameraSessionInputChoiceTest, heicMultipleHeicInputSelection) {
   auto virtualCameraSession =
       createSession({SupportedStreamConfiguration{.width = kSvgaWidth,
                                                   .height = kSvgaHeight,
@@ -731,11 +867,8 @@ TEST_F_WITH_FLAGS(
           .isOk());
 }
 
-TEST_F_WITH_FLAGS(VirtualCameraSessionInputChoiceTest,
-                  heicResolutionMismatchInputSelectionFail,
-                  REQUIRES_FLAGS_ENABLED(
-                      ACONFIG_FLAG(android::companion::virtualdevice::flags,
-                                   virtual_camera_direct_blob_transfer))) {
+TEST_F(VirtualCameraSessionInputChoiceTest,
+       heicResolutionMismatchInputSelectionFail) {
   auto virtualCameraSession =
       createSession({SupportedStreamConfiguration{.width = kSvgaWidth,
                                                   .height = kSvgaHeight,
@@ -758,10 +891,8 @@ TEST_F_WITH_FLAGS(VirtualCameraSessionInputChoiceTest,
       Eq(static_cast<int32_t>(Status::ILLEGAL_ARGUMENT)));
 }
 
-TEST_F_WITH_FLAGS(
-    VirtualCameraSessionInputChoiceTest, heicFormatMismatchInputSelectionFail,
-    REQUIRES_FLAGS_ENABLED(ACONFIG_FLAG(android::companion::virtualdevice::flags,
-                                        virtual_camera_direct_blob_transfer))) {
+TEST_F(VirtualCameraSessionInputChoiceTest,
+       heicFormatMismatchInputSelectionFail) {
   auto virtualCameraSession =
       createSession({SupportedStreamConfiguration{.width = kSvgaWidth,
                                                   .height = kSvgaHeight,
@@ -784,10 +915,7 @@ TEST_F_WITH_FLAGS(
       Eq(static_cast<int32_t>(Status::ILLEGAL_ARGUMENT)));
 }
 
-TEST_F_WITH_FLAGS(
-    VirtualCameraSessionInputChoiceTest, jpegBasicSingleInputSelection,
-    REQUIRES_FLAGS_ENABLED(ACONFIG_FLAG(android::companion::virtualdevice::flags,
-                                        virtual_camera_direct_blob_transfer))) {
+TEST_F(VirtualCameraSessionInputChoiceTest, jpegBasicSingleInputSelection) {
   auto virtualCameraSession =
       createSession({SupportedStreamConfiguration{.width = kSvgaWidth,
                                                   .height = kSvgaHeight,
@@ -806,30 +934,7 @@ TEST_F_WITH_FLAGS(
           .isOk());
 }
 
-TEST_F_WITH_FLAGS(VirtualCameraSessionInputChoiceTest,
-                  jpegBasicSingleInputSelectionFailWithoutFlagEnabled,
-                  REQUIRES_FLAGS_DISABLED(
-                      ACONFIG_FLAG(android::companion::virtualdevice::flags,
-                                   virtual_camera_direct_blob_transfer))) {
-  auto virtualCameraSession =
-      createSession({SupportedStreamConfiguration{.width = kSvgaWidth,
-                                                  .height = kSvgaHeight,
-                                                  .imageFormat = Format::JPEG,
-                                                  .maxFps = kMaxFps}});
-  std::vector<HalStream> halStreams;
-  StreamConfiguration streamConfiguration;
-  streamConfiguration.streams = {
-      createJpegStream(kOutputStreamId, kSvgaWidth, kSvgaHeight)};
-  EXPECT_THAT(
-      virtualCameraSession->configureStreams(streamConfiguration, &halStreams)
-          .getServiceSpecificError(),
-      Eq(static_cast<int32_t>(Status::ILLEGAL_ARGUMENT)));
-}
-
-TEST_F_WITH_FLAGS(
-    VirtualCameraSessionInputChoiceTest, jpegMultipleInputSelectionSuccess,
-    REQUIRES_FLAGS_ENABLED(ACONFIG_FLAG(android::companion::virtualdevice::flags,
-                                        virtual_camera_direct_blob_transfer))) {
+TEST_F(VirtualCameraSessionInputChoiceTest, jpegMultipleInputSelectionSuccess) {
   auto virtualCameraSession = createSession(
       {SupportedStreamConfiguration{.width = kSvgaWidth,
                                     .height = kSvgaHeight,
@@ -853,10 +958,7 @@ TEST_F_WITH_FLAGS(
           .isOk());
 }
 
-TEST_F_WITH_FLAGS(
-    VirtualCameraSessionInputChoiceTest, jpegMultipleJpegInputSelection,
-    REQUIRES_FLAGS_ENABLED(ACONFIG_FLAG(android::companion::virtualdevice::flags,
-                                        virtual_camera_direct_blob_transfer))) {
+TEST_F(VirtualCameraSessionInputChoiceTest, jpegMultipleJpegInputSelection) {
   auto virtualCameraSession =
       createSession({SupportedStreamConfiguration{.width = kSvgaWidth,
                                                   .height = kSvgaHeight,
@@ -889,11 +991,8 @@ TEST_F_WITH_FLAGS(
           .isOk());
 }
 
-TEST_F_WITH_FLAGS(VirtualCameraSessionInputChoiceTest,
-                  jpegResolutionMismatchInputSelectionFail,
-                  REQUIRES_FLAGS_ENABLED(
-                      ACONFIG_FLAG(android::companion::virtualdevice::flags,
-                                   virtual_camera_direct_blob_transfer))) {
+TEST_F(VirtualCameraSessionInputChoiceTest,
+       jpegResolutionMismatchInputSelectionFail) {
   auto virtualCameraSession =
       createSession({SupportedStreamConfiguration{.width = kSvgaWidth,
                                                   .height = kSvgaHeight,
@@ -916,10 +1015,8 @@ TEST_F_WITH_FLAGS(VirtualCameraSessionInputChoiceTest,
       Eq(static_cast<int32_t>(Status::ILLEGAL_ARGUMENT)));
 }
 
-TEST_F_WITH_FLAGS(
-    VirtualCameraSessionInputChoiceTest, jpegFormatMismatchInputSelectionFail,
-    REQUIRES_FLAGS_ENABLED(ACONFIG_FLAG(android::companion::virtualdevice::flags,
-                                        virtual_camera_direct_blob_transfer))) {
+TEST_F(VirtualCameraSessionInputChoiceTest,
+       jpegFormatMismatchInputSelectionFail) {
   auto virtualCameraSession =
       createSession({SupportedStreamConfiguration{.width = kSvgaWidth,
                                                   .height = kSvgaHeight,
@@ -942,10 +1039,7 @@ TEST_F_WITH_FLAGS(
       Eq(static_cast<int32_t>(Status::ILLEGAL_ARGUMENT)));
 }
 
-TEST_F_WITH_FLAGS(
-    VirtualCameraSessionInputChoiceTest, blobHeterogeneousInputSelection,
-    REQUIRES_FLAGS_ENABLED(ACONFIG_FLAG(android::companion::virtualdevice::flags,
-                                        virtual_camera_direct_blob_transfer))) {
+TEST_F(VirtualCameraSessionInputChoiceTest, blobHeterogeneousInputSelection) {
   int heicStreamId = 0;
   int jpegStreamId = 1;
   auto virtualCameraSession =
@@ -984,63 +1078,7 @@ TEST_F_WITH_FLAGS(
           .isOk());
 }
 
-TEST_F_WITH_FLAGS(VirtualCameraSessionInputChoiceTest,
-                  reconfigureSwitchesInputStream,
-                  REQUIRES_FLAGS_DISABLED(
-                      ACONFIG_FLAG(android::companion::virtualdevice::flags,
-                                   camera_multiple_input_streams))) {
-  // Create camera configured to support SVGA YUV input and RGB QVGA input.
-  auto virtualCameraSession = createSession(
-      {SupportedStreamConfiguration{.width = kSvgaWidth,
-                                    .height = kSvgaHeight,
-                                    .imageFormat = Format::YUV_420_888,
-                                    .maxFps = kMaxFps,
-                                    .index = kSvgaInputStreamId},
-       SupportedStreamConfiguration{.width = kQvgaWidth,
-                                    .height = kQvgaHeight,
-                                    .imageFormat = Format::RGBA_8888,
-                                    .maxFps = kMaxFps,
-                                    .index = kQvgaInputSteamid}},
-      true);
-
-  // First configure QVGA stream.
-  StreamConfiguration streamConfiguration;
-  streamConfiguration.streams = {
-      createStream(kOutputStreamId, kQvgaWidth, kQvgaHeight,
-                   PixelFormat::IMPLEMENTATION_DEFINED)};
-  std::vector<HalStream> halStreams;
-
-  // Expect QVGA input configuration to be chosen.
-  EXPECT_CALL(*mMockVirtualCameraClientCallback,
-              onStreamConfigured(kQvgaInputSteamid, _, kQvgaWidth, kQvgaHeight,
-                                 Format::RGBA_8888));
-  EXPECT_TRUE(
-      virtualCameraSession->configureStreams(streamConfiguration, &halStreams)
-          .isOk());
-
-  // Reconfigure with additional VGA stream.
-  streamConfiguration.streams.push_back(
-      createStream(kVgaInputStreamId, kVgaWidth, kVgaHeight,
-                   PixelFormat::IMPLEMENTATION_DEFINED));
-
-  // Expect original surface to be discarded.
-  EXPECT_CALL(*mMockVirtualCameraClientCallback,
-              onStreamClosed(kOutputStreamId));
-
-  // Expect SVGA input configuration to be chosen.
-  EXPECT_CALL(*mMockVirtualCameraClientCallback,
-              onStreamConfigured(kSvgaInputStreamId, _, kSvgaWidth, kSvgaHeight,
-                                 Format::YUV_420_888));
-  EXPECT_TRUE(
-      virtualCameraSession->configureStreams(streamConfiguration, &halStreams)
-          .isOk());
-}
-
-TEST_F_WITH_FLAGS(VirtualCameraSessionInputChoiceTest,
-                  reconfigureSwitchesInputStreamMultiStream,
-                  REQUIRES_FLAGS_ENABLED(
-                      ACONFIG_FLAG(android::companion::virtualdevice::flags,
-                                   camera_multiple_input_streams))) {
+TEST_F(VirtualCameraSessionInputChoiceTest, reconfigureSwitchesInputStream) {
   // Create camera configured to support SVGA YUV input and RGB QVGA input.
   int svgaStreamIndex = 0;
   int qvgaStreamIndex = 1;
@@ -1363,6 +1401,37 @@ TEST_F(
 
   int32_t aidlReturn = 0;
   ASSERT_TRUE(virtualCameraSession
+                  ->processCaptureRequest(requests, /*in_cachesToRemove=*/{},
+                                          &aidlReturn)
+                  .isOk());
+  EXPECT_THAT(aidlReturn, Eq(requests.size()));
+}
+
+TEST_F(VirtualCameraSessionTest, ProcessJpegRequestWithGpsCoordinatesAndOrientation) {
+  StreamConfiguration streamConfiguration;
+  streamConfiguration.streams = {
+      createJpegStream(kOutputStreamId, kVgaWidth, kVgaHeight)};
+  std::vector<HalStream> halStreams;
+  ASSERT_TRUE(
+      mVirtualCameraSession->configureStreams(streamConfiguration, &halStreams)
+          .isOk());
+
+  GpsCoordinates gps{.latitude = 37.7749,
+                     .longitude = -122.4194,
+                     .altitude = 15.0,
+                     .timestamp = 1600000000,
+                     .provider = "GPS"};
+
+  std::vector<CaptureRequest> requests(1);
+  requests[0].frameNumber = 1;
+  requests[0].settings = *(MetadataBuilder()
+                               .setJpegOrientation(90)
+                               .setJpegGpsCoordinates(gps)
+                               .setJpegQuality(80)
+                               .build());
+
+  int32_t aidlReturn = 0;
+  ASSERT_TRUE(mVirtualCameraSession
                   ->processCaptureRequest(requests, /*in_cachesToRemove=*/{},
                                           &aidlReturn)
                   .isOk());

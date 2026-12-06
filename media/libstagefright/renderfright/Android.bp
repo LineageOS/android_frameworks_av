@@ -11,8 +11,6 @@ cc_defaults {
     name: "renderfright_defaults",
     cflags: [
         "-DLOG_TAG=\"renderfright\"",
-        "-Wall",
-        "-Werror",
         "-Wthread-safety",
         "-Wunused",
         "-Wunreachable-code",
@@ -68,8 +66,6 @@ filegroup {
         "gl/ImageManager.cpp",
         "gl/Program.cpp",
         "gl/ProgramCache.cpp",
-        "gl/filters/BlurFilter.cpp",
-        "gl/filters/GenericProgram.cpp",
     ],
 }
 

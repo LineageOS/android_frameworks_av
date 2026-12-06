@@ -5,15 +5,12 @@ package {
     // to get the below license kinds:
     //   SPDX-license-identifier-Apache-2.0
     default_applicable_licenses: ["frameworks_av_license"],
+    default_team: "trendy_team_android_media_audio_framework",
 }
 
 cc_defaults {
     name: "libaudio_aidl_conversion_tests_defaults",
     test_suites: ["device-tests"],
-    cflags: [
-        "-Wall",
-        "-Werror",
-    ],
     sanitize: {
         misc_undefined: [
             "signed-integer-overflow",
@@ -26,8 +23,8 @@ cc_test {
     name: "audio_aidl_ndk_conversion_tests",
 
     defaults: [
-        "latest_android_hardware_audio_common_ndk_static",
-        "latest_android_media_audio_common_types_ndk_static",
+        "system_android_hardware_audio_common_ndk_static",
+        "system_android_media_audio_common_types_ndk_static",
         "libaudio_aidl_conversion_tests_defaults",
     ],
     srcs: ["audio_aidl_ndk_conversion_tests.cpp"],
@@ -38,7 +35,7 @@ cc_test {
         "libutils",
     ],
     static_libs: [
-        "libaudio_aidl_conversion_common_ndk",
+        "libaudio_aidl_conversion_common_ndk_system",
     ],
     cflags: [
         "-DBACKEND_NDK",
@@ -49,8 +46,8 @@ cc_test {
     name: "audio_aidl_ndk_cpp_conversion_tests",
 
     defaults: [
-        "latest_android_media_audio_common_types_cpp_static",
-        "latest_android_media_audio_common_types_ndk_static",
+        "system_android_media_audio_common_types_cpp_static",
+        "system_android_media_audio_common_types_ndk_static",
         "libaudio_aidl_conversion_tests_defaults",
     ],
     srcs: ["audio_aidl_ndk_cpp_conversion_tests.cpp"],
@@ -62,7 +59,7 @@ cc_test {
         "libutils",
     ],
     static_libs: [
-        "libaudio_aidl_conversion_common_ndk_cpp",
+        "libaudio_aidl_conversion_common_ndk_cpp_system",
     ],
     cflags: [
         "-DBACKEND_CPP_NDK",

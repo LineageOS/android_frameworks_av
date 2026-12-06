@@ -25,8 +25,8 @@ cc_library {
 
     srcs: [
         // go/keep-sorted start
+        "ItemSerialize-AParcel.cpp",
         "ItemSerialize-ByteString.cpp",
-        "ItemSerialize-Parcel.cpp",
         "ItemSerialize-Structured.cpp",
         "MediaMetrics.cpp",
         "MediaMetricsItem.cpp",
@@ -36,19 +36,20 @@ cc_library {
     ],
 
     shared_libs: [
-        "libbinder",
+        "libbase",
+        "libbinder_ndk",
         "libcutils",
         "liblog",
         "libutils",
-        "mediametricsservice-aidl-V1-cpp",
+        // the media.metrics native aidl
+        "mediametricsservice-aidl-V1-ndk",
+        // the media_metrics java/system server
+        "media_metrics_aidl_interface-V1-ndk",
     ],
 
     export_include_dirs: ["include"],
 
     cflags: [
-        "-Wall",
-        "-Werror",
-        "-Wextra",
         "-Wthread-safety",
         "-Wunreachable-code",
     ],
@@ -60,6 +61,15 @@ cc_library {
         ],
         cfi: true,
     },
+
+    visibility: [
+        "//cts/tests/tests/nativemedia/mediametrics",
+        "//frameworks/av:__subpackages__",
+        "//frameworks/base/apex/media/framework",
+        "//frameworks/base/core/jni",
+        "//frameworks/base/media/jni",
+        "//packages/modules/Media/apex/framework",
+    ],
 
     // enumerate stable entry points, for apex use
     stubs: {
@@ -74,69 +84,8 @@ cc_library {
         symbol_file: "libmediametrics.map.txt",
     },
 
-    visibility: [
-        "//cts/tests/tests/nativemedia/mediametrics",
-        "//frameworks/av:__subpackages__",
-        "//frameworks/base/apex/media/framework",
-        "//frameworks/base/core/jni",
-        "//frameworks/base/media/jni",
-        "//packages/modules/Media/apex/framework",
-    ],
-}
-
-// Variant of libmediametrics usable from mainline module
-
-cc_library {
-    name: "libmediametrics_module",
-
-    srcs: [
-        // minimize the content here until we port/start using it
-        "ItemSerialize-ByteString.cpp",
-    ],
-
-    shared_libs: [
-        "libbase",
-        "libbinder_ndk",
-        "libcutils",
-        "liblog",
-        "mediametricsservice-aidl-V1-ndk",
-    ],
-    static_libs: [
-        "libutils",
-    ],
-
-    export_include_dirs: ["include"],
-
-    cflags: [
-        "-Wall",
-        "-Werror",
-        "-Wextra",
-        "-Wthread-safety",
-        "-Wunreachable-code",
-        "-DMETRICS_IN_MODULE",
-    ],
-
-    sanitize: {
-        misc_undefined: [
-            "signed-integer-overflow",
-            "unsigned-integer-overflow",
-        ],
-        cfi: true,
-    },
-
-    visibility: [
-        "//cts/tests/tests/nativemedia/mediametrics",
-        "//frameworks/av:__subpackages__",
-        "//frameworks/base/apex/media/framework",
-        "//frameworks/base/core/jni",
-        "//frameworks/base/media/jni",
-        "//packages/modules/Media/apex/framework",
-    ],
-
     apex_available: [
-        // NOT for platform use "//apex_available:platform",
-        "com.android.media",
-        "com.android.media.swcodec",
+        "//apex_available:platform",
     ],
     min_sdk_version: "29",
 }
@@ -163,7 +112,7 @@ aidl_interface {
                 "com.android.media",
                 "test_com.android.media",
             ],
-            min_sdk_version: "29",
+            min_sdk_version: "31",
         },
     },
 

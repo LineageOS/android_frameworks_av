@@ -23,6 +23,13 @@
 #include <sys/stat.h>
 
 #include <thread>
+#include <atomic>
+#include <mutex>
+#include <condition_variable>
+#include <list>
+#include <vector>
+#include <memory>
+#include <functional>
 
 //#define LOG_NDEBUG 0
 #define LOG_TAG "codec2"
@@ -45,7 +52,7 @@
 #include <media/stagefright/MetaData.h>
 #include <media/stagefright/Utils.h>
 
-#include <gui/GLConsumer.h>
+#include <gui/BufferItemConsumer.h>
 #include <gui/Surface.h>
 #include <gui/SurfaceComposerClient.h>
 
@@ -57,6 +64,10 @@
 #include <C2Debug.h>
 #include <C2PlatformSupport.h>
 #include <C2Work.h>
+
+#include <codec2/hidl/client.h>
+
+#include "HeadlessSurface.h"
 
 using namespace android;
 using namespace std::chrono_literals;
@@ -71,26 +82,41 @@ public:
 
 class Listener;
 
-class SimplePlayer {
+
+// SimplePlayer is a headless playback tool used for testing Codec2 components.
+// It uses BufferItemConsumer to consume buffers in memory without rendering to a screen.
+// It plays only avc video using default Android swcodec, other formats and/or
+// other HALs are not supported.
+class SimplePlayer : public std::enable_shared_from_this<SimplePlayer> {
 public:
-    SimplePlayer();
+    static std::shared_ptr<SimplePlayer> Create();
     ~SimplePlayer();
 
-    void onWorkDone(std::weak_ptr<C2Component> component,
-                    std::list<std::unique_ptr<C2Work>> workItems);
-    void onTripped(std::weak_ptr<C2Component> component,
-                   std::vector<std::shared_ptr<C2SettingResult>> settingResult);
-    void onError(std::weak_ptr<C2Component> component, uint32_t errorCode);
+    void init();
+
+    void onWorkDone(std::weak_ptr<Codec2Client::Component> component,
+                    std::list<std::unique_ptr<C2Work>>& workItems);
+    void onTripped(std::weak_ptr<Codec2Client::Component> component,
+                   std::vector<std::shared_ptr<C2SettingResult>> settingResults);
+    void onError(std::weak_ptr<Codec2Client::Component> component, uint32_t errorCode);
 
     void play(const sp<IMediaSource> &source);
 
 private:
+    SimplePlayer();
+    c2_status_t initComponent(C2BlockPool::local_id_t *poolId);
+    c2_status_t setupOutputSurface(C2BlockPool::local_id_t poolId);
+    void runRenderLoop(std::atomic_bool &running);
+    void runInputLoop(const sp<IMediaSource> &source,
+                      sp<ABuffer> &csd0,
+                      sp<ABuffer> &csd1,
+                      long &numFrames,
+                      int64_t &timestamp);
+
     typedef std::unique_lock<std::mutex> ULock;
 
     std::shared_ptr<Listener> mListener;
-    std::shared_ptr<C2Component> mComponent;
-
-    sp<SurfaceListener> mSurfaceListener;
+    std::shared_ptr<Codec2Client::Component> mComponent;
 
     std::atomic_int mLinearPoolId;
 
@@ -105,73 +131,109 @@ private:
     std::condition_variable mProcessedCondition;
     std::list<std::unique_ptr<C2Work>> mProcessedWork;
 
-    sp<Surface> mSurface;
-    sp<SurfaceComposerClient> mComposerClient;
-    sp<SurfaceControl> mControl;
+    std::shared_ptr<HeadlessSurface> mOutputSurface;
 };
 
-class Listener : public C2Component::Listener {
+class Listener : public Codec2Client::Listener {
 public:
-    explicit Listener(SimplePlayer *thiz) : mThis(thiz) {}
+    explicit Listener(std::weak_ptr<SimplePlayer> thiz) : mThis(thiz) {}
     virtual ~Listener() = default;
 
-    virtual void onWorkDone_nb(std::weak_ptr<C2Component> component,
-                            std::list<std::unique_ptr<C2Work>> workItems) override {
-        mThis->onWorkDone(component, std::move(workItems));
+    virtual void onWorkDone(
+            const std::weak_ptr<Codec2Client::Component>& component,
+            std::list<std::unique_ptr<C2Work>>& workItems) override {
+        if (auto parent = mThis.lock()) {
+            parent->onWorkDone(component, workItems);
+        } else {
+            ALOGW("Listener::onWorkDone: SimplePlayer is dead");
+        }
     }
 
-    virtual void onTripped_nb(std::weak_ptr<C2Component> component,
-                           std::vector<std::shared_ptr<C2SettingResult>> settingResult) override {
-        mThis->onTripped(component, settingResult);
+    virtual void onTripped(
+            const std::weak_ptr<Codec2Client::Component>& component,
+            const std::vector<std::shared_ptr<C2SettingResult>>& settingResults) override {
+        if (auto parent = mThis.lock()) {
+            parent->onTripped(component, settingResults);
+        } else {
+            ALOGW("Listener::onTripped: SimplePlayer is dead");
+        }
     }
 
-    virtual void onError_nb(std::weak_ptr<C2Component> component,
-                         uint32_t errorCode) override {
-        mThis->onError(component, errorCode);
+    virtual void onError(
+            const std::weak_ptr<Codec2Client::Component>& component,
+            uint32_t errorCode) override {
+        if (auto parent = mThis.lock()) {
+            parent->onError(component, errorCode);
+        } else {
+            ALOGW("Listener::onError: SimplePlayer is dead");
+        }
+    }
+
+    virtual void onDeath(const std::weak_ptr<Codec2Client::Component>& component) override {
+        (void)component;
+        ALOGE("Component died");
+    }
+
+    virtual void onInputBufferDone(uint64_t frameIndex, size_t arrayIndex) override {
+        (void)frameIndex;
+        (void)arrayIndex;
+    }
+
+    virtual void onFrameRendered(
+            uint64_t bufferQueueId, int32_t slotId, int64_t timestampNs) override {
+        (void)bufferQueueId;
+        (void)slotId;
+        (void)timestampNs;
     }
 
 private:
-    SimplePlayer * const mThis;
+    const std::weak_ptr<SimplePlayer> mThis;
 };
 
+std::shared_ptr<SimplePlayer> SimplePlayer::Create() {
+    return std::shared_ptr<SimplePlayer>(new SimplePlayer());
+}
 
 SimplePlayer::SimplePlayer()
-    : mListener(new Listener(this)),
-      mSurfaceListener(new StubSurfaceListener),
-      mLinearPoolId(C2BlockPool::PLATFORM_START),
-      mComposerClient(new SurfaceComposerClient) {
-    CHECK_EQ(mComposerClient->initCheck(), (status_t)OK);
+    : mLinearPoolId(C2BlockPool::PLATFORM_START) {
+}
+
+void SimplePlayer::init() {
+    if (mComponent) {
+        mComponent->release();
+        mComponent.reset();
+    }
+    mListener.reset();
+    mOutputSurface.reset();
+    mLinearPool.reset();
+    mAllocIon.reset();
+
+    {
+        ULock l(mQueueLock);
+        mWorkQueue.clear();
+    }
+    {
+        ULock l(mProcessedLock);
+        mProcessedWork.clear();
+    }
+
+    mListener = std::make_shared<Listener>(weak_from_this());
 
     std::shared_ptr<C2AllocatorStore> store = GetCodec2PlatformAllocatorStore();
     CHECK_EQ(store->fetchAllocator(C2AllocatorStore::DEFAULT_LINEAR, &mAllocIon), C2_OK);
-    mLinearPool = std::make_shared<C2PooledBlockPool>(mAllocIon, mLinearPoolId++);
+    C2PooledBlockPool::BufferPoolVer bpVer = Codec2Client::IsAidlSelected() ?
+            C2PooledBlockPool::VER_AIDL2 : C2PooledBlockPool::VER_HIDL;
+    mLinearPool = std::make_shared<C2PooledBlockPool>(mAllocIon, mLinearPoolId++, bpVer);
 
-    mControl = mComposerClient->createSurface(
-            String8("A Surface"),
-            1280,
-            800,
-            HAL_PIXEL_FORMAT_YV12);
-            //PIXEL_FORMAT_RGB_565);
-
-    CHECK(mControl != nullptr);
-    CHECK(mControl->isValid());
-
-    SurfaceComposerClient::Transaction{}
-            .setLayer(mControl, INT_MAX)
-            .show(mControl)
-            .apply();
-
-    mSurface = mControl->getSurface();
-    CHECK(mSurface != nullptr);
-    mSurface->connect(NATIVE_WINDOW_API_CPU, mSurfaceListener);
+    mOutputSurface = HeadlessSurface::Create();
 }
 
 SimplePlayer::~SimplePlayer() {
-    mComposerClient->dispose();
 }
 
 void SimplePlayer::onWorkDone(
-        std::weak_ptr<C2Component> component, std::list<std::unique_ptr<C2Work>> workItems) {
+        std::weak_ptr<Codec2Client::Component> component,
+        std::list<std::unique_ptr<C2Work>>& workItems) {
     ALOGV("SimplePlayer::onWorkDone");
     (void) component;
     ULock l(mProcessedLock);
@@ -182,140 +244,218 @@ void SimplePlayer::onWorkDone(
 }
 
 void SimplePlayer::onTripped(
-        std::weak_ptr<C2Component> component,
-        std::vector<std::shared_ptr<C2SettingResult>> settingResult) {
+        std::weak_ptr<Codec2Client::Component> component,
+        std::vector<std::shared_ptr<C2SettingResult>> settingResults) {
     (void) component;
-    (void) settingResult;
-    // TODO
+    (void) settingResults;
 }
 
-void SimplePlayer::onError(std::weak_ptr<C2Component> component, uint32_t errorCode) {
+void SimplePlayer::onError(
+        std::weak_ptr<Codec2Client::Component> component, uint32_t errorCode) {
     (void) component;
     (void) errorCode;
-    // TODO
 }
 
-void SimplePlayer::play(const sp<IMediaSource> &source) {
-    ALOGV("SimplePlayer::play");
-    sp<AMessage> format;
-    (void) convertMetaDataToMessage(source->getFormat(), &format);
+c2_status_t SimplePlayer::initComponent(C2BlockPool::local_id_t *poolId) {
+    c2_status_t status = Codec2Client::CreateComponentByName(
+            "c2.android.avc.decoder", mListener, &mComponent);
 
-    sp<ABuffer> csd0, csd1;
-    format->findBuffer("csd-0", &csd0);
-    format->findBuffer("csd-1", &csd1);
-
-    status_t err = source->start();
-
-    if (err != OK) {
-        fprintf(stderr, "source returned error %d (0x%08x)\n", err, err);
-        return;
+    if (status != C2_OK) {
+        fprintf(stderr, "Failed to create component: %d\n", status);
+        return status;
     }
 
-    std::shared_ptr<C2ComponentStore> store = GetCodec2PlatformComponentStore();
-    std::shared_ptr<C2Component> component;
-    (void)store->createComponent("c2.android.avc.decoder", &component);
+    // Create block pool and set output surface
+    *poolId = C2BlockPool::BASIC_GRAPHIC;
+    std::shared_ptr<Codec2Client::Configurable> configurable;
 
-    (void)component->setListener_vb(mListener, C2_DONT_BLOCK);
-    std::unique_ptr<C2PortBlockPoolsTuning::output> pools =
-        C2PortBlockPoolsTuning::output::AllocUnique({ (uint64_t)C2BlockPool::BASIC_GRAPHIC });
-    std::vector<std::unique_ptr<C2SettingResult>> result;
-    (void)component->intf()->config_vb({pools.get()}, C2_DONT_BLOCK, &result);
-    component->start();
+    // On AIDL, we must use IGBA allocator for output surface
+    bool aidlSelected = Codec2Client::IsAidlSelected();
+    ALOGD("Codec2Client::IsAidlSelected() returned: %d", aidlSelected);
 
-    for (int i = 0; i < 8; ++i) {
-        mWorkQueue.emplace_back(new C2Work);
+    C2Allocator::id_t allocatorId = aidlSelected ?
+            C2PlatformAllocatorStore::IGBA : C2PlatformAllocatorStore::BUFFERQUEUE;
+
+    status = mComponent->createBlockPool(allocatorId, poolId, &configurable);
+    if (status != C2_OK) {
+        fprintf(stderr, "Failed to create block pool: %d\n", status);
+        return status;
     }
 
-    std::atomic_bool running(true);
-    std::thread surfaceThread([this, &running]() {
-#if !COM_ANDROID_GRAPHICS_LIBGUI_FLAGS(WB_MEDIA_MIGRATION)
-        const sp<IGraphicBufferProducer> &igbp = mSurface->getIGraphicBufferProducer();
-#endif
-        while (running) {
-            std::unique_ptr<C2Work> work;
-            {
-                ULock l(mProcessedLock);
+    // Configure output block pool ID
+    std::unique_ptr<C2PortBlockPoolsTuning::output> poolIdsTuning =
+            C2PortBlockPoolsTuning::output::AllocUnique({*poolId});
+    std::vector<std::unique_ptr<C2SettingResult>> failures;
+    std::vector<C2Param*> params{poolIdsTuning.get()};
+    status = mComponent->config(params, C2_DONT_BLOCK, &failures);
+    if (status != C2_OK) {
+        fprintf(stderr, "Failed to configure output block pool: %d\n", status);
+        return status;
+    }
+
+    mComponent->start();
+    return C2_OK;
+}
+
+c2_status_t SimplePlayer::setupOutputSurface(C2BlockPool::local_id_t poolId) {
+    // Query output slot requirements dynamically from component (called in EXECUTING state)
+    // We query them in separate calls because some software decoders might not support
+    // reorder depth natively (returns C2_BAD_INDEX), which would cause a combined query to fail.
+    C2PortReorderBufferDepthTuning::output reorderDepth;
+    c2_status_t reorder_status = mComponent->query(
+            { &reorderDepth },
+            {},
+            C2_DONT_BLOCK,
+            nullptr);
+
+    uint32_t reorderDepthValue = 0;
+    if (reorder_status == C2_OK && reorderDepth) {
+        reorderDepthValue = reorderDepth.value;
+        ALOGD("Reorder depth query successful: %u", reorderDepthValue);
+    } else {
+        ALOGD("Reorder depth query failed/unsupported: %d. Using fallback 0.", reorder_status);
+        reorderDepthValue = 0; // Default soft avc dec does not explicitly buffer for reordering
+    }
+
+    C2PortActualDelayTuning::output outputDelay(0);
+    c2_status_t delay_status = mComponent->query(
+            { &outputDelay },
+            {},
+            C2_DONT_BLOCK,
+            nullptr);
+
+    uint32_t outputDelayValue = 0;
+    if (delay_status == C2_OK && outputDelay) {
+        outputDelayValue = outputDelay.value;
+        ALOGD("Output delay query successful: %u", outputDelayValue);
+    } else {
+        ALOGW("Output delay query failed: %d. Using default fallback 8.", delay_status);
+        outputDelayValue = 8; // Standard softavc dec output delay is 8
+    }
+
+    constexpr int kSmoothnessFactor = 4;
+    constexpr int kRenderingDepth = 0; // Headless playback requires 0 rendering depth
+
+    int maxDequeueBuffers = outputDelayValue + kSmoothnessFactor +
+            reorderDepthValue + kRenderingDepth;
+    ALOGD("Configuring output surface maxDequeueBuffers dynamically to: %d", maxDequeueBuffers);
+
+    mOutputSurface->configure(maxDequeueBuffers, 0 /* dequeueTimeoutNs */);
+    std::weak_ptr<Codec2Client::Component> weakComponent = mComponent;
+    mOutputSurface->setCallback([weakComponent](uint32_t generation) {
+        auto comp = weakComponent.lock();
+        if (comp) {
+            comp->onBufferReleasedFromOutputSurface(generation);
+        }
+    });
+    c2_status_t status = mComponent->setOutputSurface(
+            poolId,
+            mOutputSurface->getSurface(),
+            mOutputSurface->getGeneration(),
+            maxDequeueBuffers);
+    if (status != C2_OK) {
+        fprintf(stderr, "Failed to set output surface: %d\n", status);
+        return status;
+    }
+    return C2_OK;
+}
+
+void SimplePlayer::runRenderLoop(std::atomic_bool &running) {
+    while (running) {
+        std::unique_ptr<C2Work> work;
+        {
+            ULock l(mProcessedLock);
+            if (mProcessedWork.empty()) {
+                mProcessedCondition.wait_for(l, 100ms);
                 if (mProcessedWork.empty()) {
-                    mProcessedCondition.wait_for(l, 100ms);
-                    if (mProcessedWork.empty()) {
-                        continue;
-                    }
+                    continue;
                 }
-                work.swap(mProcessedWork.front());
-                mProcessedWork.pop_front();
             }
-            int slot;
-            sp<Fence> fence;
-            ALOGV("Render: Frame #%lld", work->worklets.front()->output.ordinal.frameIndex.peekll());
-            const std::shared_ptr<C2Buffer> &output = work->worklets.front()->output.buffers[0];
+            work.swap(mProcessedWork.front());
+            mProcessedWork.pop_front();
+        }
+        bool eos = work->worklets.front()->output.flags & C2FrameData::FLAG_END_OF_STREAM;
+        long long frameIndex = work->worklets.front()->output.ordinal.frameIndex.peekll();
+        ALOGV("Render: Frame #%lld%s", frameIndex, eos ? " (EOS)" : "");
+        if (!work->worklets.front()->output.buffers.empty()) {
+            const std::shared_ptr<C2Buffer> &output =
+                    work->worklets.front()->output.buffers[0];
             if (output) {
                 const C2ConstGraphicBlock block = output->data().graphicBlocks().front();
-                native_handle_t *grallocHandle = UnwrapNativeCodec2GrallocHandle(block.handle());
-                sp<GraphicBuffer> buffer(new GraphicBuffer(
-                        grallocHandle,
-                        GraphicBuffer::CLONE_HANDLE,
-                        block.width(),
-                        block.height(),
-                        HAL_PIXEL_FORMAT_YV12,
-                        1,
-                        (uint64_t)GRALLOC_USAGE_SW_READ_OFTEN | GRALLOC_USAGE_SW_WRITE_OFTEN,
-                        block.width()));
-                native_handle_delete(grallocHandle);
+                C2Fence c2fence = block.fence();
+                sp<Fence> fence = Fence::NO_FENCE;
+                if (c2fence.isHW()) {
+                    fence = sp<Fence>::make(c2fence.fd());
+                }
 
 #if COM_ANDROID_GRAPHICS_LIBGUI_FLAGS(WB_MEDIA_MIGRATION)
-                (void)mSurface->attachBuffer(&slot, buffer);
+                SurfaceQueueBufferInput qbi;
+                qbi.fence = fence;
+                qbi.dataSpace = HAL_DATASPACE_UNKNOWN;
+                qbi.timestamp =
+                        (work->worklets.front()->output.ordinal.timestamp * 1000ll).peekll();
+                qbi.crop = Rect(block.crop().left, block.crop().top,
+                                block.crop().right(), block.crop().bottom());
+                qbi.scalingMode = NATIVE_WINDOW_SCALING_MODE_SCALE_TO_WINDOW;
+                qbi.transform = 0;
+                qbi.stickyTransform = 0;
 
-                Surface::QueueBufferInput qbi(
-                        (work->worklets.front()->output.ordinal.timestamp * 1000ll).peekll(),
-                        false,
-                        HAL_DATASPACE_UNKNOWN,
-                        Rect(block.width(), block.height()),
-                        NATIVE_WINDOW_SCALING_MODE_SCALE_TO_WINDOW,
-                        0,
-                        Fence::NO_FENCE,
-                        0);
-                Surface::QueueBufferOutput qbo;
-                (void)mSurface->queueBuffer(slot, qbi, &qbo);
+                SurfaceQueueBufferOutput qbo;
+                mComponent->queueToOutputSurface(block, qbi, &qbo);
 #else
-                (void)igbp->attachBuffer(&slot, buffer);
-
-                IGraphicBufferProducer::QueueBufferInput qbi(
+                IGraphicBufferProducer::QueueBufferInput qbi( // NOLINT
                         (work->worklets.front()->output.ordinal.timestamp * 1000ll).peekll(),
-                        false,
+                        false, // droppable
                         HAL_DATASPACE_UNKNOWN,
-                        Rect(block.width(), block.height()),
+                        Rect(block.crop().left, block.crop().top,
+                             block.crop().right(), block.crop().bottom()),
                         NATIVE_WINDOW_SCALING_MODE_SCALE_TO_WINDOW,
-                        0,
-                        Fence::NO_FENCE,
-                        0);
-                IGraphicBufferProducer::QueueBufferOutput qbo;
-                (void)igbp->queueBuffer(slot, qbi, &qbo);
+                        0, // transform
+                        fence, 0);
+                IGraphicBufferProducer::QueueBufferOutput qbo; // NOLINT
+                mComponent->queueToOutputSurface(block, qbi, &qbo);
 #endif
             }
+        }
 
-            work->input.buffers.clear();
-            work->worklets.clear();
+        work->input.buffers.clear();
+        work->worklets.clear();
 
+        {
             ULock l(mQueueLock);
             mWorkQueue.push_back(std::move(work));
             mQueueCondition.notify_all();
         }
-        ALOGV("render loop finished");
-    });
 
-    long numFrames = 0;
-    mLinearPool.reset(new C2PooledBlockPool(mAllocIon, mLinearPoolId++));
+        if (eos) {
+            ALOGD("Render thread saw EOS, exiting loop");
+            break;
+        }
+    }
+    ALOGV("render loop finished");
+}
+
+void SimplePlayer::runInputLoop(
+        const sp<IMediaSource> &source,
+        sp<ABuffer> &csd0,
+        sp<ABuffer> &csd1,
+        long &numFrames,
+        int64_t &timestamp) {
+    C2PooledBlockPool::BufferPoolVer bpVer = Codec2Client::IsAidlSelected() ?
+            C2PooledBlockPool::VER_AIDL2 : C2PooledBlockPool::VER_HIDL;
+    mLinearPool.reset(new C2PooledBlockPool(mAllocIon, mLinearPoolId++, bpVer));
 
     for (;;) {
         size_t size = 0u;
         void *data = nullptr;
-        int64_t timestamp = 0u;
         MediaBufferBase *buffer = nullptr;
         sp<ABuffer> csd;
         if (csd0 != nullptr) {
+            timestamp = 0;
             csd = csd0;
             csd0 = nullptr;
         } else if (csd1 != nullptr) {
+            timestamp = 0;
             csd = csd1;
             csd1 = nullptr;
         } else {
@@ -379,22 +519,107 @@ void SimplePlayer::play(const sp<IMediaSource> &source) {
 
         ALOGV("Frame #%ld size = %zu", numFrames, size);
         // DO THE DECODING
-        component->queue_nb(&items);
-
+        c2_status_t queue_status = mComponent->queue(&items);
         if (buffer) {
             buffer->release();
             buffer = nullptr;
         }
-
+        if (queue_status != C2_OK) {
+            fprintf(stderr, "Failed to queue work for frame %ld: %d\n",
+                    numFrames, queue_status);
+            break;
+        }
         ++numFrames;
     }
     ALOGV("main loop finished");
+}
+
+void SimplePlayer::play(const sp<IMediaSource> &source) {
+    ALOGV("SimplePlayer::play");
+    init();
+    sp<AMessage> format;
+    (void) convertMetaDataToMessage(source->getFormat(), &format);
+
+    sp<ABuffer> csd0, csd1;
+    format->findBuffer("csd-0", &csd0);
+    format->findBuffer("csd-1", &csd1);
+
+    status_t err = source->start();
+
+    if (err != OK) {
+        fprintf(stderr, "source returned error %d (0x%08x)\n", err, err);
+        return;
+    }
+
+    C2BlockPool::local_id_t poolId;
+    if (initComponent(&poolId) != C2_OK) {
+        return;
+    }
+
+    if (setupOutputSurface(poolId) != C2_OK) {
+        return;
+    }
+
+    // Use enough number of buffers to absorb any avc output delay
+    // including interlaced.
+    const int kWorkQueueSize = 64;
+
+    for (int i = 0; i < kWorkQueueSize; ++i) {
+        mWorkQueue.emplace_back(new C2Work);
+    }
+
+    std::atomic_bool running(true);
+    std::thread surfaceThread([this, &running]() {
+        runRenderLoop(running);
+    });
+
+    long numFrames = 0;
+    int64_t timestamp = 0;
+    runInputLoop(source, csd0, csd1, numFrames, timestamp);
     source->stop();
-    running.store(false);
+
+    // Queue an empty work with EOS flag to drain the decoder pipeline
+    std::unique_ptr<C2Work> eosWork;
+    while (!eosWork) {
+        ULock l(mQueueLock);
+        if (!mWorkQueue.empty()) {
+            eosWork.swap(mWorkQueue.front());
+            mWorkQueue.pop_front();
+        } else {
+            mQueueCondition.wait_for(l, 100ms);
+        }
+    }
+    eosWork->input.flags = C2FrameData::FLAG_END_OF_STREAM;
+    eosWork->input.ordinal.timestamp = timestamp;
+    eosWork->input.ordinal.frameIndex = numFrames;
+    eosWork->input.buffers.clear();
+    eosWork->worklets.clear();
+    eosWork->worklets.emplace_back(new C2Worklet);
+
+    std::list<std::unique_ptr<C2Work>> eosItems;
+    eosItems.push_back(std::move(eosWork));
+
+    bool eosQueued = false;
+    ALOGV("Queueing EOS Frame #%ld", numFrames);
+    c2_status_t eos_status = mComponent->queue(&eosItems);
+    if (eos_status != C2_OK) {
+        fprintf(stderr, "Failed to queue EOS work: %d\n", eos_status);
+    } else {
+        eosQueued = true;
+    }
+    ++numFrames;
+
+    if (!eosQueued) {
+        // Force stop the rendering thread if we failed to queue EOS
+        running.store(false);
+    }
     surfaceThread.join();
 
-    component->release();
-    printf("\n");
+    mComponent->release();
+    mComponent.reset();
+    if (eosQueued) {
+        printf("%ld frames processed including csd and eos", numFrames);
+    }
 }
 
 }  // namespace
@@ -429,13 +654,13 @@ int main(int argc, char **argv) {
     }
 
     status_t err = OK;
-    SimplePlayer player;
+    std::shared_ptr<SimplePlayer> player = SimplePlayer::Create();
 
     for (int k = 0; k < argc && err == OK; ++k) {
         const char *filename = argv[k];
 
-        sp<DataSource> dataSource =
-            DataSourceFactory::getInstance()->CreateFromURI(nullptr /* httpService */, filename);
+        sp<DataSource> dataSource = DataSourceFactory::getInstance()->CreateFromURI(
+                nullptr /* httpService */, filename);
 
         if (strncasecmp(filename, "sine:", 5) && dataSource == nullptr) {
             fprintf(stderr, "Unable to create data source.\n");
@@ -474,7 +699,7 @@ int main(int argc, char **argv) {
             const char *mime;
             meta->findCString(kKeyMIMEType, &mime);
 
-            // TODO: allowing AVC only for the time being
+            // Allow only avc since this is for simple swcodec test purpose.
             if (!strncasecmp(mime, "video/avc", 9)) {
                 break;
             }
@@ -493,7 +718,7 @@ int main(int argc, char **argv) {
             return -1;
         }
 
-        player.play(mediaSource);
+        player->play(mediaSource);
     }
 
     return 0;

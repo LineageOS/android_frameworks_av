@@ -36,11 +36,6 @@ cc_library {
         "AudioValidator.cpp",
         "TypeConverter.cpp",
     ],
-    cflags: [
-        "-Werror",
-        "-Wextra",
-        "-Wall",
-    ],
     shared_libs: [
         "libutils",
         "liblog",

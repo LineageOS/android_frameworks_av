@@ -48,7 +48,6 @@ cc_defaults {
         "libutils",
         "libbinder",
         "libbinder_ndk",
-        "libactivitymanager_aidl",
         "libpermission",
         "libcutils",
         "libexif",
@@ -77,8 +76,6 @@ cc_defaults {
         "libvendorsupport",
         "libxml2",
         "libyuv",
-        "libstatssocket",
-        "libstatspull",
         "android.companion.virtual.virtualdevice_aidl-cpp",
         "android.companion.virtualdevice.flags-aconfig-cc",
         "android.hardware.camera.common@1.0",
@@ -124,6 +121,8 @@ cc_defaults {
         "libprocessinfoservice_aidl",
         "libvirtualdevicebuildflags",
         "libstatslog_framework",
+        "libstatssocket_lazy",
+        "libstatspull_lazy",
         "libperfetto_client_experimental",
     ],
 }
@@ -140,6 +139,7 @@ cc_library {
         "CameraService.cpp",
         "CameraServiceWatchdog.cpp",
         "CameraFlashlight.cpp",
+        "InjectedSessionParamManager.cpp",
         "common/Camera2ClientBase.cpp",
         "common/CameraDeviceBase.cpp",
         "common/CameraOfflineSessionBase.cpp",
@@ -179,7 +179,7 @@ cc_library {
         "device3/Camera3OutputStreamInterface.cpp",
         "device3/Camera3OutputUtils.cpp",
         "device3/Camera3DeviceInjectionMethods.cpp",
-        "device3/deprecated/DeprecatedCamera3StreamSplitter.cpp",
+
         "device3/UHRCropAndMeteringRegionMapper.cpp",
         "device3/PreviewFrameSpacer.cpp",
         "device3/hidl/HidlCamera3Device.cpp",
@@ -217,6 +217,7 @@ cc_library {
     header_libs: [
         "libdynamic_depth-internal_headers",
         "libdynamic_depth-public_headers",
+        "libgtest_prod_headers",
         "libmediadrm_headers",
         "libmediametrics_headers",
     ],
@@ -239,9 +240,6 @@ cc_library {
     export_include_dirs: ["."],
 
     cflags: [
-        "-Wall",
-        "-Wextra",
-        "-Werror",
         "-Wno-ignored-qualifiers",
     ],
 }
@@ -278,7 +276,6 @@ cc_library_static {
         "liblog",
         "libutils",
         "libxml2",
-        "libstatspull",
     ],
 
     target: {
@@ -286,10 +283,14 @@ cc_library_static {
             shared_libs: [
                 "camera_platform_flags_c_lib",
             ],
+            static_libs: [
+                "libstatspull_lazy",
+            ],
         },
         host: {
             shared_libs: [
                 "camera_platform_flags_c_lib_for_test",
+                "libstatspull",
             ],
         },
     },
@@ -302,9 +303,6 @@ cc_library_static {
     export_include_dirs: ["."],
 
     cflags: [
-        "-Wall",
-        "-Wextra",
-        "-Werror",
         "-Wno-ignored-qualifiers",
     ],
 }
@@ -314,14 +312,10 @@ cc_library_static {
     generated_sources: ["statslog_framework.cpp"],
     generated_headers: ["statslog_framework.h"],
     min_sdk_version: "29",
-    cflags: [
-        "-Wall",
-        "-Werror",
-    ],
     export_generated_headers: ["statslog_framework.h"],
-    shared_libs: [
-        "libstatssocket",
-        "libstatspull",
+    static_libs: [
+        "libstatssocket_lazy",
+        "libstatspull_lazy",
     ],
 }
 

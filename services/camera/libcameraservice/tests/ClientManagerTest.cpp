@@ -27,9 +27,10 @@ using namespace android;
 
 struct TestClient {
     TestClient(int id, int32_t cost, const std::set<int>& conflictingKeys, int32_t ownerId,
-            int32_t score, int32_t state, bool isVendorClient) :
+            int32_t score, int32_t state, bool isVendorClient, bool sharedMode = false) :
             mId(id), mCost(cost), mConflictingKeys(conflictingKeys),
-            mOwnerId(ownerId), mScore(score), mState(state), mIsVendorClient(isVendorClient) {};
+            mOwnerId(ownerId), mScore(score), mState(state), mIsVendorClient(isVendorClient),
+            mSharedMode(sharedMode) {};
     int mId;
     int32_t mCost;    // Int 0..100
     std::set<int> mConflictingKeys;
@@ -37,6 +38,7 @@ struct TestClient {
     int32_t mScore;   // Priority
     int32_t mState;   // Foreground/background etc
     bool mIsVendorClient;
+    bool mSharedMode;
 };
 
 using TestClientDescriptor = ClientDescriptor<int, TestClient>;
@@ -44,7 +46,8 @@ using TestDescriptorPtr = std::shared_ptr<TestClientDescriptor>;
 
 TestDescriptorPtr makeDescFromTestClient(const TestClient& tc) {
     return std::make_shared<TestClientDescriptor>(/*ID*/tc.mId, tc, tc.mCost, tc.mConflictingKeys,
-            tc.mScore, tc.mOwnerId, tc.mState, tc.mIsVendorClient, /*oomScoreOffset*/0);
+            tc.mScore, tc.mOwnerId, tc.mState, tc.mIsVendorClient, /*oomScoreOffset*/0,
+            tc.mSharedMode);
 }
 
 class TestClientManager : public ClientManager<int, TestClient> {
@@ -142,4 +145,94 @@ TEST(ClientManagerTest, SingleOwnerMultipleCamera) {
     ASSERT_EQ(evicted.size(), 0u);
     ASSERT_EQ(wouldBeEvicted.size(), 1u);
     ASSERT_EQ(wouldBeEvicted[0],cam0Desc) << "less important cam0 must be evicted";
+}
+
+TEST(ClientManagerTest, SharedCameraMultipleClients) {
+    TestClientManager cm;
+
+    // First client opens camera 0 in shared mode (cost = 100, score = 200)
+    TestClient cam0ClientA(/*ID*/0, /*cost*/100, /*conflicts*/{},
+            /*ownerId*/ 1000, 200, ActivityManager::PROCESS_STATE_BOUND_TOP,
+            /*isVendorClient*/ false, /*sharedMode*/ true);
+    auto cam0DescA = makeDescFromTestClient(cam0ClientA);
+    auto evicted = cm.addAndEvict(cam0DescA);
+    ASSERT_EQ(evicted.size(), 0u) << "First shared client should not be evicted";
+
+    // Second client (different owner) opens camera 0 in shared mode (cost = 100, score = 0)
+    TestClient cam0ClientB(/*ID*/0, /*cost*/100, /*conflicts*/{},
+            /*ownerId*/ 2000, 0, ActivityManager::PROCESS_STATE_TOP,
+            /*isVendorClient*/ false, /*sharedMode*/ true);
+    auto cam0DescB = makeDescFromTestClient(cam0ClientB);
+
+    auto wouldBeEvicted = cm.wouldEvict(cam0DescB);
+    ASSERT_EQ(wouldBeEvicted.size(), 0u) << "Neither client should be evicted in shared mode";
+
+    // Adding second client should succeed with no evictions
+    evicted = cm.addAndEvict(cam0DescB);
+    ASSERT_EQ(evicted.size(), 0u) << "Both clients should coexist in shared mode";
+
+    // Third client tries to open different camera 1 (cost = 100) in exclusive mode
+    TestClient cam1Client(/*ID*/1, /*cost*/100, /*conflicts*/{},
+            /*ownerId*/ 3000, 300, ActivityManager::PROCESS_STATE_BOUND_TOP,
+            /*isVendorClient*/ false, /*sharedMode*/ false);
+    auto cam1Desc = makeDescFromTestClient(cam1Client);
+    wouldBeEvicted = cm.wouldEvict(cam1Desc);
+    ASSERT_EQ(wouldBeEvicted.size(), 1u);
+    ASSERT_EQ(wouldBeEvicted[0], cam1Desc)
+            << "Lower priority exclusive camera exceeding total cost should be evicted/rejected";
+}
+
+TEST(ClientManagerTest, SharedCameraEvictedByHigherPriorityExclusiveCamera) {
+    TestClientManager cm;
+
+    // Two shared clients on camera 0 (cost = 100, scores = 200, 300)
+    TestClient cam0ClientA(/*ID*/0, /*cost*/100, /*conflicts*/{},
+            /*ownerId*/ 1000, 200, ActivityManager::PROCESS_STATE_BOUND_TOP,
+            /*isVendorClient*/ false, /*sharedMode*/ true);
+    TestClient cam0ClientB(/*ID*/0, /*cost*/100, /*conflicts*/{},
+            /*ownerId*/ 2000, 300, ActivityManager::PROCESS_STATE_BOUND_TOP,
+            /*isVendorClient*/ false, /*sharedMode*/ true);
+    auto cam0DescA = makeDescFromTestClient(cam0ClientA);
+    auto cam0DescB = makeDescFromTestClient(cam0ClientB);
+    cm.addAndEvict(cam0DescA);
+    cm.addAndEvict(cam0DescB);
+
+    // Higher-priority exclusive client opens camera 1 (score = 50, cost = 100)
+    TestClient cam1Client(/*ID*/1, /*cost*/100, /*conflicts*/{},
+            /*ownerId*/ 3000, 50, ActivityManager::PROCESS_STATE_TOP,
+            /*isVendorClient*/ false, /*sharedMode*/ false);
+    auto cam1Desc = makeDescFromTestClient(cam1Client);
+
+    // Both shared clients on camera 0 must be evicted to release the camera hardware
+    auto wouldBeEvicted = cm.wouldEvict(cam1Desc);
+    ASSERT_EQ(wouldBeEvicted.size(), 2u);
+    ASSERT_TRUE(std::find(wouldBeEvicted.begin(), wouldBeEvicted.end(), cam0DescA)
+            != wouldBeEvicted.end());
+    ASSERT_TRUE(std::find(wouldBeEvicted.begin(), wouldBeEvicted.end(), cam0DescB)
+            != wouldBeEvicted.end());
+}
+
+TEST(ClientManagerTest, SharedCameraBlocksLowerPriorityExclusiveCamera) {
+    TestClientManager cm;
+
+    // Shared client A has higher priority (score = 50), Client B has lower (score = 300)
+    TestClient cam0ClientA(/*ID*/0, /*cost*/100, /*conflicts*/{},
+            /*ownerId*/ 1000, 50, ActivityManager::PROCESS_STATE_TOP,
+            /*isVendorClient*/ false, /*sharedMode*/ true);
+    TestClient cam0ClientB(/*ID*/0, /*cost*/100, /*conflicts*/{},
+            /*ownerId*/ 2000, 300, ActivityManager::PROCESS_STATE_BOUND_TOP,
+            /*isVendorClient*/ false, /*sharedMode*/ true);
+    cm.addAndEvict(makeDescFromTestClient(cam0ClientA));
+    cm.addAndEvict(makeDescFromTestClient(cam0ClientB));
+
+    // Incoming exclusive client on camera 1 with intermediate priority (score = 100)
+    TestClient cam1Client(/*ID*/1, /*cost*/100, /*conflicts*/{},
+            /*ownerId*/ 3000, 100, ActivityManager::PROCESS_STATE_BOUND_TOP,
+            /*isVendorClient*/ false, /*sharedMode*/ false);
+    auto cam1Desc = makeDescFromTestClient(cam1Client);
+
+    // Cannot evict camera 0 because client A has higher priority, so incoming client is rejected
+    auto wouldBeEvicted = cm.wouldEvict(cam1Desc);
+    ASSERT_EQ(wouldBeEvicted.size(), 1u);
+    ASSERT_EQ(wouldBeEvicted[0], cam1Desc);
 }

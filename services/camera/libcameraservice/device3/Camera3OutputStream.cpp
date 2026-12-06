@@ -39,6 +39,7 @@
 #include "api1/client2/JpegProcessor.h"
 #include "Camera3OutputStream.h"
 #include "utils/TraceHFR.h"
+#include "utils/Utils.h"
 
 #ifndef container_of
 #define container_of(ptr, type, member) \
@@ -588,7 +589,7 @@ status_t Camera3OutputStream::returnBufferCheckedLocked(
 
     *releaseFenceOut = releaseFence;
 
-    if (wrongSurfaceId) {
+    if (wrongSurfaceId || (mConsumer == nullptr)) {
         return UNKNOWN_TRANSACTION;
     }
 
@@ -666,9 +667,15 @@ status_t Camera3OutputStream::configureQueueLocked() {
         return res;
     }
 
-    // Set dequeueBuffer/attachBuffer timeout if the consumer is not hw composer or hw texture.
+    // Set dequeueBuffer/attachBuffer timeout if the consumer is not hw composer or texture view.
     // We need skip these cases as timeout will disable the non-blocking (async) mode.
-    if (!(isConsumedByHWComposer() || isConsumedByHWTexture())) {
+    uint64_t consumerUsage = 0;
+    res = getEndpointUsage(&consumerUsage);
+    if (res != OK) {
+        ALOGE("%s: getting end point usage failed: %s (%d).", __FUNCTION__, strerror(-res), res);
+        return res;
+    }
+    if (!isComposerOrTextureView(consumerUsage)) {
         mConsumer->setDequeueTimeout(kDequeueBufferTimeout);
     }
 
@@ -785,6 +792,9 @@ status_t Camera3OutputStream::configureConsumerQueueLocked(bool allowPreviewResp
                 !isConsumedByCPU() &&
                 !isVideoStream());
         if (forceChoreographer || defaultToChoreographer) {
+            if (mDisplayEventReceiver == nullptr) {
+                mDisplayEventReceiver = std::make_shared<DisplayEventReceiver>();
+            }
             mSyncToDisplay = true;
             // For choreographer synced stream, extra buffers aren't kept by
             // camera service. So no need to update mMaxCachedBufferCount.
@@ -996,12 +1006,8 @@ status_t Camera3OutputStream::getBufferLockedCommon(ANativeWindowBuffer** anb, i
         std::vector<sp<GraphicBuffer>> removedBuffers;
         status_t res = mConsumer->getAndFlushRemovedBuffers(&removedBuffers);
         if (res == OK) {
+            // Remove buffer cache at the HAL interface.
             onBuffersRemovedLocked(removedBuffers);
-
-            if (mUseBufferManager && removedBuffers.size() > 0) {
-                mBufferManager->onBuffersRemoved(getId(), getStreamSetId(), isMultiResolution(),
-                        removedBuffers.size(), /*released*/false);
-            }
         }
     }
 
@@ -1276,6 +1282,13 @@ status_t Camera3OutputStream::updateStream(const std::vector<SurfaceHolder> &out
             return ret;
         }
 
+        // Register for idle tracking
+        sp<StatusTracker> statusTracker = mStatusTracker.promote();
+        if (statusTracker.get() != nullptr && mStatusId == StatusTracker::NO_STATUS_ID) {
+            std::string name = std::string("Stream ") + std::to_string(mId);
+            mStatusId = statusTracker->addComponent(name);
+        }
+
         mState = STATE_CONFIGURED;
         outputMap->add(outputSurfaces[0].mSurface, mCurrentSurfaceId);
     }
@@ -1318,27 +1331,59 @@ void Camera3OutputStream::BufferProducerListener::onBufferReleased() {
 }
 
 void Camera3OutputStream::BufferProducerListener::onBuffersDiscarded(
-        const std::vector<sp<GraphicBuffer>>& buffers) {
+        const std::vector<sp<GraphicBuffer>>& buffers,
+        const std::vector<uint64_t>& bufferIds) {
+    sp<Camera3OutputStream> stream = mParent.promote();
+    if (stream == nullptr) {
+        ALOGV("%s: Parent camera3 output stream was destroyed", __FUNCTION__);
+        return;
+    }
+    if (bufferIds.size() < buffers.size()) {
+        ALOGE("%s: Number of discarded bufferIds %zu shouldn't be fewer than "
+              "number of GraphicBuffers %zu", __FUNCTION__, bufferIds.size(),
+              buffers.size());
+        stream->mState = STATE_ERROR;
+        return;
+    }
+
+    if (buffers.size() > 0 || bufferIds.size() > 0) {
+        Mutex::Autolock l(stream->mLock);
+        stream->onBuffersRemovedLocked(buffers);
+        if (stream->mUseBufferManager) {
+            status_t res = stream->mBufferManager->onBuffersRemoved(stream->getId(),
+                    stream->getStreamSetId(), stream->isMultiResolution(),
+                    bufferIds.size(), /*released*/true);
+            if (res != OK) {
+                ALOGE("%s: signaling onBuffersRemoved to buffer manager failed: %s (%d).",
+                      __FUNCTION__, strerror(-res), res);
+                stream->mState = STATE_ERROR;
+            }
+        }
+        ALOGV("Stream %d: %zu Buffers discarded.", stream->getId(), buffers.size());
+    }
+}
+
+void Camera3OutputStream::BufferProducerListener::onBufferDetached(uint64_t bufferId) {
     sp<Camera3OutputStream> stream = mParent.promote();
     if (stream == nullptr) {
         ALOGV("%s: Parent camera3 output stream was destroyed", __FUNCTION__);
         return;
     }
 
-    if (buffers.size() > 0) {
-        Mutex::Autolock l(stream->mLock);
-        stream->onBuffersRemovedLocked(buffers);
-        if (stream->mUseBufferManager) {
-            status_t res = stream->mBufferManager->onBuffersRemoved(stream->getId(),
-                    stream->getStreamSetId(), stream->isMultiResolution(), buffers.size(),
-                    /*released*/true);
-            if (res != OK) {
-                ALOGE("%s: signaling buffers discarded to buffer manager failed: %s (%d).",
-                      __FUNCTION__, strerror(-res), res);
-                stream->mState = STATE_ERROR;
-            }
-        }
-        ALOGV("Stream %d: %zu Buffers discarded.", stream->getId(), buffers.size());
+    ALOGV("Stream %d: Buffer id %" PRId64 " is detached", stream->getId(), bufferId);
+
+    Mutex::Autolock l(stream->mLock);
+    if (!(stream->mUseBufferManager)) {
+        return;
+    }
+
+    status_t res = stream->mBufferManager->onBuffersRemoved(stream->getId(),
+           stream->getStreamSetId(), stream->isMultiResolution(), /*count*/1,
+           /*released*/false);
+    if (res != OK) {
+        ALOGE("%s: signaling onBufferDetached to buffer manager failed: %s (%d).",
+              __FUNCTION__, strerror(-res), res);
+        stream->mState = STATE_ERROR;
     }
 }
 
@@ -1594,14 +1639,18 @@ void Camera3OutputStream::returnPrefetchedBuffersLocked() {
 
 nsecs_t Camera3OutputStream::syncTimestampToDisplayLocked(nsecs_t t, sp<Fence> releaseFence) {
     nsecs_t currentTime = systemTime();
-    if (!mFixedFps) {
+
+    if (!mFixedFps || mDisplayEventReceiver == nullptr) {
+        if (mDisplayEventReceiver == nullptr) {
+            ALOGW("%s: mDisplayEventReceiver is null, returning original timestamp", __FUNCTION__);
+        }
         mLastCaptureTime = t;
         mLastPresentTime = currentTime;
         return t;
     }
 
     ParcelableVsyncEventData parcelableVsyncEventData;
-    auto res = mDisplayEventReceiver.getLatestVsyncEventData(&parcelableVsyncEventData);
+    auto res = mDisplayEventReceiver->getLatestVsyncEventData(&parcelableVsyncEventData);
     if (res != OK) {
         ALOGE("%s: Stream %d: Error getting latest vsync event data: %s (%d)",
                 __FUNCTION__, mId, strerror(-res), res);

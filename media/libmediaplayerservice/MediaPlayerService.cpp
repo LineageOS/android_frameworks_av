@@ -791,6 +791,10 @@ MediaPlayerService::Client::Client(
     mAudioSessionId = audioSessionId;
     mRetransmitEndpointValid = false;
     mAudioAttributes = NULL;
+#if COM_ANDROID_GRAPHICS_LIBGUI_FLAGS(WB_MEDIA_MIGRATION)
+    // A surface ID of 0 indicates that no surface is currently connected.
+    mConnectedWindowSurfaceID = 0;
+#endif
     mListener = new Listener(this);
 
 #if CALLBACK_ANTAGONIZER
@@ -1149,13 +1153,15 @@ status_t MediaPlayerService::Client::setVideoSurfaceTexture(const sp<MediaSurfac
     if (p == 0) return UNKNOWN_ERROR;
     status_t err;
 
-    // TODO: confirm we can use Surface Unique ID as an identifier here.
 #if COM_ANDROID_GRAPHICS_LIBGUI_FLAGS(WB_MEDIA_MIGRATION)
     uint64_t id = 0;
-    err = surface->getUniqueId(&id);
-    if(err != OK) {
-        ALOGE("setVideoSurfaceTexture could not get surface(%p) unique ID: %d", surface.get(), err);
-        return err;
+    if (surface != nullptr) {
+        err = surface->getUniqueId(&id);
+        if (err != OK) {
+            ALOGE("setVideoSurfaceTexture could not get surface(%p) unique ID: %d", surface.get(),
+                  err);
+            return err;
+        }
     }
     if (mConnectedWindowSurfaceID == id) {
         return OK;

@@ -141,6 +141,13 @@ public:
         return binder::Status::ok();
     }
 
+    virtual binder::Status onStatusChangedBatched(
+            [[maybe_unused]] const std::vector<hardware::CameraStatus>& cameraStatuses,
+            [[maybe_unused]] const std::vector<hardware::TorchStatus>& torchStatuses) {
+      // No op
+      return binder::Status::ok();
+    }
+
     bool waitForNumCameras(size_t num) const {
         Mutex::Autolock l(mLock);
 
@@ -538,7 +545,7 @@ TEST_F(CameraClientBinderTest, CheckBinderCameraDeviceUser) {
         EXPECT_EQ(OK,
                   opaqueConsumer->setDefaultBufferFormat(HAL_PIXEL_FORMAT_IMPLEMENTATION_DEFINED));
 
-        ParcelableSurfaceType pSurface = flagtools::surfaceToParcelableSurfaceType(surface);
+        view::Surface pSurface = view::Surface::fromSurface(surface);
         std::string noPhysicalId;
         OutputConfiguration output(pSurface, /*rotation*/ 0, noPhysicalId);
 
@@ -733,4 +740,12 @@ TEST_F(CameraClientBinderTest, CheckBinderCaptureRequest) {
     EXPECT_TRUE(it->settings.exists(ANDROID_CONTROL_CAPTURE_INTENT));
     entry = it->settings.find(ANDROID_CONTROL_CAPTURE_INTENT);
     EXPECT_EQ(entry.data.u8[0], intent2);
+}
+
+TEST_F(CameraClientBinderTest, CheckOutputConfigurationNullGraphicBufferProducer) {
+    view::Surface pSurface;
+    OutputConfiguration output(pSurface, /*rotation*/ 0, /*physicalCameraId*/ "");
+
+    EXPECT_EQ(output.getRotation(), 0);
+    EXPECT_EQ(output.getSurfaces().size(), 1u);
 }

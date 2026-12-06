@@ -487,6 +487,12 @@ status_t C2SoftVpxDec::initDecoder() {
     }
 
     if (mMode == MODE_VP9) {
+        vpx_err = vpx_codec_control(mCodecCtx, VP9D_SET_LOOP_FILTER_OPT, 1);
+        if (vpx_err != VPX_CODEC_OK) {
+            ALOGE( "Failed to enable VP9D_SET_LOOP_FILTER_OPT (%d)", vpx_err);
+            return UNKNOWN_ERROR;
+        }
+
         using namespace std::string_literals;
         for (int i = 0; i < mCoreCount; ++i) {
             sp<ConverterThread> thread(new ConverterThread(mQueue));

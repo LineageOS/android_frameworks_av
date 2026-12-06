@@ -114,14 +114,10 @@ public:
     class Endpoint final {
     public:
         Endpoint() = default;
+        // Endpoint is strictly move-only to guarantee unique ownership of patch handles, tracks,
+        // and threads, preventing double-release attempts and false leak warnings in ~Endpoint().
         Endpoint(const Endpoint&) = delete;
-        Endpoint& operator=(const Endpoint& other) noexcept {
-            mThread = other.mThread;
-            mCloseThread = other.mCloseThread;
-            mHandle = other.mHandle;
-            mTrack = other.mTrack;
-            return *this;
-        }
+        Endpoint& operator=(const Endpoint&) = delete;
         Endpoint(Endpoint&& other) noexcept { swap(other); }
         Endpoint& operator=(Endpoint&& other) noexcept {
             swap(other);
@@ -147,9 +143,14 @@ public:
                 REQUIRES(audio_utils::AudioFlinger_Mutex)
                 NO_THREAD_SAFETY_ANALYSIS // this is broken in clang
         {
+            clearTrackPeer();
             if (mHandle != AUDIO_PATCH_HANDLE_NONE) {
-                panel->releaseAudioPatch_l(mHandle);
+                // Reset mHandle before invoking releaseAudioPatch_l to avoid re-entry / double
+                // release and ensure concurrent queries do not observe an active handle while
+                // AudioFlinger_Mutex is temporarily unlocked during patch release.
+                const audio_patch_handle_t handle = mHandle;
                 mHandle = AUDIO_PATCH_HANDLE_NONE;
+                panel->releaseAudioPatch_l(handle);
             }
             if (mThread != nullptr) {
                 if (mTrack != nullptr) {
@@ -159,6 +160,8 @@ public:
                     panel->closeThreadInternal_l(mThread);
                 }
             }
+            mTrack = nullptr;
+            mThread = nullptr;
         }
         audio_patch_handle_t* handlePtr() { return &mHandle; }
         void setThread(const sp<ThreadType>& thread, bool closeThread = true) {
@@ -170,10 +173,9 @@ public:
             mTrack = track;
             mThread->addPatchTrack(mTrack);
             mTrack->setPeerProxy(peer, holdReference);
-            mClearPeerProxy = holdReference;
         }
         void clearTrackPeer() {
-            if (mClearPeerProxy && mTrack) mTrack->clearPeerProxy();
+            if (mTrack) mTrack->clearPeerProxy();
         }
         void stopTrack() {
             if (mTrack) mTrack->stop();
@@ -183,7 +185,6 @@ public:
             using std::swap;
             swap(mThread, other.mThread);
             swap(mCloseThread, other.mCloseThread);
-            swap(mClearPeerProxy, other.mClearPeerProxy);
             swap(mHandle, other.mHandle);
             swap(mTrack, other.mTrack);
         }
@@ -193,7 +194,6 @@ public:
     private:
         sp<ThreadType> mThread;
         bool mCloseThread = true;
-        bool mClearPeerProxy = true;
         audio_patch_handle_t mHandle = AUDIO_PATCH_HANDLE_NONE;
         sp<TrackType> mTrack;
     };
@@ -204,14 +204,15 @@ public:
             : mAudioPatch(patch), mIsEndpointPatch(endpointPatch) {}
         Patch() = default;
         ~Patch();
-        Patch(const Patch& other) noexcept {
-            mAudioPatch = other.mAudioPatch;
-            mHalHandle = other.mHalHandle;
-            mPlayback = other.mPlayback;
-            mRecord = other.mRecord;
-            mThread = other.mThread;
-            mIsEndpointPatch = other.mIsEndpointPatch;
-        }
+        // Patch copy constructor copies metadata only (e.g. for PatchCommandThread listeners),
+        // leaving Endpoint instances (mPlayback and mRecord) uncopied and empty to preserve
+        // move-only semantics and avoid handle duplication.
+        Patch(const Patch& other) noexcept
+            : mAudioPatch(other.mAudioPatch),
+              mHalHandle(other.mHalHandle),
+              mThread(other.mThread),
+              mIsEndpointPatch(other.mIsEndpointPatch) {}
+        Patch& operator=(const Patch&) = delete;
         Patch(Patch&& other) noexcept { swap(other); }
         Patch& operator=(Patch&& other) noexcept {
             swap(other);

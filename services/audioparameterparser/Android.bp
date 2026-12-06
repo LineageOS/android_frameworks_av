@@ -34,7 +34,7 @@ license {
 cc_defaults {
     name: "android.hardware.audio.parameter_parser.example_defaults",
     defaults: [
-        "latest_android_hardware_audio_core_ndk_shared",
+        "system_android_hardware_audio_core_ndk_shared",
     ],
 
     shared_libs: [
@@ -42,16 +42,23 @@ cc_defaults {
         "libbase",
         "libbinder_ndk",
         "libmedia_helper",
-        "libmediautils",
         "libutils",
     ],
 
     cflags: [
-        "-Wall",
-        "-Werror",
-        "-Wextra",
         "-Wthread-safety",
     ],
+}
+
+cc_library {
+    name: "libaudioparameterparser",
+    defaults: [
+        "android.hardware.audio.parameter_parser.example_defaults",
+    ],
+    srcs: [
+        "ParameterParser.cpp",
+    ],
+    export_include_dirs: ["include"],
 }
 
 cc_binary {
@@ -65,8 +72,12 @@ cc_binary {
         "android.hardware.audio.parameter_parser.example_defaults",
     ],
 
+    shared_libs: [
+        "libaudioparameterparser",
+        "libmediautils",
+    ],
+
     srcs: [
-        "ParameterParser.cpp",
         "main.cpp",
     ],
 }

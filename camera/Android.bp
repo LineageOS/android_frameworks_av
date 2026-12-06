@@ -147,12 +147,6 @@ cc_library {
         "libnativewindow",
         "libcameracompatbilityinfo",
     ],
-
-    cflags: [
-        "-Wall",
-        "-Werror",
-        "-Wextra",
-    ],
 }
 
 cc_library_host_static {
@@ -161,6 +155,10 @@ cc_library_host_static {
     srcs: [
         "CameraMetadata.cpp",
         "VendorTagDescriptor.cpp",
+    ],
+
+    cflags: [
+        "-DHOST_BUILD=1"
     ],
 
     shared_libs: [
@@ -187,11 +185,13 @@ filegroup {
         "aidl/android/hardware/CameraFeatureCombinationStats.aidl",
         "aidl/android/hardware/ICameraService.aidl",
         "aidl/android/hardware/ICameraServiceListener.aidl",
+        "aidl/android/hardware/TorchStatus.aidl",
         "aidl/android/hardware/ICameraServiceProxy.aidl",
         "aidl/android/hardware/camera2/ICameraDeviceCallbacks.aidl",
         "aidl/android/hardware/camera2/ICameraDeviceUser.aidl",
         "aidl/android/hardware/camera2/ICameraInjectionCallback.aidl",
         "aidl/android/hardware/camera2/ICameraInjectionSession.aidl",
+        "aidl/android/hardware/camera2/ICameraInjectionToken.aidl",
         "aidl/android/hardware/camera2/ICameraOfflineSession.aidl",
         "aidl/android/hardware/camera2/CameraMetadataInfo.aidl",
         "aidl/android/hardware/camera2/impl/MultiResConcurrentReadersStartInfo.aidl",

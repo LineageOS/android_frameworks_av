@@ -114,11 +114,6 @@ cc_test {
 
     srcs: ["test/amrnbdec_test.cpp"],
 
-    cflags: [
-        "-Wall",
-        "-Werror",
-    ],
-
     local_include_dirs: ["src"],
 
     static_libs: [

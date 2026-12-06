@@ -22,7 +22,10 @@
 #include "aidl/android/companion/virtualcamera/Format.h"
 #include "aidl/android/companion/virtualcamera/SupportedStreamConfiguration.h"
 #include "aidl/android/companion/virtualcamera/VirtualCameraConfiguration.h"
+#include "aidl/android/hardware/camera/common/Status.h"
+#include "aidl/android/hardware/camera/device/BnCameraDeviceCallback.h"
 #include "aidl/android/hardware/camera/device/CameraMetadata.h"
+#include "aidl/android/hardware/camera/device/ICameraDeviceSession.h"
 #include "aidl/android/hardware/camera/device/StreamConfiguration.h"
 #include "aidl/android/hardware/graphics/common/PixelFormat.h"
 #include "android/binder_interface_utils.h"
@@ -44,11 +47,21 @@ using ::aidl::android::companion::virtualcamera::LensFacing;
 using ::aidl::android::companion::virtualcamera::SensorOrientation;
 using ::aidl::android::companion::virtualcamera::SupportedStreamConfiguration;
 using ::aidl::android::companion::virtualcamera::VirtualCameraConfiguration;
+using ::aidl::android::hardware::camera::common::Status;
+using ::aidl::android::hardware::camera::device::BnCameraDeviceCallback;
+using ::aidl::android::hardware::camera::device::BufferRequest;
+using ::aidl::android::hardware::camera::device::BufferRequestStatus;
 using ::aidl::android::hardware::camera::device::CameraMetadata;
+using ::aidl::android::hardware::camera::device::CaptureResult;
+using ::aidl::android::hardware::camera::device::ICameraDeviceSession;
+using ::aidl::android::hardware::camera::device::NotifyMsg;
 using ::aidl::android::hardware::camera::device::Stream;
+using ::aidl::android::hardware::camera::device::StreamBuffer;
+using ::aidl::android::hardware::camera::device::StreamBufferRet;
 using ::aidl::android::hardware::camera::device::StreamConfiguration;
 using ::aidl::android::hardware::camera::device::StreamType;
 using ::aidl::android::hardware::graphics::common::PixelFormat;
+using ::testing::Contains;
 using ::testing::ElementsAre;
 using ::testing::UnorderedElementsAreArray;
 using metadata_stream_t =
@@ -63,6 +76,26 @@ constexpr int kHdWidth = 1280;
 constexpr int kHdHeight = 720;
 constexpr int kMaxFps = 30;
 constexpr int kDefaultDeviceId = 0;
+
+class MockCameraDeviceCallback : public BnCameraDeviceCallback {
+ public:
+  ndk::ScopedAStatus notify(const std::vector<NotifyMsg>&) override {
+    return ndk::ScopedAStatus::ok();
+  }
+  ndk::ScopedAStatus processCaptureResult(
+      const std::vector<CaptureResult>&) override {
+    return ndk::ScopedAStatus::ok();
+  }
+  ndk::ScopedAStatus requestStreamBuffers(
+      const std::vector<BufferRequest>&, std::vector<StreamBufferRet>*,
+      BufferRequestStatus*) override {
+    return ndk::ScopedAStatus::ok();
+  }
+  ndk::ScopedAStatus returnStreamBuffers(
+      const std::vector<StreamBuffer>&) override {
+    return ndk::ScopedAStatus::ok();
+  }
+};
 
 const Stream kVgaYUV420Stream = Stream{
     .streamType = StreamType::OUTPUT,
@@ -386,6 +419,66 @@ TEST_F(VirtualCameraDeviceTest, dump) {
   // Check the size after the content to display the string mismatch when a
   // failure occurs
   ASSERT_EQ(expectedSize, dumpSize);
+}
+
+TEST_F(VirtualCameraDeviceTest, openSessionSucceeds) {
+  std::shared_ptr<ICameraDeviceSession> session;
+  auto callback = ndk::SharedRefBase::make<MockCameraDeviceCallback>();
+
+  ndk::ScopedAStatus status = mCamera->open(callback, &session);
+
+  EXPECT_TRUE(status.isOk());
+  EXPECT_NE(session, nullptr);
+}
+
+TEST_F(VirtualCameraDeviceTest, openSessionFailsWhenAlreadyInUse) {
+  std::shared_ptr<ICameraDeviceSession> session1;
+  auto callback = ndk::SharedRefBase::make<MockCameraDeviceCallback>();
+
+  ASSERT_TRUE(mCamera->open(callback, &session1).isOk());
+
+  std::shared_ptr<ICameraDeviceSession> session2;
+  ndk::ScopedAStatus status = mCamera->open(callback, &session2);
+
+  EXPECT_FALSE(status.isOk());
+  EXPECT_EQ(status.getServiceSpecificError(),
+            static_cast<int32_t>(Status::CAMERA_IN_USE));
+}
+
+TEST_F(VirtualCameraDeviceTest, openSessionSucceedsAfterPreviousClosed) {
+  std::shared_ptr<ICameraDeviceSession> session1;
+  auto callback = ndk::SharedRefBase::make<MockCameraDeviceCallback>();
+
+  ASSERT_TRUE(mCamera->open(callback, &session1).isOk());
+
+  // Simulate closing the session
+  session1->close();
+  session1.reset();
+
+  std::shared_ptr<ICameraDeviceSession> session2;
+  ndk::ScopedAStatus status = mCamera->open(callback, &session2);
+
+  EXPECT_TRUE(status.isOk());
+  EXPECT_NE(session2, nullptr);
+}
+
+TEST_F(VirtualCameraDeviceTest, availableRequestAndResultKeysContainGpsCoordinates) {
+  CameraMetadata metadata;
+  ASSERT_TRUE(mCamera->getCameraCharacteristics(&metadata).isOk());
+
+  const camera_metadata_t* const raw =
+      reinterpret_cast<const camera_metadata_t*>(metadata.metadata.data());
+  camera_metadata_ro_entry_t entry;
+
+  ASSERT_EQ(NO_ERROR, find_camera_metadata_ro_entry(
+                          raw, ANDROID_REQUEST_AVAILABLE_REQUEST_KEYS, &entry));
+  std::vector<int32_t> requestKeys(entry.data.i32, entry.data.i32 + entry.count);
+  EXPECT_THAT(requestKeys, Contains(ANDROID_JPEG_GPS_COORDINATES));
+
+  ASSERT_EQ(NO_ERROR, find_camera_metadata_ro_entry(
+                          raw, ANDROID_REQUEST_AVAILABLE_RESULT_KEYS, &entry));
+  std::vector<int32_t> resultKeys(entry.data.i32, entry.data.i32 + entry.count);
+  EXPECT_THAT(resultKeys, Contains(ANDROID_JPEG_GPS_COORDINATES));
 }
 
 }  // namespace

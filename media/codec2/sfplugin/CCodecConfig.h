@@ -232,6 +232,9 @@ struct CCodecConfig {
         return addLocalParam(std::unique_ptr<T>(default_), name, attrib, validator_);
     }
 
+    /// Dynamically removes parameters from local parameters and current configuration.
+    void removeLocalParam(const std::set<C2Param::Index> &indices);
+
     /// Applies configuration updates, and updates format in the specific domain.
     /// Returns true if formats were updated
     /// \param domain input/output bitmask
@@ -273,6 +276,10 @@ struct CCodecConfig {
     /// Queries a configuration parameter value. Returns nullptr if the parameter is not
     /// part of the current configuration
     const C2Param *getConfigParameterValue(C2Param::Index index) const;
+
+    /// Returns true if the parameter is a local per-frame parameter.
+    bool isPerFrameParam(C2Param::Index index) const;
+    bool isPerFrameParam(const C2Param *param) const;
 
     /// Subscribe to all vendor parameters.
     status_t subscribeToAllVendorParams(

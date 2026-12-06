@@ -413,6 +413,103 @@ INSTANTIATE_TEST_SUITE_P(
                           make_tuple("swirl_136x144_mpeg4.m4v", "swirl_136x144_mpeg4.info", true),
                           make_tuple("swirl_144x136_mpeg4.m4v", "swirl_144x136_mpeg4.info", true)));
 
+class Mpeg4H263SecurityTest : public ::testing::Test {
+  public:
+    Mpeg4H263SecurityTest() : mDecHandle(nullptr), mInputBuffer(nullptr) {
+        memset(mOutputBuffer, 0, sizeof(mOutputBuffer));
+    }
+    ~Mpeg4H263SecurityTest() {
+        if (mEleStream.is_open()) mEleStream.close();
+        if (mDecHandle) {
+            PVCleanUpVideoDecoder(mDecHandle);
+            delete mDecHandle;
+            mDecHandle = nullptr;
+        }
+        if (mInputBuffer) {
+            free(mInputBuffer);
+            mInputBuffer = nullptr;
+        }
+        for (int i = 0; i < 2; i++) {
+            if (mOutputBuffer[i]) {
+                free(mOutputBuffer[i]);
+                mOutputBuffer[i] = nullptr;
+            }
+        }
+    }
+    ifstream mEleStream;
+    tagvideoDecControls *mDecHandle;
+    char *mInputBuffer;
+    uint8_t *mOutputBuffer[2];
+};
+
+TEST_F(Mpeg4H263SecurityTest, DecodeResolutionExceedingAllocated) {
+    string inputFileName = gEnv->getRes() + "swirl_176x144_h263.h263";
+    mEleStream.open(inputFileName, ifstream::binary);
+    ASSERT_TRUE(mEleStream.is_open()) << "Failed to open " << inputFileName;
+
+    string infoFileName = gEnv->getRes() + "swirl_176x144_h263.info";
+    vector<FrameInfo> Info;
+    ASSERT_NO_FATAL_FAILURE(getInfo(infoFileName, Info));
+    ASSERT_FALSE(Info.empty()) << "Invalid Info file";
+
+    mDecHandle = new tagvideoDecControls;
+    ASSERT_NE(mDecHandle, nullptr);
+    memset(mDecHandle, 0, sizeof(tagvideoDecControls));
+
+    uint8_t *volData[1]{};
+    int32_t volSize = 0;
+    uint32_t initWidth = 80;
+    uint32_t initHeight = 352;
+    bool initStatus = PVInitVideoDecoder(mDecHandle, volData, &volSize, 1, initWidth, initHeight,
+                                         H263_MODE);
+    ASSERT_TRUE(initStatus) << "PVInitVideoDecoder failed for H263";
+
+    size_t outputBufferSize = mDecHandle->size * 3 / 2;
+    for (int i = 0; i < 2; i++) {
+        mOutputBuffer[i] = (uint8_t *)malloc(outputBufferSize);
+        ASSERT_NE(mOutputBuffer[i], nullptr) << "Output buffer allocation failed";
+    }
+    PVSetReferenceYUV(mDecHandle, mOutputBuffer[1]);
+
+    size_t maxInputSize = 0;
+    for (const auto &info : Info) {
+        if ((size_t)info.bytesCount > maxInputSize) maxInputSize = info.bytesCount;
+    }
+    mInputBuffer = (char *)malloc(maxInputSize);
+    ASSERT_NE(mInputBuffer, nullptr) << "Insufficient memory to read frame";
+
+    uint32_t frameIndex = 0;
+    while (frameIndex < Info.size()) {
+        int32_t inputSize = Info[frameIndex].bytesCount;
+        ASSERT_GT(inputSize, 0) << "Size for the memory allocation is negative";
+        mEleStream.read(mInputBuffer, inputSize);
+
+        VopHeaderInfo headerInfo;
+        uint32_t useExtTimestamp = 1;
+        uint32_t timestamp = Info[frameIndex].timestamp;
+        uint8_t *bitstreamTmp = reinterpret_cast<uint8_t *>(mInputBuffer);
+
+        Bool status = PVDecodeVopHeader(mDecHandle, &bitstreamTmp, &timestamp, &inputSize,
+                                        &headerInfo, &useExtTimestamp,
+                                        mOutputBuffer[frameIndex & 1]);
+        if (status != PV_TRUE) {
+            /* PVDecodeVopHeader is expected to fail (return PV_FALSE) when it detects a resolution
+               change that exceeds the initial allocated dimensions, thereby preventing a heap
+               out-of-bounds write */
+            break;
+        }
+
+        int32_t dispWidth, dispHeight;
+        PVGetVideoDimensions(mDecHandle, &dispWidth, &dispHeight);
+
+        status = PVDecodeVopBody(mDecHandle, &inputSize);
+        if (status != PV_TRUE) {
+            break;
+        }
+        frameIndex++;
+    }
+}
+
 int main(int argc, char **argv) {
     gEnv = new Mpeg4H263DecoderTestEnvironment();
     ::testing::AddGlobalTestEnvironment(gEnv);

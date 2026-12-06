@@ -10,11 +10,6 @@ package {
 cc_library_static {
     name: "libstagefright_webm",
 
-    cflags: [
-        "-Wall",
-        "-Werror",
-    ],
-
     sanitize: {
         misc_undefined: [
             "signed-integer-overflow",
@@ -39,7 +34,7 @@ cc_library_static {
 
     shared_libs: [
         "framework-permission-aidl-cpp",
-        "libaudiofoundation",
+        "libaudiofoundation_system",
         "libdatasource",
         "liblog",
         "libstagefright_foundation",

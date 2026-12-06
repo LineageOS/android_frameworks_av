@@ -49,6 +49,13 @@ class EffectConversionHelperAidl {
     ::aidl::android::hardware::audio::effect::Descriptor getDescriptor() const;
     status_t reopen();
 
+    ::aidl::android::hardware::audio::effect::State getCachedState() const { return mCachedState; }
+    void setCachedState(::aidl::android::hardware::audio::effect::State state) {
+        mCachedState = state;
+    }
+
+    void updateCachedStateFromHal(const std::string& func);
+
     size_t getAudioChannelCount() const;
     size_t getHapticChannelCount() const;
     size_t getInputChannelCount() const;
@@ -77,6 +84,8 @@ class EffectConversionHelperAidl {
 
   private:
     const bool mIsProxyEffect;
+    ::aidl::android::hardware::audio::effect::State mCachedState =
+            ::aidl::android::hardware::audio::effect::State::INIT;
 
     static constexpr int kDefaultframeCount = 0x100;
 
@@ -118,6 +127,7 @@ class EffectConversionHelperAidl {
             const ::aidl::android::hardware::audio::effect::IEffect::OpenEffectReturn& ret);
     void updateMqsAndEventFlags(
             const ::aidl::android::hardware::audio::effect::IEffect::OpenEffectReturn& ret);
+    status_t updateReplyAndCacheState(status_t status, void* pReplyData);
 
     status_t handleInit(uint32_t cmdSize, const void* pCmdData, uint32_t* replySize,
                         void* pReplyData);

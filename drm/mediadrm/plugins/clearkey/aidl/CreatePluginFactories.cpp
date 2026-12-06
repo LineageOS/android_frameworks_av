@@ -22,7 +22,11 @@ namespace drm {
 namespace clearkey {
 
 std::shared_ptr<DrmFactory> createDrmFactory() {
-  return ::ndk::SharedRefBase::make<DrmFactory>();
+    return ::ndk::SharedRefBase::make<DrmFactory>();
+}
+
+std::shared_ptr<DecryptFactory> createDecryptFactory() {
+    return ::ndk::SharedRefBase::make<DecryptFactory>();
 }
 
 }  // namespace clearkey

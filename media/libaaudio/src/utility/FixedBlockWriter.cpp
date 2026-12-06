@@ -63,7 +63,7 @@ AdapterProcessResult FixedBlockWriter::processVariableBlock(uint8_t *buffer, int
     }
 
     // Write through if enough for a complete block.
-    while (bytesLeft > mSize) {
+    while (bytesLeft >= mSize) {
         int32_t bytesProcessed = mFixedBlockProcessor.onProcessFixedBlock(buffer, mSize);
         if (bytesProcessed < 0) {
             return {AAUDIO_CALLBACK_RESULT_STOP, bytesTotalProcessed};

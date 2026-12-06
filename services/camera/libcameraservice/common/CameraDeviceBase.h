@@ -25,7 +25,6 @@
 #include <utils/KeyedVector.h>
 #include <utils/Timers.h>
 #include <utils/List.h>
-#include <gui/Flags.h>
 
 #include "hardware/camera2.h"
 #include "camera/CameraMetadata.h"
@@ -344,7 +343,8 @@ class CameraDeviceBase : public virtual FrameProducer {
      * Clear the shared streaming request slot.
      * Output lastFrameNumber is the last frame number of the previous streaming request.
      */
-    virtual status_t clearSharedStreamingRequest(int64_t *lastFrameNumber = NULL) = 0;
+    virtual status_t clearSharedStreamingRequest(
+            int clientPid, int64_t *lastFrameNumber = NULL) = 0;
 
     /**
      * In shared session mode, only primary clients can change the capture
@@ -612,6 +612,9 @@ class CameraDeviceBase : public virtual FrameProducer {
      * get the device Error State
      */
     virtual int32_t getErrorState() = 0;
+
+    virtual int32_t getNightModeIndicator() = 0;
+    virtual int32_t getAeMode() = 0;
 
     // Lock to synchronize onDeviceActive and onDeviceIdle callbacks when camera
     // has been opened in shared mode.

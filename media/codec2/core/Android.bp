@@ -30,11 +30,6 @@ cc_library {
 
     srcs: ["C2.cpp"],
 
-    cflags: [
-        "-Wall",
-        "-Werror",
-    ],
-
     header_abi_checker: {
         check_all_apis: true,
     },

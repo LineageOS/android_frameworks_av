@@ -57,7 +57,7 @@
 #define VALUE_OR_RETURN(exp)                                                          \
     ({                                                                                \
         auto _tmp = (exp);                                                            \
-        if (!_tmp.ok()) {                                                             \
+        if (!_tmp.has_value()) {                                                      \
             ALOGE("Function: %s Line: %d Failed result (%s)", __FUNCTION__, __LINE__, \
                   errorToString(_tmp.error()).c_str());                               \
             return ::android::base::unexpected(std::move(_tmp.error()));              \
@@ -68,7 +68,7 @@
 #define VALUE_OR_RETURN_STATUS(exp)                                                   \
     ({                                                                                \
         auto _tmp = (exp);                                                            \
-        if (!_tmp.ok()) {                                                             \
+        if (!_tmp.has_value()) {                                                      \
             ALOGE("Function: %s Line: %d Failed result (%s)", __FUNCTION__, __LINE__, \
                   errorToString(_tmp.error()).c_str());                               \
             return std::move(_tmp.error());                                           \
@@ -76,12 +76,12 @@
         std::move(_tmp.value());                                                      \
     })
 
-#define VALUE_OR_FATAL(exp)                                                                       \
-    ({                                                                                            \
-        auto _tmp = (exp);                                                                        \
-        LOG_ALWAYS_FATAL_IF(!_tmp.ok(), "Function: %s Line: %d Failed result (%s)", __FUNCTION__, \
-                            __LINE__, errorToString(_tmp.error()).c_str());                       \
-        std::move(_tmp.value());                                                                  \
+#define VALUE_OR_FATAL(exp)                                                                \
+    ({                                                                                     \
+        auto _tmp = (exp);                                                                 \
+        LOG_ALWAYS_FATAL_IF(!_tmp.has_value(), "Function: %s Line: %d Failed result (%s)", \
+                            __FUNCTION__, __LINE__, errorToString(_tmp.error()).c_str());  \
+        std::move(_tmp.value());                                                           \
     })
 
 #define RETURN_IF_ERROR(exp)                                                \

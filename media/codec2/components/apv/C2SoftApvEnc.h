@@ -70,14 +70,6 @@ struct C2SoftApvEnc final : public SimpleC2Component {
     void createCsdData(const std::unique_ptr<C2Work>& work, oapv_bitb_t* bitb,
                        uint32_t encodedSize);
 
-    std::shared_ptr<IntfImpl> mIntf;
-    int32_t mBitDepth;
-    int32_t mColorFormat;
-
-    bool mStarted;
-    bool mSignalledEos;
-    bool mSignalledError;
-
     std::shared_ptr<C2StreamBitrateInfo::output> mBitrate;
     std::shared_ptr<C2StreamBitrateModeTuning::output> mBitrateMode;
     std::shared_ptr<C2StreamPictureSizeInfo::input> mSize;
@@ -85,26 +77,28 @@ struct C2SoftApvEnc final : public SimpleC2Component {
     std::shared_ptr<C2StreamProfileLevelInfo::output> mProfileLevel;
     std::shared_ptr<C2StreamColorAspectsInfo::input> mColorAspects;
     std::shared_ptr<C2StreamColorAspectsInfo::output> mCodedColorAspects;
-    std::shared_ptr<C2StreamPictureQuantizationTuning::output> mPictureQuantization;
     std::shared_ptr<C2StreamQualityTuning::output> mQuality;
-    std::shared_ptr<C2LinearBlock> mOutBlock;
-    std::shared_ptr<C2StreamComplexityTuning::output> mComplexity;
     std::shared_ptr<C2StreamPixelFormatInfo::input> mPixelFormat;
 
-    std::map<const void*, std::shared_ptr<C2Buffer>> mBuffers;
-    MemoryBlockPool mConversionBuffers;
-    std::map<const void*, MemoryBlock> mConversionBuffersInUse;
+    std::shared_ptr<IntfImpl> mIntf;
 
-    bool mInitEncoder;
-    int32_t mMaxFrames;
-    int32_t mReceivedFrames;
     std::unique_ptr<oapve_cdesc_t> mCodecDesc;
     oapv_frms_t mInputFrames;
     oapv_frms_t mReconFrames;
     oapve_t mEncoderId;
     oapvm_t mMetaId;
-    uint8_t* mBitstreamBuf = nullptr;
-    bool mReceivedFirstFrame = false;
+    uint8_t* mBitstreamBuf;
+
+    bool mInitEncoder;
+    bool mStarted;
+    bool mSignalledEos;
+    bool mSignalledError;
+    int32_t mBitDepth;
+    int32_t mMaxFrames;
+    int32_t mReceivedFrames;
+    bool mReceivedFirstFrame;
+    int32_t mColorFormat;
+
     C2_DO_NOT_COPY(C2SoftApvEnc);
 };
 }  // namespace android

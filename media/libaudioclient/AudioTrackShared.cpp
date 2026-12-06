@@ -847,6 +847,50 @@ void AudioTrackServerProxy::start()
 }
 
 __attribute__((no_sanitize("integer")))
+status_t ServerProxy::flushFromFrame(media::audio::common::FlushFromFrameAccuracy accuracy,
+                                      int64_t requestedPosition,
+                                      int64_t* actualFlushedPosition) {
+    if (!mIsOut) {
+        ALOGW("%s: called on input", __func__);
+        return INVALID_OPERATION;
+    }
+
+    // handle any pending flush requests.
+    flushBufferIfNeeded();
+
+    int32_t front = mCblk->u.mStreaming.mFront;
+    const int32_t rear = android_atomic_acquire_load(&mCblk->u.mStreaming.mRear);
+    const ssize_t filled = audio_utils::safe_sub_overflow(rear, front);
+    if (requestedPosition >= mReleased && requestedPosition <= (mReleased + filled)) {
+        ;  // position within client buffer
+    } else if (accuracy == media::audio::common::FlushFromFrameAccuracy::BEST_EFFORT) {
+        // clamp within achievable region.
+        requestedPosition = std::clamp(requestedPosition, mReleased, mReleased + filled);
+    } else {
+        ALOGD("%s: out-of-range exact accuracy:%d requested:%lld filled:%zd released:%lld",
+                __func__, (int) accuracy, (long long) requestedPosition,
+                filled, (long long) mReleased);
+        return BAD_VALUE;
+    }
+
+    const int64_t flushFrames = filled - (requestedPosition - mReleased);
+    int32_t newRear;
+    (void) __builtin_sub_overflow(rear, flushFrames, &newRear);
+    ALOGD("%s: flushing %lld frames, newRear:%d", __func__, (long long)flushFrames, newRear);
+    android_atomic_release_store(newRear, &mCblk->u.mStreaming.mRear);
+    if (actualFlushedPosition != nullptr) {
+        *actualFlushedPosition = requestedPosition;
+    }
+    ALOGD("%s: accuracy:%d requested:%lld actual:%lld front:%d rear:%d filled:%zd released:%lld",
+            __func__,
+            (int)accuracy,
+            (long long)requestedPosition,
+            actualFlushedPosition ? (long long)*actualFlushedPosition : -1LL,
+            front, rear, filled, (long long)mReleased);
+    return NO_ERROR;
+}
+
+__attribute__((no_sanitize("integer")))
 status_t ServerProxy::obtainBuffer(Buffer* buffer, bool ackFlush)
 {
     LOG_ALWAYS_FATAL_IF(buffer == NULL || buffer->mFrameCount == 0,

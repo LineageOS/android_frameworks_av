@@ -98,9 +98,11 @@ public:
                                 float speed = 1.0f,
                                 bool isSpatialized = false,
                                 bool isBitPerfect = false,
-                                const std::string& codecProvenance = {}) REQUIRES(
-            audio_utils::AudioFlinger_Mutex, audio_utils::ThreadBase_Mutex);
-    ~Track() override;
+                                const std::string& codecProvenance = {},
+                                int32_t sampleRateScale = 1) REQUIRES(
+                                audio_utils::AudioFlinger_Mutex, audio_utils::ThreadBase_Mutex);
+                                ~Track() override;
+
     status_t initCheck() const final;
     void appendDumpHeader(String8& result) const final;
     void appendDump(String8& result, bool active) const final;
@@ -110,6 +112,11 @@ public:
     void stop() override;
     void pause() final;
     void flush() final;
+    status_t flushFromFrame(media::audio::common::FlushFromFrameAccuracy accuracy,
+            int64_t requestedPosition, int64_t* actualFlushedPosition) final;
+    status_t doFlushFromFrame(
+            media::audio::common::FlushFromFrameAccuracy accuracy,
+            int64_t requestedPosition, int64_t* actualFlushedPosition) final;
     void destroy() final;
     uint32_t sampleRate() const final;
     audio_stream_type_t streamType() const final {
@@ -123,6 +130,8 @@ public:
                             & (AUDIO_OUTPUT_FLAG_COMPRESS_OFFLOAD
                                     | AUDIO_OUTPUT_FLAG_DIRECT)) != 0; }
     bool isStatic() const final { return  mSharedBuffer.get() != nullptr; }
+
+    int32_t getSampleRateScale() const final { return mSampleRateScale; }
 
     status_t setParameters(const String8& keyValuePairs) final;
     status_t selectPresentation(int presentationId, int programId) final;
@@ -361,11 +370,14 @@ protected:
     float mHapticMaxAmplitude = NAN;
     class AudioVibrationController : public os::BnExternalVibrationController {
     public:
-        explicit AudioVibrationController(Track* track) : mTrack(track) {}
+        explicit AudioVibrationController(Track* track) : mTrack(track) {
+            setMinSchedulerPolicy(SCHED_NORMAL, ANDROID_PRIORITY_AUDIO);
+            setInheritRt(true);
+        }
         binder::Status mute(/*out*/ bool *ret) override;
         binder::Status unmute(/*out*/ bool *ret) override;
     private:
-        Track* const mTrack;
+        wp<Track> const mTrack;
         bool setMute(bool muted);
     };
     sp<AudioVibrationController> mAudioVibrationController;
@@ -387,6 +399,7 @@ private:
     void                populateUsageAndContentTypeFromStreamType();
 
     size_t              mPresentationCompleteFrames = 0; // (Used for Mixed tracks)
+    const int32_t       mSampleRateScale; // (Used for AAC HE-V1/V2 scaling with implicit signaling)
                                     // The number of frames written to the
                                     // audio HAL when this track is considered fully rendered.
                                     // Zero means not monitoring.

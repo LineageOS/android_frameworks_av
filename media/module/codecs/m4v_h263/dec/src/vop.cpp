@@ -1479,6 +1479,14 @@ PV_STATUS DecodeShortHeader(VideoDecData *video, Vop *currVop)
         }
     }
 
+    /* Reject resolution changes that exceed the initial allocated dimensions to prevent
+       out-of-bounds writes on pre-allocated buffers.                                 */
+    if (video->width > video->allocatedWidth || video->height > video->allocatedHeight)
+    {
+        status = PV_FAIL;
+        goto return_point;
+    }
+
     /* Recalculate number of macroblocks per row & col since */
     /*  the frame size can change.           04/23/2001.   */
     video->nMBinGOB = video->nMBPerRow = video->width / MB_SIZE;
@@ -1586,7 +1594,7 @@ return_point:
 PV_STATUS PV_DecodeVop(VideoDecData *video)
 {
     Vol *currVol = video->vol[video->currLayer];
-    PV_STATUS status;
+    PV_STATUS status = PV_SUCCESS;
     uint32 tmpvar;
 
     /*****
@@ -1626,6 +1634,11 @@ PV_STATUS PV_DecodeVop(VideoDecData *video)
 #else
         status = DecodeFrameCombinedMode(video);
 #endif
+    }
+
+    if (status != PV_SUCCESS)
+    {
+        return status;
     }
 
     /* This part is for consuming Visual_object_sequence_end_code and EOS Code */   /*  10/15/01 */

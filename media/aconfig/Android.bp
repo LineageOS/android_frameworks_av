@@ -41,6 +41,7 @@ java_aconfig_library {
 
 cc_aconfig_library {
     name: "android.media.codec-aconfig-cc",
+    host_supported: true,
     min_sdk_version: "30",
     vendor_available: true,
     double_loadable: true,

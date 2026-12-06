@@ -27,7 +27,17 @@ vintf_fragment {
     src: "manifest_android.frameworks.cameraservice.service.xml",
 }
 
-cc_binary {
+soong_config_module_type {
+    name: "cameraserver_cc_binary",
+    module_type: "cc_binary",
+    config_namespace: "ANDROID",
+    bool_variables: ["TARGET_LAZY_CAMERASERVER"],
+    properties: [
+        "init_rc",
+    ],
+}
+
+cameraserver_cc_binary {
     name: "cameraserver",
 
     srcs: ["main_cameraserver.cpp"],
@@ -58,15 +68,19 @@ cc_binary {
     ],
     compile_multilib: "first",
     cflags: [
-        "-Wall",
-        "-Wextra",
-        "-Werror",
         "-Wno-unused-parameter",
     ],
-
-    init_rc: ["cameraserver.rc"],
 
     vintf_fragment_modules: [
         "manifest_android.frameworks.cameraservice.service.xml",
     ],
+
+    soong_config_variables: {
+        TARGET_LAZY_CAMERASERVER: {
+            init_rc: ["cameraserver_lazy.rc"],
+            conditions_default: {
+                init_rc: ["cameraserver.rc"],
+            },
+        },
+    },
 }

@@ -118,6 +118,13 @@ TEST_P(AudioTrackTest, DefaultRoutingTest) {
     sp<OnAudioDeviceUpdateNotifier> cbCapture = sp<OnAudioDeviceUpdateNotifier>::make();
     EXPECT_EQ(OK, capture->getAudioRecordHandle()->addAudioDeviceCallback(cbCapture));
 
+    ALOGI("Start Audio Capture");
+    // capture should be routed to submix in port
+    EXPECT_EQ(OK, capture->start()) << "start recording failed";
+    EXPECT_EQ(OK, cbCapture->waitForAudioDeviceCb(port.id));
+    DeviceIdVector routedDeviceIds = capture->getAudioRecordHandle()->getRoutedDeviceIds();
+    EXPECT_EQ(port.id, routedDeviceIds[0]) << "Capture NOT routed on expected port";
+
     // create playback instance
     sp<AudioPlayback> playback = sp<AudioPlayback>::make(
             mSampleRate, AUDIO_FORMAT_PCM_16_BIT, AUDIO_CHANNEL_OUT_STEREO,
@@ -129,20 +136,15 @@ TEST_P(AudioTrackTest, DefaultRoutingTest) {
     sp<OnAudioDeviceUpdateNotifier> cbPlayback = sp<OnAudioDeviceUpdateNotifier>::make();
     EXPECT_EQ(OK, playback->getAudioTrackHandle()->addAudioDeviceCallback(cbPlayback));
 
-    // capture should be routed to submix in port
-    EXPECT_EQ(OK, capture->start()) << "start recording failed";
-    EXPECT_EQ(OK, cbCapture->waitForAudioDeviceCb());
-    DeviceIdVector routedDeviceIds = capture->getAudioRecordHandle()->getRoutedDeviceIds();
-    EXPECT_EQ(port.id, routedDeviceIds[0]) << "Capture NOT routed on expected port";
-
     // capture start should create submix out port
     status_t status = getPortByAttributes(AUDIO_PORT_ROLE_SINK, AUDIO_PORT_TYPE_DEVICE,
                                           AUDIO_DEVICE_OUT_REMOTE_SUBMIX, "0", port);
     EXPECT_EQ(OK, status) << "Could not find port";
 
+    ALOGI("Start Audio Playback");
     // playback should be routed to submix out as long as capture is active
     EXPECT_EQ(OK, playback->start()) << "audio track start failed";
-    EXPECT_EQ(OK, cbPlayback->waitForAudioDeviceCb());
+    EXPECT_EQ(OK, cbPlayback->waitForAudioDeviceCb(port.id));
     routedDeviceIds = playback->getAudioTrackHandle()->getRoutedDeviceIds();
     EXPECT_EQ(port.id, routedDeviceIds[0]) << "Playback NOT routed on expected port";
 
@@ -244,12 +246,12 @@ TEST_F(AudioRoutingTest, ConcurrentDynamicRoutingTest) {
 
     // launch
     EXPECT_EQ(OK, captureA->start()) << "start recording failed";
-    EXPECT_EQ(OK, cbCaptureA->waitForAudioDeviceCb());
+    EXPECT_EQ(OK, cbCaptureA->waitForAudioDeviceCb(port.id));
     DeviceIdVector routedDeviceIds = captureA->getAudioRecordHandle()->getRoutedDeviceIds();
     EXPECT_EQ(port.id, routedDeviceIds[0]) << "Capture NOT routed on expected port";
 
     EXPECT_EQ(OK, captureB->start()) << "start recording failed";
-    EXPECT_EQ(OK, cbCaptureB->waitForAudioDeviceCb());
+    EXPECT_EQ(OK, cbCaptureB->waitForAudioDeviceCb(port_mix.id));
     routedDeviceIds = captureB->getAudioRecordHandle()->getRoutedDeviceIds();
     EXPECT_EQ(port_mix.id, routedDeviceIds[0]) << "Capture NOT routed on expected port";
 
@@ -264,7 +266,7 @@ TEST_F(AudioRoutingTest, ConcurrentDynamicRoutingTest) {
 
     // check if playback routed to desired port
     EXPECT_EQ(OK, playback->start());
-    EXPECT_EQ(OK, cbPlayback->waitForAudioDeviceCb());
+    EXPECT_EQ(OK, cbPlayback->waitForAudioDeviceCb(port_mix.id));
     routedDeviceIds = playback->getAudioTrackHandle()->getRoutedDeviceIds();
     EXPECT_EQ(port_mix.id, routedDeviceIds[0]) << "Playback NOT routed on expected port";
 

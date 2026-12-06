@@ -245,6 +245,8 @@ typedef struct tagVideoDecData
     int     displayWidth;               /* Handle image whose size is not a multiple of 16. */
     int     displayHeight;              /*   This is the actual size.   08/09/2000        */
     int32   size;
+    int     allocatedWidth;
+    int     allocatedHeight;
     /* Miscellaneous data points to be passed */
     int             frame_idx;              /* Current frame ID */
     int             frameRate;              /* Output frame Rate (over 10 seconds) */

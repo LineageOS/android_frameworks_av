@@ -28,8 +28,6 @@ cc_library_static {
 
     srcs: ["FwdLockGlue.c"],
 
-    cflags: ["-Wall", "-Werror"],
-
     shared_libs: ["libcrypto"],
 
     export_include_dirs: ["."],

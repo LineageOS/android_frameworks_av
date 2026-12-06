@@ -19,6 +19,8 @@
 #define LOG_TAG "VirtualCamera"
 
 #include <android/binder_stability.h>
+#include <camera/VendorTagDescriptor.h>
+#include <utils/Errors.h>
 
 #include <cstddef>
 
@@ -26,9 +28,13 @@
 #include "VirtualCameraService.h"
 #include "android/binder_manager.h"
 #include "android/binder_process.h"
+#include "util/VirtualCameraVendorTags.h"
 
+using ::android::companion::virtualcamera::kVirtualCameraVendorTagOps;
 using ::android::companion::virtualcamera::VirtualCameraProvider;
 using ::android::companion::virtualcamera::VirtualCameraService;
+
+namespace flags = ::android::companion::virtualdevice::flags;
 
 namespace {
 // Multiple virtual cameras can be created and closed rapidly when recreating a VirtualDevice.
@@ -36,6 +42,34 @@ namespace {
 const int HWBINDER_THREAD_COUNT = 6;
 
 constexpr char kVirtualCameraServiceName[] = "virtual_camera";
+
+void setupLocalVendorTags() {
+  if (!flags::virtual_camera_custom_session_params()) {
+    ALOGI(
+        "virtual_camera_custom_session_params flag is disabled. Skipping local "
+        "vendor tag registration.");
+    return;
+  }
+
+  ALOGI("Registering custom virtual camera vendor tags.");
+  android::sp<android::VendorTagDescriptor> descriptor;
+  const android::status_t status =
+      android::VendorTagDescriptor::createDescriptorFromOps(
+          &kVirtualCameraVendorTagOps, descriptor);
+  if (status != android::OK) {
+    ALOGE("Failed to create vendor tag descriptor: %d", status);
+    return;
+  }
+
+  const android::status_t set_status =
+      android::VendorTagDescriptor::setAsGlobalVendorTagDescriptor(descriptor);
+  if (set_status != android::OK) {
+    ALOGE("Failed to set global vendor tag descriptor: %d", set_status);
+  } else {
+    ALOGI("Successfully registered custom virtual camera vendor tags.");
+  }
+}
+
 }  // namespace
 
 int main() {
@@ -43,6 +77,7 @@ int main() {
 
   ABinderProcess_setThreadPoolMaxThreadCount(HWBINDER_THREAD_COUNT);
   ABinderProcess_startThreadPool();
+  setupLocalVendorTags();
 
   std::shared_ptr<VirtualCameraProvider> defaultProvider =
       ndk::SharedRefBase::make<VirtualCameraProvider>();

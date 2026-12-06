@@ -7,7 +7,7 @@ package {
 }
 
 cc_defaults {
-    name: "libcodec2-runtime-libs",
+    name: "libcodec2-runtime-libs-common",
     // Codecs
     runtime_libs: [
         "libcodec2_soft_aacdec",
@@ -34,7 +34,6 @@ cc_defaults {
         "libcodec2_soft_h263enc",
         "libcodec2_soft_hevcdec",
         "libcodec2_soft_hevcenc",
-        "libcodec2_soft_iamfdec",
         "libcodec2_soft_mp3dec",
         "libcodec2_soft_mpeg2dec",
         "libcodec2_soft_mpeg4dec",
@@ -48,6 +47,39 @@ cc_defaults {
         "libcodec2_soft_vp9dec",
         "libcodec2_soft_vp9enc",
     ],
+}
+
+cc_defaults {
+    name: "libcodec2-runtime-libs",
+    defaults: ["libcodec2-runtime-libs-common"],
+    runtime_libs: [
+        "libcodec2_soft_iamfdec",
+    ],
+}
+
+cc_defaults {
+    name: "libcodec2-runtime-libs-no-iamf",
+    defaults: ["libcodec2-runtime-libs-common"],
+}
+
+soong_config_module_type {
+    name: "codec2_runtime_libs_defaults",
+    module_type: "cc_defaults",
+    config_namespace: "media_codec",
+    bool_variables: ["exclude_iamf_decoder"],
+    properties: ["defaults"],
+}
+
+codec2_runtime_libs_defaults {
+    name: "libcodec2-runtime-libs-conditional",
+    soong_config_variables: {
+        exclude_iamf_decoder: {
+            defaults: ["libcodec2-runtime-libs-no-iamf"],
+            conditions_default: {
+                defaults: ["libcodec2-runtime-libs"],
+            },
+        },
+    },
 }
 
 cc_library {
@@ -72,7 +104,7 @@ cc_library {
     defaults: [
         "libcodec2-aidl-V2-defaults",
         "libcodec2-hidl-defaults",
-        "libcodec2-runtime-libs",
+        "libcodec2-runtime-libs-conditional",
     ],
     shared_libs: [
         "libbase",

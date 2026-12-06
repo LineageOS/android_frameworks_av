@@ -103,6 +103,11 @@ private:
     std::unordered_map<MapperKey, MapperKeyValuePointer, MapperKeyHash> mUsageMapperCache;
 };
 
+c2_status_t MapIonAllocation(
+        const std::shared_ptr<C2LinearAllocation> &allocation,
+        size_t offset, size_t size, C2MemoryUsage usage, C2Fence* fence, void** addr,
+        uint32_t mappingTag);
+
 } // namespace android
 
 #endif // STAGEFRIGHT_CODEC2_ALLOCATOR_ION_H_

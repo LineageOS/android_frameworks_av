@@ -18,6 +18,7 @@
 //#define LOG_NDEBUG 0
 
 #include <algorithm>
+#include <cmath>
 
 #include <com_android_internal_camera_flags.h>
 
@@ -46,14 +47,12 @@ void ZoomRatioMapper::initRemappedKeys() {
 status_t ZoomRatioMapper::initZoomRatioInTemplate(CameraMetadata *request) {
     status_t res = OK;
 
-    if (flags::zoom_method()) {
-        uint8_t zoomMethod = ANDROID_CONTROL_ZOOM_METHOD_AUTO;
-        res = request->update(ANDROID_CONTROL_ZOOM_METHOD, &zoomMethod, 1);
-        if (res != OK) {
-            ALOGE("%s: Failed to update CONTROL_ZOOM_METHOD key: %s (%d)",
-                    __FUNCTION__, strerror(-res), res);
-            return res;
-        }
+    uint8_t zoomMethod = ANDROID_CONTROL_ZOOM_METHOD_AUTO;
+    res = request->update(ANDROID_CONTROL_ZOOM_METHOD, &zoomMethod, 1);
+    if (res != OK) {
+        ALOGE("%s: Failed to update CONTROL_ZOOM_METHOD key: %s (%d)",
+                __FUNCTION__, strerror(-res), res);
+        return res;
     }
 
     camera_metadata_entry_t entry;
@@ -86,17 +85,13 @@ status_t ZoomRatioMapper::overrideZoomRatioTags(
     if (entry.count > 0) {
         requestKeys.insert(requestKeys.end(), entry.data.i32, entry.data.i32 + entry.count);
     }
-    if (flags::zoom_method()) {
-        requestKeys.push_back(ANDROID_CONTROL_ZOOM_METHOD);
-    }
+    requestKeys.push_back(ANDROID_CONTROL_ZOOM_METHOD);
     std::vector<int32_t> resultKeys;
     entry = deviceInfo->find(ANDROID_REQUEST_AVAILABLE_RESULT_KEYS);
     if (entry.count > 0) {
         resultKeys.insert(resultKeys.end(), entry.data.i32, entry.data.i32 + entry.count);
     }
-    if (flags::zoom_method()) {
-        resultKeys.push_back(ANDROID_CONTROL_ZOOM_METHOD);
-    }
+    resultKeys.push_back(ANDROID_CONTROL_ZOOM_METHOD);
 
     // Add additional keys if the HAL doesn't support ZOOM_RATIO
     status_t res = OK;
@@ -255,11 +250,9 @@ status_t ZoomRatioMapper::updateCaptureRequest(CameraMetadata* request) {
     entry = request->find(ANDROID_CONTROL_ZOOM_RATIO);
     bool zoomRatioIs1 = (entry.count == 0 || entry.data.f[0] == 1.0f);
     bool useZoomRatio = !zoomRatioIs1;
-    if (flags::zoom_method()) {
-        entry = request->find(ANDROID_CONTROL_ZOOM_METHOD);
-        useZoomRatio |= (entry.count == 1
-                        && entry.data.u8[0] == ANDROID_CONTROL_ZOOM_METHOD_ZOOM_RATIO);
-    }
+    entry = request->find(ANDROID_CONTROL_ZOOM_METHOD);
+    useZoomRatio |= (entry.count == 1
+                    && entry.data.u8[0] == ANDROID_CONTROL_ZOOM_METHOD_ZOOM_RATIO);
     if (useZoomRatio) {
         // If cropRegion is windowboxing, override it with activeArray
         camera_metadata_entry_t cropRegionEntry = request->find(ANDROID_SCALER_CROP_REGION);
@@ -315,11 +308,9 @@ status_t ZoomRatioMapper::updateCaptureResult(
         }
     }
 
-    if (flags::zoom_method()) {
-        uint8_t zoomMethod = zoomMethodIsRatio ?  ANDROID_CONTROL_ZOOM_METHOD_ZOOM_RATIO :
-                ANDROID_CONTROL_ZOOM_METHOD_AUTO;
-        result->update(ANDROID_CONTROL_ZOOM_METHOD, &zoomMethod, 1);
-    }
+    uint8_t zoomMethod = zoomMethodIsRatio ?  ANDROID_CONTROL_ZOOM_METHOD_ZOOM_RATIO :
+            ANDROID_CONTROL_ZOOM_METHOD_AUTO;
+    result->update(ANDROID_CONTROL_ZOOM_METHOD, &zoomMethod, 1);
 
     return res;
 }

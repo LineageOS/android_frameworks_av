@@ -106,7 +106,8 @@ aaudio_result_t AudioEndpoint_validateDescriptor(const EndpointDescriptor *pEndp
 }
 
 aaudio_result_t AudioEndpoint::configure(const EndpointDescriptor *pEndpointDescriptor,
-                                         aaudio_direction_t   direction)
+                                         aaudio_direction_t   direction,
+                                         bool forceFreeRunning)
 {
     aaudio_result_t result = AudioEndpoint_validateDescriptor(pEndpointDescriptor);
     if (result != AAUDIO_OK) {
@@ -141,13 +142,15 @@ aaudio_result_t AudioEndpoint::configure(const EndpointDescriptor *pEndpointDesc
     );
 
     // ============================ data queue =============================
-    result = configureDataQueue(pEndpointDescriptor->dataQueueDescriptor, direction);
+    result = configureDataQueue(
+            pEndpointDescriptor->dataQueueDescriptor, direction, forceFreeRunning);
 
     return result;
 }
 
 aaudio_result_t AudioEndpoint::configureDataQueue(const RingBufferDescriptor& descriptor,
-                                                  aaudio_direction_t direction) {
+                                                  aaudio_direction_t direction,
+                                                  bool forceFreeRunning) {
     aaudio_result_t result = AudioEndpoint_validateQueueDescriptor("data", &descriptor);
     if (result != AAUDIO_OK) {
         return result;
@@ -162,7 +165,7 @@ aaudio_result_t AudioEndpoint::configureDataQueue(const RingBufferDescriptor& de
     int64_t *remoteCounter = (direction == AAUDIO_DIRECTION_OUTPUT)
                              ? descriptor.readCounterAddress // read by other side
                              : descriptor.writeCounterAddress; // written by other side
-    mFreeRunning = (remoteCounter == nullptr);
+    mFreeRunning = forceFreeRunning || (remoteCounter == nullptr);
     ALOGV("configure() mFreeRunning = %d", mFreeRunning ? 1 : 0);
 
     int64_t *readCounterAddress = (descriptor.readCounterAddress == nullptr)

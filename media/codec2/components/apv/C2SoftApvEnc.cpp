@@ -18,7 +18,6 @@
 #define LOG_TAG "C2SoftApvEnc"
 #include <log/log.h>
 
-#include <android_media_swcodec_flags.h>
 
 #include <media/hardware/VideoAPI.h>
 #include <media/stagefright/MediaDefs.h>
@@ -90,16 +89,14 @@ class C2SoftApvEnc::IntfImpl : public SimpleInterface<void>::BaseParams {
                              .withFields({C2F(mBitrate, value).inRange(512000, 240000000)})
                              .withSetter(BitrateSetter)
                              .build());
-        if (android::media::swcodec::flags::apv_software_codec_cq()) {
-            addParameter(DefineParam(mBitrateMode, C2_PARAMKEY_BITRATE_MODE)
-                             .withDefault(new C2StreamBitrateModeTuning::output(
-                                     0u, C2Config::BITRATE_VARIABLE))
-                             .withFields({C2F(mBitrateMode, value).oneOf({
-                                     C2Config::BITRATE_VARIABLE,
-                                     C2Config::BITRATE_IGNORE})})
-                             .withSetter(Setter<decltype(*mBitrateMode)>::StrictValueWithNoDeps)
-                             .build());
-        }
+        addParameter(DefineParam(mBitrateMode, C2_PARAMKEY_BITRATE_MODE)
+                         .withDefault(new C2StreamBitrateModeTuning::output(
+                                 0u, C2Config::BITRATE_VARIABLE))
+                         .withFields({C2F(mBitrateMode, value).oneOf({
+                                 C2Config::BITRATE_VARIABLE,
+                                 C2Config::BITRATE_IGNORE})})
+                         .withSetter(Setter<decltype(*mBitrateMode)>::StrictValueWithNoDeps)
+                         .build());
 
         addParameter(DefineParam(mFrameRate, C2_PARAMKEY_FRAME_RATE)
                              .withDefault(new C2StreamFrameRateInfo::output(0u, 15.))
@@ -762,11 +759,11 @@ C2SoftApvEnc::C2SoftApvEnc(const char* name, c2_node_id_t id,
                            const std::shared_ptr<IntfImpl>& intfImpl)
     : SimpleC2Component(std::make_shared<SimpleInterface<IntfImpl>>(name, id, intfImpl)),
       mIntf(intfImpl),
-      mColorFormat(OAPV_CF_PLANAR2),
-      mStarted(false),
-      mSignalledEos(false),
-      mSignalledError(false),
-      mOutBlock(nullptr) {
+      mEncoderId{nullptr},
+      mMetaId{nullptr},
+      mInputFrames{},
+      mReconFrames{},
+      mBitstreamBuf{nullptr} {
     resetEncoder();
 }
 
@@ -784,11 +781,11 @@ c2_status_t C2SoftApvEnc::onInit() {
 }
 
 c2_status_t C2SoftApvEnc::onStop() {
+    onReset();
     return C2_OK;
 }
 
 void C2SoftApvEnc::onReset() {
-    releaseEncoder();
     resetEncoder();
 }
 
@@ -813,6 +810,8 @@ static void fillEmptyWork(const std::unique_ptr<C2Work>& work) {
 }
 
 c2_status_t C2SoftApvEnc::resetEncoder() {
+    releaseEncoder();
+
     ALOGV("reset");
     mInitEncoder = false;
     mStarted = false;
@@ -836,10 +835,30 @@ c2_status_t C2SoftApvEnc::releaseEncoder() {
         }
     }
 
+    for (int32_t i = 0; i < MAX_NUM_FRMS; i++) {
+        if (mReconFrames.frm[i].imgb != nullptr) {
+            imgb_release(mReconFrames.frm[i].imgb);
+            mReconFrames.frm[i].imgb = nullptr;
+        }
+    }
+
     if (mBitstreamBuf) {
-        std::free(mBitstreamBuf);
+        delete[] mBitstreamBuf;
         mBitstreamBuf = nullptr;
     }
+
+    if (mEncoderId) {
+        oapve_delete(mEncoderId);
+        mEncoderId = nullptr;
+    }
+
+    if (mMetaId) {
+        oapvm_delete(mMetaId);
+        mMetaId = nullptr;
+    }
+
+    mCodecDesc.reset();
+
     return C2_OK;
 }
 
@@ -888,7 +907,7 @@ c2_status_t C2SoftApvEnc::initEncoder() {
     mCodedColorAspects = mIntf->getCodedColorAspects_l();
     mProfileLevel = mIntf->getProfileLevel_l();
     mPixelFormat = mIntf->getPixelFormat_l();
-    mCodecDesc = std::make_unique<oapve_cdesc_t>();
+    mCodecDesc = std::unique_ptr<oapve_cdesc_t>(new (std::nothrow) oapve_cdesc_t());
     if (mCodecDesc == nullptr) {
         ALOGE("Allocate ctx failed");
         return C2_NO_INIT;
@@ -916,6 +935,7 @@ c2_status_t C2SoftApvEnc::initEncoder() {
     mEncoderId = oapve_create(mCodecDesc.get(), NULL);
     if (mEncoderId == NULL) {
         ALOGE("cannot create APV encoder");
+        releaseEncoder();
         return C2_CORRUPTED;
     }
 
@@ -923,6 +943,7 @@ c2_status_t C2SoftApvEnc::initEncoder() {
     mMetaId = oapvm_create(&ret);
     if (mMetaId == NULL) {
         ALOGE("cannot create APV metadata");
+        releaseEncoder();
         return C2_NO_MEMORY;
     }
 
@@ -937,12 +958,18 @@ c2_status_t C2SoftApvEnc::initEncoder() {
                                                   OAPV_CS_SET(mColorFormat, 10, 0));
             mReconFrames.frm[i].imgb = nullptr;
         }
+        if (mInputFrames.frm[i].imgb == nullptr) {
+            ALOGE("Allocate frame buffer failed");
+            releaseEncoder();
+            return C2_NO_MEMORY;
+        }
     }
 
     /* allocate bitstream buffer */
-    mBitstreamBuf = new unsigned char[kMaxBitstreamBufSize];
+    mBitstreamBuf = new (std::nothrow) unsigned char[kMaxBitstreamBufSize];
     if (mBitstreamBuf == nullptr) {
         ALOGE("cannot allocate bitstream buffer, size= %d", kMaxBitstreamBufSize);
+        releaseEncoder();
         return C2_NO_MEMORY;
     }
 
@@ -964,24 +991,22 @@ void C2SoftApvEnc::setParams(oapve_param_t& param) {
     param.profile_idc = mIntf->getProfile_l();
     param.level_idc = mIntf->getLevel_l();
 
-    if (android::media::swcodec::flags::apv_software_codec_cq()) {
-        if (mBitrateMode->value == C2Config::BITRATE_VARIABLE &&
-            mQuality->value == 0 && mBitrate->value == 512000) {
-            mQuality->value = 90;
-        }
+    if (mBitrateMode->value == C2Config::BITRATE_VARIABLE &&
+        mQuality->value == 0 && mBitrate->value == 512000) {
+        mQuality->value = 90;
+    }
 
-        if (mQuality->value > 0) {
-            int32_t family = mQuality->value <= 70 ? OAPV_FAMILY_422_LQ :
-                        mQuality->value <= 80 ? OAPV_FAMILY_422_SQ :
-                        mQuality->value <= 90 ? OAPV_FAMILY_422_HQ :
-                        OAPV_FAMILY_444_UQ;
-            int32_t familyBitrate;
-            oapve_family_bitrate(family, param.w, param.h,
-                        param.fps_num, param.fps_den, &familyBitrate);
-            param.bitrate = familyBitrate;
-            param.band_idc = family - 1;
-            param.level_idc = OAPVE_PARAM_LEVEL_IDC_AUTO;
-        }
+    if (mQuality->value > 0) {
+        int32_t family = mQuality->value <= 70 ? OAPV_FAMILY_422_LQ :
+                    mQuality->value <= 80 ? OAPV_FAMILY_422_SQ :
+                    mQuality->value <= 90 ? OAPV_FAMILY_422_HQ :
+                    OAPV_FAMILY_444_UQ;
+        int32_t familyBitrate;
+        oapve_family_bitrate(family, param.w, param.h,
+                    param.fps_num, param.fps_den, &familyBitrate);
+        param.bitrate = familyBitrate;
+        param.band_idc = family - 1;
+        param.level_idc = OAPVE_PARAM_LEVEL_IDC_AUTO;
     }
 
     mColorAspects = mIntf->getColorAspects_l();
@@ -1056,6 +1081,16 @@ c2_status_t C2SoftApvEnc::setEncodeArgs(oapv_frms_t* inputFrames, const C2Graphi
             break;
         }
         case C2PlanarLayout::TYPE_RGBA: {
+            if (layout.planes[0].allocatedDepth == 8) {
+                uint16_t* dstY = (uint16_t*)inputFrames->frm[0].imgb->a[0];
+                uint16_t* dstUV = (uint16_t*)inputFrames->frm[0].imgb->a[1];
+                size_t dstYStride = inputFrames->frm[0].imgb->s[0] / 2;
+                size_t dstUVStride = inputFrames->frm[0].imgb->s[1] / 2;
+                convertRGBToP210(dstY, dstUV, (uint32_t*)(input->data()[0]),
+                                 layout.planes[layout.PLANE_Y].rowInc / 4, dstYStride, dstUVStride,
+                                 width, height, mColorAspects->matrix, mColorAspects->range);
+                break;
+            }
             [[fallthrough]];
         }
         case C2PlanarLayout::TYPE_YUVA: {
@@ -1344,7 +1379,6 @@ void C2SoftApvEnc::process(const std::unique_ptr<C2Work>& work,
     uint64_t workIndex = work->input.ordinal.frameIndex.peekull();
 
     mSignalledEos = false;
-    mOutBlock = nullptr;
 
     if (work->input.flags & C2FrameData::FLAG_END_OF_STREAM) {
         ALOGV("Got FLAG_END_OF_STREAM");
@@ -1400,25 +1434,6 @@ void C2SoftApvEnc::process(const std::unique_ptr<C2Work>& work,
     }
 
     oapve_stat_t stat;
-    auto outBufferSize =
-            mCodecDesc->param[mReceivedFrames].w * mCodecDesc->param[mReceivedFrames].h * 4;
-    if (!mOutBlock) {
-        C2MemoryUsage usage = {C2MemoryUsage::CPU_READ, C2MemoryUsage::CPU_WRITE};
-        c2_status_t err = pool->fetchLinearBlock(outBufferSize, usage, &mOutBlock);
-        if (err != C2_OK) {
-            work->result = err;
-            work->workletsProcessed = 1u;
-            ALOGE("fetchLinearBlock has failed. err = %d", err);
-            return;
-        }
-    }
-
-    C2WriteView wView = mOutBlock->map().get();
-    if (wView.error() != C2_OK) {
-        work->result = wView.error();
-        work->workletsProcessed = 1u;
-        return;
-    }
 
     view->setCrop_be(C2Rect(mSize->width, mSize->height));
 
@@ -1493,11 +1508,6 @@ class C2SoftApvEncFactory : public C2ComponentFactory {
 }  // namespace android
 
 __attribute__((cfi_canonical_jump_table)) extern "C" ::C2ComponentFactory* CreateCodec2Factory() {
-    if (!android::media::swcodec::flags::apv_software_codec()) {
-        ALOGV("APV SW Codec is not enabled");
-        return nullptr;
-    }
-
     bool enabled = isAtLeastRelease(36, "Baklava");
     ALOGD("isAtLeastRelease(36, Baklava) says enable: %s", enabled ? "yes" : "no");
     if (!enabled) {

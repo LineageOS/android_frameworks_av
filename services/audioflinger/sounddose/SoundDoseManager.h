@@ -17,16 +17,23 @@
 
 #pragma once
 
+// go/keep-sorted start
 #include <aidl/android/hardware/audio/core/sounddose/ISoundDose.h>
 #include <aidl/android/media/audio/common/AudioDevice.h>
 #include <android/media/BnSoundDose.h>
 #include <android/media/ISoundDoseCallback.h>
-#include <media/AudioDeviceTypeAddr.h>
 #include <audio_utils/MelAggregator.h>
 #include <audio_utils/MelProcessor.h>
+#include <binder/Binder.h>
 #include <binder/Status.h>
+#include <media/AudioDeviceTypeAddr.h>
+#include <utils/ThreadDefs.h>
+// go/keep-sorted end
+
+// go/keep-sorted start
 #include <mutex>
 #include <unordered_map>
+// go/keep-sorted end
 
 namespace android {
 
@@ -141,7 +148,7 @@ public:
     /** Returns true for all device types which could support CSD computation. */
     bool shouldComputeCsdForDeviceType(audio_devices_t device);
 
-    std::string dump() const;
+    std::string dump(int spaces = 0) const;
 
     // used for testing only
     size_t getCachedMelRecordsSize() const;
@@ -165,7 +172,10 @@ private:
     public:
         SoundDose(SoundDoseManager* manager, const sp<media::ISoundDoseCallback>& callback)
             : mSoundDoseManager(manager),
-              mSoundDoseCallback(callback) {}
+              mSoundDoseCallback(callback) {
+            setMinSchedulerPolicy(SCHED_NORMAL, ANDROID_PRIORITY_AUDIO);
+            setInheritRt(true);
+        }
 
         /** IBinder::DeathRecipient. Listen to the death of ISoundDoseCallback. */
         void binderDied(const wp<IBinder>& who) override;
@@ -263,6 +273,7 @@ private:
 
     std::unordered_map<std::string, std::shared_ptr<ISoundDose>> mHalSoundDose GUARDED_BY(mLock);
     std::shared_ptr<HalSoundDoseCallback> mHalSoundDoseCallback GUARDED_BY(mLock);
+    ndk::SpAIBinder mHalSoundDoseCallbackBinder GUARDED_BY(mLock);
 
     bool mUseFrameworkMel GUARDED_BY(mLock) = false;
     bool mComputeCsdOnAllDevices GUARDED_BY(mLock) = false;

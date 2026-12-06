@@ -53,11 +53,6 @@ cc_library_static {
     ],
 
     export_include_dirs: ["include"],
-
-    cflags: [
-        "-Werror",
-        "-Wall",
-    ],
     sanitize: {
         misc_undefined: [
             "signed-integer-overflow",
@@ -79,11 +74,6 @@ cc_test {
     gtest: false,
 
     srcs: ["testid3.cpp"],
-
-    cflags: [
-        "-Werror",
-        "-Wall",
-    ],
 
     shared_libs: [
         "libdatasource",

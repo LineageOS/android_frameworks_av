@@ -160,7 +160,7 @@ validateAttributionFromContextOrTrustedCaller(AttributionSourceState attr,
 #define VALUE_OR_RETURN_CONVERTED(exp)                                                \
     ({                                                                                \
         auto _tmp = (exp);                                                            \
-        if (!_tmp.ok()) {                                                             \
+        if (!_tmp.has_value()) {                                                             \
             ALOGE("Function: %s Line: %d Failed result (%s)", __FUNCTION__, __LINE__, \
                   errorToString(_tmp.error()).c_str());                               \
             return statusTFromBinderStatus(_tmp.error());                             \
@@ -526,6 +526,12 @@ status_t AudioFlinger::openMmapStream(const media::OpenMmapRequest& request,
             &sessionId, &callback, &offloadInfo);
     if (status != OK) {
         return status;
+    }
+
+    const uid_t callingUid = IPCThreadState::self()->getCallingUid();
+    if (!isAudioServerOrMediaServerOrSystemServerOrRootUid(callingUid)) {
+        ALOGE("%s rejected: calling uid %u is not authorized", __func__, callingUid);
+        return PERMISSION_DENIED;
     }
 
     sp<media::IMmapStream> interface;
@@ -1043,6 +1049,137 @@ sp<Client> AudioFlinger::registerClient(pid_t pid, uid_t uid)
     return client;
 }
 
+/**
+ * Convert HE-AAC and HE-AAC v2 profiles to the AAC-LC profile
+ * when implicit signaling can be used.
+ *
+ * For the purposes of discussion, we cite ISO/IEC 14496-3:2009(E).
+ *
+ * The AAC-LC profile, the HE-AAC profile, and the HE-AAC-v2 profile are defined
+ * in 1.5.2.1 (9)(10)(11).
+ *
+ * 1.5.2.1 Profiles
+ *  9. The AAC Profile contains the audio object type 2 (AAC-LC).
+ * 10. The High Efficiency AAC Profile contains the audio object types
+ *     5 (SBR) and 2 (AAC LC). The High Efficiency AAC Profile is a
+ *     superset of the AAC Profile.
+ * 11. The High Efficiency AAC v2 Profile contains the audio object
+ *     types 5 (SBR), 29 (PS) and 2 (AAC LC). The High Efficiency AAC
+ *     v2 Profile is a superset of the High Efficiency AAC Profile.
+ *
+ * For details on implicit signaling, please see:
+ *
+ * 1.6.5 Signaling of SBR
+ * 1.6.5.2 Implicit and explicit signaling of SBR
+ * 1.6.6 Signaling of Parametric Stereo (PS)
+ * 1.6.6.2 Implicit and Explicit Signaling of Parametric Stereo
+ */
+
+static inline bool convertToImplicitAAC(
+        audio_format_t& format, uint32_t& sampleRate, audio_channel_mask_t& channelMask) {
+    // Applies to HE-AAC and HE-AAC v2 profiles.
+    if (format == AUDIO_FORMAT_AAC_HE_V1 || format == AUDIO_FORMAT_AAC_HE_V2) {
+        const audio_format_t oldFormat = format;
+        const uint32_t oldSampleRate = sampleRate;
+        const audio_channel_mask_t oldChannelMask = channelMask;
+
+        bool scaled = false;
+
+        /*
+         * The standard sample rates for backward compatibility will be from
+         * 1.6.3.4 samplingFrequencyIndex
+            0x0 96000
+            0x1 88200
+            0x2 64000
+            0x3 48000
+            0x4 44100
+            0x5 32000
+            0x6 24000
+            0x7 22050
+            0x8 16000
+            0x9 12000
+            0xa 11025
+            0xb 8000
+            0xc 7350
+            0xd reserved
+            0xe reserved
+            0xf escape value
+        */
+        switch (sampleRate) {
+            // level 5 can report a sample rate > 48000
+            case 96000:
+            case 88200:
+            case 64000:
+                // 1.5.2.3 Levels within the profiles:
+                // It is a possibility that levels 3, 4 may be running
+                // in "single rate (downsampled) SBR mode" but this is uncommon.
+                // Level 1 doesn't apply and level 2 always runs with dual rate SBR.
+                // We assume the classic dual rate SBR mode here.
+            case 48000:
+            case 44100:
+            case 32000:
+            case 24000:
+            case 22050:
+            case 16000:
+                // Dual rate SBR.  Core AAC runs at half rate and SBR
+                // doubles the sampleRate.
+                sampleRate >>= 1;
+                scaled = true;
+                break;
+            default:
+                // Sample rates below 16000 would result in a core sample rate
+                // below 8000, outside the range of the SBR tool so dual rate cannot occur.
+                // Halving a custom sample rate for dual rate SBR is technically possible,
+                // as the SBR tool would map to associated standard sample rate by
+                // 4.5.1.1 GASpecificConfig(), but would be an unlikely
+                // success scenario for a HW DSP codec.  Reject any modification.
+                return false;
+        }
+
+        if (format == AUDIO_FORMAT_AAC_HE_V2 &&
+                channelMask == AUDIO_CHANNEL_OUT_STEREO) {
+            // This is the classic implicit signaling case for the Parametric Stereo tool.
+            // It is possible for a MONO output stream for HE-AAC-v2, but the channel
+            // mask would be MONO in any case.
+            channelMask = AUDIO_CHANNEL_OUT_MONO;
+        }
+
+        // Declare AAC_LC (AOT 2)
+        format = AUDIO_FORMAT_AAC_LC;
+
+        ALOGI("%s: Offload AAC implicit signal conversion from %d %s %#x to %d %s %#x",
+              __func__, oldSampleRate, toString(oldFormat).c_str(), oldChannelMask,
+              sampleRate, toString(format).c_str(), channelMask);
+        return scaled;
+    }
+    return false;
+}
+
+/**
+ * Consistency check between config and its offload info.
+ */
+static inline bool checkOffloadConsistency(const audio_config_t& config) {
+    bool correct = true;
+    const auto& offloadInfo = config.offload_info;
+    if (config.format != offloadInfo.format) {
+        ALOGW("%s: mismatch format config %#x vs offload %#x", __func__,
+              config.format, offloadInfo.format);
+        correct = false;
+    }
+    if (config.sample_rate != offloadInfo.sample_rate) {
+        ALOGW("%s: mismatch sample rate config %u vs offload %u", __func__,
+              config.sample_rate, offloadInfo.sample_rate);
+        correct = false;
+    }
+    // sometimes offloadInfo does not specify the channel mask.
+    if (offloadInfo.channel_mask && config.channel_mask != offloadInfo.channel_mask) {
+        ALOGW("%s: mismatch channel mask config %#x vs offload %#x", __func__,
+              config.channel_mask, offloadInfo.channel_mask);
+        correct = false;
+    }
+    return correct;
+}
+
 // IAudioFlinger interface
 
 status_t AudioFlinger::createTrack(const media::CreateTrackRequest& _input,
@@ -1051,6 +1188,39 @@ status_t AudioFlinger::createTrack(const media::CreateTrackRequest& _input,
     ATRACE_CALL();
     // Local version of VALUE_OR_RETURN, specific to this method's calling conventions.
     CreateTrackInput input = VALUE_OR_RETURN_STATUS(CreateTrackInput::fromAidl(_input));
+
+    // originalInputSampleRate may be 0 for system default for mixed AudioTracks.
+    const auto originalInputSampleRate = input.config.sample_rate;
+
+    // Workaround for Compressed Offload AAC decoding:
+    // Use implicit signaling for SBR and PS tools as the audio DSP doesn't
+    // properly handle sample rate.
+    //
+    // This is default enabled, controlled by bool property
+    // persist.audio.compressed_offload_implicit_aac
+
+    int32_t sampleRateScale = 1;
+    if (originalInputSampleRate != 0 &&
+            (input.flags & AUDIO_OUTPUT_FLAG_COMPRESS_OFFLOAD) != AUDIO_OUTPUT_FLAG_NONE &&
+            property_get_bool("persist.audio.compressed_offload_implicit_aac", true) &&
+            checkOffloadConsistency(input.config)) {
+        const bool scaled = convertToImplicitAAC(
+                input.config.format,
+                input.config.sample_rate,
+                input.config.channel_mask);
+
+        // checkOffloadConsistency() validates that the config and the config.offload_info
+        // have identical format, sample_rate, and channel_mask (if specified in offload_info).
+        // So the scale return value is ignored below because it is the same as above.
+        (void) convertToImplicitAAC(
+                input.config.offload_info.format,
+                input.config.offload_info.sample_rate,
+                input.config.offload_info.channel_mask);
+        if (scaled) {
+            sampleRateScale = 2;
+        }
+    }
+
     CreateTrackOutput output;
 
     sp<IAfTrack> track;
@@ -1075,6 +1245,32 @@ status_t AudioFlinger::createTrack(const media::CreateTrackRequest& _input,
     // TODO pass wrapped object around
     adjAttributionSource = std::move(validatedAttrSource).unwrapInto();
 
+    // See if we might need to invalidate before actually creating the thread.
+    const bool shouldInvalidateOnFreeze = IAfThreadBase::shouldInvalidateOnFreeze(input.flags);
+
+    sp<NotificationClient> notificationClient; // acquire notificationClient outside of AF lock.
+    if (shouldInvalidateOnFreeze) {
+        audio_utils::lock_guard _cl(clientMutex());
+        if (const auto it = mNotificationClients.find(callingPid);
+             it != mNotificationClients.end()) {
+             notificationClient = it->second;
+        }
+    }
+
+    auto checkFrozen = [&](const char* where, sp<NotificationClient> nc) {
+        if (!nc) return NO_ERROR;
+
+        const auto [frozen, freezeTime] = nc->getFrozenStatus();
+        const int deltaMs = (systemTime(SYSTEM_TIME_MONOTONIC) - freezeTime)
+                / NANOS_PER_MILLISECOND;
+        if (frozen) {
+            ALOGW("createTrack: track request denied for pid %d at %s - frozen for %d ms",
+                    adjAttributionSource.pid, where, deltaMs);
+            return PERMISSION_DENIED;
+        }
+        return NO_ERROR;
+    };
+
     DeviceIdVector selectedDeviceIds;
     audio_session_t sessionId = input.sessionId;
     if (sessionId == AUDIO_SESSION_ALLOCATE) {
@@ -1089,6 +1285,15 @@ status_t AudioFlinger::createTrack(const media::CreateTrackRequest& _input,
     if (input.selectedDeviceId != AUDIO_PORT_HANDLE_NONE) {
         selectedDeviceIds.push_back(input.selectedDeviceId);
     }
+
+    // Check to see if we are frozen.
+    if (shouldInvalidateOnFreeze) {
+        lStatus = checkFrozen("before track create", notificationClient);
+        if (lStatus != NO_ERROR) {
+            goto Exit; // lStatus reads PERMISSION_DENIED.
+        }
+    }
+
     lStatus = AudioSystem::getOutputForAttr(&localAttr, &output.outputId, sessionId, &streamType,
                                             adjAttributionSource, &input.config, input.flags,
                                             &selectedDeviceIds, &portId, &secondaryOutputs,
@@ -1164,10 +1369,33 @@ status_t AudioFlinger::createTrack(const media::CreateTrackRequest& _input,
                                       input.sharedBuffer, sessionId, &output.flags,
                                       callingPid, adjAttributionSource, input.clientInfo.clientTid,
                                       &lStatus, portId, input.audioTrackCallback, isSpatialized,
-                                      isBitPerfect, &output.afTrackFlags, input.codecProvenance);
-        LOG_ALWAYS_FATAL_IF((lStatus == NO_ERROR) && (track == 0));
-        // we don't abort yet if lStatus != NO_ERROR; there is still work to be done regardless
+                                      isBitPerfect, &output.afTrackFlags, input.codecProvenance,
+                                      sampleRateScale);
 
+        LOG_ALWAYS_FATAL_IF((lStatus == NO_ERROR) && (track == 0));
+
+        // Double checked atomic rollback.
+        if (lStatus == NO_ERROR && shouldInvalidateOnFreeze) {
+            lStatus = checkFrozen("after track create", notificationClient);
+            if (lStatus != NO_ERROR) {
+                // We destroy the track here as the output sink will not be closed for
+                // Mixed threads; this may not be strictly necessary for Direct/Offload
+                // threads as closing the output sink will destroy associated tracks.
+                // Compare with TrackHandle::~TrackHandle; but here, the
+                // port is released on exit.
+
+                if (track != nullptr) {
+                    audio_utils::lock_guard l(thread->mutex());
+                    thread->destroyTrack_l(track);
+                }
+                // fall through, lStatus reads PERMISSION_DENIED.
+            }
+        }
+
+        // we don't abort yet if lStatus != NO_ERROR; there is still work to be done regardless
+        if (originalInputSampleRate != 0) {
+            output.sampleRate = originalInputSampleRate; // in case of scaling, restore original.
+        }
         output.afFrameCount = thread->frameCount();
         output.afSampleRate = thread->sampleRate();
         output.afChannelMask = static_cast<audio_channel_mask_t>(thread->channelMask() |
@@ -2185,6 +2413,39 @@ void AudioFlinger::onClientFrozen(pid_t pid)
     freezeThreads(mPlaybackThreads);
     freezeThreads(mRecordThreads);
     freezeThreads(mMmapThreads);
+
+    // Close any OffloadThreads or DirectThreads with a track associated with the pid.
+    // This allows early reclamation of resources.
+    if (IAfThreadBase::invalidateOnDirectFreeze() || IAfThreadBase::invalidateOnOffloadFreeze()) {
+        std::vector<audio_io_handle_t> outputsToClose;
+        for (const auto &[output, thread]: mPlaybackThreads) {
+            if (thread->shouldInvalidateOnFreeze()) {
+                audio_utils::lock_guard _tl(thread->mutex());
+                const auto tracks = thread->getTracksForPid_l(pid);
+                if (!tracks.empty()) {
+                    ALOGW_IF(tracks.size() > 1,
+                            "%s: closing shared (%zu tracks) output %d for frozen pid %d",
+                            __func__, tracks.size(), output, pid);
+                    outputsToClose.push_back(output);
+                }
+            }
+        }
+
+        if (!outputsToClose.empty()) {
+            // We must delay the invalidation until after the freeze transition
+            // to prevent creating excessive client activity during transition.
+            static constexpr auto kFreezeDelay = std::chrono::milliseconds(100);
+
+            getAsyncCallbackThread().add(std::string("asyncDirectOffloadFrozenClose"),
+                [pid, outputsToClose]() {
+                    for (const auto output : outputsToClose) {
+                        ALOGW("asyncDirectOffloadFrozenClose: closing output %d for pid %d",
+                                output, pid);
+                        AudioSystem::forceReleaseDirectOutput(output);
+                    }
+                }, kFreezeDelay);
+        }
+    }
 }
 
 void AudioFlinger::ioConfigChanged(audio_io_config_event_t event,
@@ -2607,7 +2868,7 @@ audio_module_handle_t AudioFlinger::loadHwModule(const char *name)
         return AUDIO_MODULE_HANDLE_NONE;
     }
     const auto res = enforceCallingPermission(MODIFY_AUDIO_SETTINGS);
-    if (!res.ok()) {
+    if (!res.has_value()) {
         ALOGE("Function: %s perm check result (%s)", __FUNCTION__,
               errorToString(res.error()).c_str());
         return AUDIO_MODULE_HANDLE_NONE;
@@ -2873,7 +3134,7 @@ audio_hw_sync_t AudioFlinger::getAudioHwSyncForSession(audio_session_t sessionId
     }
 
     error::Result<audio_hw_sync_t> result = dev->getHwAvSync();
-    if (!result.ok()) {
+    if (!result.has_value()) {
         ALOGW("getAudioHwSyncForSession error getting sync for session %d", sessionId);
         return AUDIO_HW_SYNC_INVALID;
     }
@@ -2972,7 +3233,7 @@ status_t AudioFlinger::getMicrophones(std::vector<media::MicrophoneInfoFw>* micr
             {
                 auto microphone =
                         legacy2aidl_audio_microphone_characteristic_t_MicrophoneInfoFw(mic);
-                return microphone.ok() ? microphone.value() : media::MicrophoneInfoFw{};
+                return microphone.has_value() ? microphone.value() : media::MicrophoneInfoFw{};
             });
             status = NO_ERROR;
         }
@@ -3074,6 +3335,12 @@ sp<IAfThreadBase> AudioFlinger::openOutput_l(audio_module_handle_t module,
             } else if ((*flags & AUDIO_OUTPUT_FLAG_DIRECT)
                     || !IAfThreadBase::isValidPcmSinkFormat(halConfig->format)
                     || !IAfThreadBase::isValidPcmSinkChannelMask(halConfig->channel_mask)) {
+                if ((*flags & AUDIO_OUTPUT_FLAG_DIRECT) != AUDIO_OUTPUT_FLAG_DIRECT) {
+                    ALOGW("%s adding AUDIO_OUTPUT_FLAG_DIRECT because PCM not supported "
+                          "for format %#x channel_mask %#x",
+                          __func__, halConfig->format, halConfig->channel_mask);
+                    *flags = (audio_output_flags_t)(*flags | AUDIO_OUTPUT_FLAG_DIRECT);
+                }
                 thread = IAfPlaybackThread::createDirectOutputThread(this, outputStream, *output,
                         mSystemReady, halConfig->offload_info);
                 ALOGV("openOutput_l() created direct output: ID %d thread %p",
@@ -4259,7 +4526,7 @@ status_t AudioFlinger::createEffect(const media::CreateEffectRequest& request,
         const auto res = getPermissionProvider().checkPermission(
                 MODIFY_AUDIO_SETTINGS,
                 IPCThreadState::self()->getCallingUid());
-        if (!res.ok()) {
+        if (!res.has_value()) {
             lStatus = statusTFromBinderStatus(res.error());
             goto Exit;
         }

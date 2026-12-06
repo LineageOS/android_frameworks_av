@@ -33,6 +33,7 @@
 #include <audio_utils/minifloat.h>
 #include <com_android_media_audio.h>
 #include <com_android_media_audioserver.h>
+#include <cutils/ashmem.h>
 #include <media/AppOpsSession.h>
 #include <media/AudioPermissionPolicy.h>
 #include <media/AudioValidator.h>
@@ -70,8 +71,6 @@
 namespace android {
 
 using ::android::aidl_utils::binderStatusFromStatusT;
-using ::com::android::media::audio::hardening_partial;
-using ::com::android::media::audio::hardening_strict;
 using binder::Status;
 using com::android::media::permission::PermissionEnum::CAPTURE_AUDIO_HOTWORD;
 using content::AttributionSourceState;
@@ -502,6 +501,10 @@ public:
     binder::Status start(int32_t* _aidl_return) final;
     binder::Status stop() final;
     binder::Status flush() final;
+    binder::Status flushFromFrame(media::audio::common::FlushFromFrameAccuracy accuracy,
+                                  int64_t requestedPosition,
+                                  media::FlushFromFrameResponse* response,
+                                  int32_t* _aidl_return) final;
     binder::Status pause() final;
     binder::Status attachAuxEffect(int32_t effectId, int32_t* _aidl_return) final;
     binder::Status setParameters(const std::string& keyValuePairs,
@@ -580,6 +583,19 @@ Status TrackHandle::stop() {
 
 Status TrackHandle::flush() {
     mTrack->flush();
+    return Status::ok();
+}
+
+Status TrackHandle::flushFromFrame(
+        media::audio::common::FlushFromFrameAccuracy accuracy,
+        int64_t requestedPosition,
+        media::FlushFromFrameResponse* response,
+        int32_t* _aidl_return) {
+    if (response == nullptr || _aidl_return == nullptr) {
+        return Status::fromExceptionCode(Status::EX_ILLEGAL_ARGUMENT);
+    }
+    *_aidl_return = mTrack->flushFromFrame(
+            accuracy, requestedPosition, &response->actualFlushedPosition);
     return Status::ok();
 }
 
@@ -729,7 +745,7 @@ sp<OpPlayAudioMonitor> OpPlayAudioMonitor::createIfNeeded(
 
     if (isServiceUid(uid)) {
         const auto res = thread->afThreadCallback()->getPermissionProvider().getPackagesForUid(uid);
-        if (res.ok() && res->empty()) {
+        if (res.has_value() && res->empty()) {
             ALOGW("OpPlayAudio: not muting track:%d usage:%d for service UID %d", id, attr.usage,
               uid);
         }
@@ -818,7 +834,10 @@ void OpPlayAudioMonitor::checkPlayAudioForUsage(bool doBroadcast) {
 
 OpPlayAudioMonitor::PlayAudioOpCallback::PlayAudioOpCallback(
         const wp<OpPlayAudioMonitor>& monitor) : mMonitor(monitor)
-{ }
+{
+    setMinSchedulerPolicy(SCHED_NORMAL, ANDROID_PRIORITY_AUDIO);
+    setInheritRt(true);
+}
 
 binder::Status OpPlayAudioMonitor::PlayAudioOpCallback::opChanged(int32_t op, int32_t,
             const String16& packageName, const String16&) {
@@ -863,7 +882,8 @@ sp<IAfTrack> IAfTrack::create(
         float speed,
         bool isSpatialized,
         bool isBitPerfect,
-        const std::string& codecProvenance) {
+        const std::string& codecProvenance,
+        int32_t sampleRateScale) {
     // Note: sp<>::make does not propagate thread safety analysis, so use "new" here.
     return new Track(thread,
             client,
@@ -886,7 +906,8 @@ sp<IAfTrack> IAfTrack::create(
             speed,
             isSpatialized,
             isBitPerfect,
-            codecProvenance);
+            codecProvenance,
+            sampleRateScale);
 }
 
 // Track constructor must be called with AudioFlinger::mLock and ThreadBase::mLock held
@@ -912,7 +933,8 @@ Track::Track(
             float speed,
             bool isSpatialized,
             bool isBitPerfect,
-            const std::string& codecProvenance)
+            const std::string& codecProvenance,
+            int32_t sampleRateScale)
     :
     AfPlaybackCommon(*this, *thread,
                      attr, attributionSource, thread->isOffloadOrMmap(), type != TYPE_PATCH),
@@ -941,6 +963,7 @@ Track::Track(
     mVolumeHandler(new media::VolumeHandler(sampleRate)),
     mOpPlayAudioMonitor(OpPlayAudioMonitor::createIfNeeded(thread, attributionSource, attr, id(),
         streamType)),
+    mSampleRateScale(sampleRateScale),
     // mSinkTimestamp
     mFastIndex(-1),
     mCachedVolume(1.0),
@@ -1215,7 +1238,7 @@ void Track::appendDump(String8& result, bool active) const
                     ? 'e' /* error */ : ' ' /* identical */;
 
     result.appendFormat("%7s %7u/%7u %7u %7u %2s 0x%03X "
-                        "%08X %08X %6u "
+                        "%08X %08X %6u %1d "
                         "%2u %3x %2x "
                         "%5.2g %5.2g %5.2g %5.2g%c %11.2g %10s "
                         "%08X %6zu%c %6zu %c %9u%c %7u %10s %12s",
@@ -1230,6 +1253,7 @@ void Track::appendDump(String8& result, bool active) const
             mFormat,
             mChannelMask,
             sampleRate(),
+            mSampleRateScale,
 
             mStreamType,
             mAttr.usage,
@@ -1709,6 +1733,29 @@ void Track::flush()
     }
 }
 
+status_t Track::flushFromFrame(
+        media::audio::common::FlushFromFrameAccuracy accuracy,
+        int64_t requestedPosition, int64_t* actualFlushedPosition)
+{
+    ALOGV("%s(%d)", __func__, mId);
+    if (isFastTrack()) {
+        return INVALID_OPERATION;
+    }
+    if (const sp<IAfThreadBase> thread = mThread.promote()) {
+        return thread->asIAfPlaybackThread()->flushFromFrame(
+                wp<IAfTrack>::fromExisting(this),
+                accuracy, requestedPosition, actualFlushedPosition);
+    }
+    return INVALID_OPERATION;
+}
+
+status_t Track::doFlushFromFrame(
+        media::audio::common::FlushFromFrameAccuracy accuracy,
+        int64_t requestedPosition, int64_t* actualFlushedPosition)
+{
+    return mServerProxy->flushFromFrame(accuracy, requestedPosition, actualFlushedPosition);
+}
+
 // must be called with thread lock held
 void Track::flushAck()
 {
@@ -1886,7 +1933,12 @@ status_t Track::getTimestamp(AudioTimestamp& timestamp)
 
     audio_utils::lock_guard _l(thread->mutex());
     auto* const playbackThread = thread->asIAfPlaybackThread().get();
-    return playbackThread->getTimestamp_l(timestamp);
+    const status_t status = playbackThread->getTimestamp_l(timestamp);
+    if (status == OK) {
+        // correct for AAC SBR
+        timestamp.mPosition *= mSampleRateScale;
+    }
+    return status;
 }
 
 status_t Track::attachAuxEffect(int EffectId)
@@ -2311,16 +2363,20 @@ void Track::updateTrackFrameInfo(
 }
 
 bool Track::AudioVibrationController::setMute(bool muted) {
-    const sp<IAfThreadBase> thread = mTrack->mThread.promote();
+    const sp<Track> track = mTrack.promote();
+    if (track == nullptr) {
+        return false;
+    }
+    const sp<IAfThreadBase> thread = track->mThread.promote();
     if (thread != 0) {
         // Lock for updating mHapticPlaybackEnabled.
         audio_utils::lock_guard _l(thread->mutex());
         auto* const playbackThread = thread->asIAfPlaybackThread().get();
-        if ((mTrack->channelMask() & AUDIO_CHANNEL_HAPTIC_ALL) != AUDIO_CHANNEL_NONE
+        if ((track->channelMask() & AUDIO_CHANNEL_HAPTIC_ALL) != AUDIO_CHANNEL_NONE
                 && playbackThread->hapticChannelCount() > 0) {
             ALOGD("%s, haptic playback was %s for track %d",
-                    __func__, muted ? "muted" : "unmuted", mTrack->id());
-            mTrack->setHapticPlaybackEnabled(!muted);
+                    __func__, muted ? "muted" : "unmuted", track->id());
+            track->setHapticPlaybackEnabled(!muted);
             return true;
         }
     }
@@ -2381,7 +2437,14 @@ OutputTrack::OutputTrack(
               AUDIO_SESSION_NONE, getpid(), attributionSource, AUDIO_OUTPUT_FLAG_NONE,
               TYPE_OUTPUT, AUDIO_PORT_HANDLE_NONE,
               /*frameCountToBeReady*/ sourceFramesNeededWithTimestretch(sampleRate,
-                      playbackThread->frameCount(), playbackThread->sampleRate(), 1.0f /*speed*/)),
+              playbackThread->frameCount(),
+              playbackThread->sampleRate(),
+              1.f /* speed */),
+            1.f /*speed*/,
+            false /* isSpatialized */,
+            false /* isBitPerfect */,
+            {} /* codecProvenance */,
+            1 /* sampleRateScale */),
     mActive(false), mSourceThread(sourceThread)
 {
     if (mCblk != NULL) {
@@ -2725,7 +2788,8 @@ PatchTrack::~PatchTrack()
 
 size_t PatchTrack::framesReady() const
 {
-    if (mPeerProxy && mPeerProxy->producesBufferOnDemand()) {
+    const auto [peerTrack, peerProxy] = getPeerProxyPair();
+    if (peerProxy && peerProxy->producesBufferOnDemand()) {
         return std::numeric_limits<size_t>::max();
     } else {
         return Track::framesReady();
@@ -2747,7 +2811,12 @@ status_t PatchTrack::start(AudioSystem::sync_event_t event,
 status_t PatchTrack::getNextBuffer(
         AudioBufferProvider::Buffer* buffer)
 {
-    ALOG_ASSERT(mPeerProxy != 0, "%s(%d): called without peer proxy", __func__, mId);
+    const auto [peerTrack, peerProxy] = pinActiveBufferPeer();
+    if (peerProxy == nullptr) {
+        buffer->frameCount = 0;
+        buffer->raw = nullptr;
+        return NO_INIT;
+    }
     Proxy::Buffer buf;
     buf.mFrameCount = buffer->frameCount;
     if (ATRACE_ENABLED()) {
@@ -2755,7 +2824,7 @@ status_t PatchTrack::getNextBuffer(
         traceName += std::to_string(id());
         ATRACE_INT(traceName.c_str(), buf.mFrameCount);
     }
-    status_t status = mPeerProxy->obtainBuffer(&buf, &mPeerTimeout);
+    status_t status = peerProxy->obtainBuffer(&buf, &mPeerTimeout);
     ALOGV_IF(status != NO_ERROR, "%s(%d): getNextBuffer status %d", __func__, mId, status);
     buffer->frameCount = buf.mFrameCount;
     if (ATRACE_ENABLED()) {
@@ -2764,19 +2833,25 @@ status_t PatchTrack::getNextBuffer(
         ATRACE_INT(traceName.c_str(), buf.mFrameCount);
     }
     if (buf.mFrameCount == 0) {
+        unpinActiveBufferPeer();
         return WOULD_BLOCK;
     }
     status = Track::getNextBuffer(buffer);
+    if (status != NO_ERROR) {
+        unpinActiveBufferPeer();
+    }
     return status;
 }
 
 void PatchTrack::releaseBuffer(AudioBufferProvider::Buffer* buffer)
 {
-    ALOG_ASSERT(mPeerProxy != 0, "%s(%d): called without peer proxy", __func__, mId);
-    Proxy::Buffer buf;
-    buf.mFrameCount = buffer->frameCount;
-    buf.mRaw = buffer->raw;
-    mPeerProxy->releaseBuffer(&buf);
+    const auto [peerTrack, peerProxy] = unpinActiveBufferPeer();
+    if (peerProxy != nullptr) {
+        Proxy::Buffer buf;
+        buf.mFrameCount = buffer->frameCount;
+        buf.mRaw = buffer->raw;
+        peerProxy->releaseBuffer(&buf);
+    }
     TrackBase::releaseBuffer(buffer); // Note: this is the base class.
 }
 
@@ -3324,7 +3399,7 @@ status_t RecordTrack::shareAudioHistory(
     const sp<IAfThreadBase> thread = mThread.promote();
     const auto res = thread->afThreadCallback()->getPermissionProvider().checkPermission(
             CAPTURE_AUDIO_HOTWORD, attributionSource.uid);
-    if (!res.ok()) {
+    if (!res.has_value()) {
         return aidl_utils::statusTFromBinderStatus(res.error());
     }
     if (!res.value()) {
@@ -3480,12 +3555,17 @@ size_t PatchRecord::writeFrames(
 status_t PatchRecord::getNextBuffer(
                                                   AudioBufferProvider::Buffer* buffer)
 {
-    ALOG_ASSERT(mPeerProxy != 0, "%s(%d): called without peer proxy", __func__, mId);
+    const auto [peerTrack, peerProxy] = pinActiveBufferPeer();
+    if (peerProxy == nullptr) {
+        buffer->frameCount = 0;
+        buffer->raw = nullptr;
+        return NO_INIT;
+    }
     Proxy::Buffer buf;
     buf.mFrameCount = buffer->frameCount;
-    status_t status = mPeerProxy->obtainBuffer(&buf, &mPeerTimeout);
+    status_t status = peerProxy->obtainBuffer(&buf, &mPeerTimeout);
     ALOGV_IF(status != NO_ERROR,
-             "%s(%d): mPeerProxy->obtainBuffer status %d", __func__, mId, status);
+             "%s(%d): peerProxy->obtainBuffer status %d", __func__, mId, status);
     buffer->frameCount = buf.mFrameCount;
     if (ATRACE_ENABLED()) {
         std::string traceName("PRnObt");
@@ -3493,19 +3573,25 @@ status_t PatchRecord::getNextBuffer(
         ATRACE_INT(traceName.c_str(), buf.mFrameCount);
     }
     if (buf.mFrameCount == 0) {
+        unpinActiveBufferPeer();
         return WOULD_BLOCK;
     }
     status = RecordTrack::getNextBuffer(buffer);
+    if (status != NO_ERROR) {
+        unpinActiveBufferPeer();
+    }
     return status;
 }
 
 void PatchRecord::releaseBuffer(AudioBufferProvider::Buffer* buffer)
 {
-    ALOG_ASSERT(mPeerProxy != 0, "%s(%d): called without peer proxy", __func__, mId);
-    Proxy::Buffer buf;
-    buf.mFrameCount = buffer->frameCount;
-    buf.mRaw = buffer->raw;
-    mPeerProxy->releaseBuffer(&buf);
+    const auto [peerTrack, peerProxy] = unpinActiveBufferPeer();
+    if (peerProxy != nullptr) {
+        Proxy::Buffer buf;
+        buf.mFrameCount = buffer->frameCount;
+        buf.mRaw = buffer->raw;
+        peerProxy->releaseBuffer(&buf);
+    }
     TrackBase::releaseBuffer(buffer);
 }
 
@@ -3721,8 +3807,6 @@ void PassthruPatchRecord::releaseBuffer(
 // ----------------------------------------------------------------------------
 // AfPlaybackCommon
 
-using ::com::android::media::audio::hardening_usage;
-
 static std::pair<AfPlaybackCommon::EnforcementLevel,
                  media::IAudioManagerNative::HardeningExemptionReason>
 getHardeningDecision(audio_usage_t usage, IAfThreadCallback& cb, uid_t uid) {
@@ -3748,34 +3832,19 @@ getHardeningDecision(audio_usage_t usage, IAfThreadCallback& cb, uid_t uid) {
         return {EnforcementLevel::NONE, PRIVILEGED_APP};
     }
 
-    if (hardening_strict()) {
-        if (hardening_usage()) {
-            if (usage == AUDIO_USAGE_ALARM) {
-                if (pp.checkPermission(PermissionEnum::SCHEDULE_EXACT_ALARM, uid).value_or(false) ||
-                    pp.checkPermission(PermissionEnum::USE_EXACT_ALARM, uid).value_or(false)) {
-                    return {EnforcementLevel::PARTIAL, ALARM};
-                }
-            }
-        } else {
-            if (usage == AUDIO_USAGE_ALARM) {
-                return {EnforcementLevel::PARTIAL, ALARM};
-            }
-            if (usage == AUDIO_USAGE_ASSISTANCE_ACCESSIBILITY) {
-                return {EnforcementLevel::PARTIAL, SYSTEM_USAGE};
-            }
-        }
-        if (pp.checkPermission(PermissionEnum::BLUETOOTH_CONNECT, uid).value_or(false)) {
-            return {EnforcementLevel::PARTIAL, PRIVILEGED_APP};
-        }
-        if (pp.getHighestTargetSdkForUid(uid).value_or(1000) < 37) {
-            return {EnforcementLevel::PARTIAL, TARGET_SDK};
-        }
-        return {EnforcementLevel::FULL, NONE};
-    } else if (hardening_partial()) {
-        return {EnforcementLevel::PARTIAL, FLAG_DISABLED};
-    } else {
-        return {EnforcementLevel::NONE, FLAG_DISABLED};
+    if (pp.getHighestTargetSdkForUid(uid).value_or(1000) < 37) {
+        return {EnforcementLevel::NONE, TARGET_SDK};
     }
+    if (usage == AUDIO_USAGE_ALARM) {
+        if (pp.checkPermission(PermissionEnum::SCHEDULE_EXACT_ALARM, uid).value_or(false) ||
+            pp.checkPermission(PermissionEnum::USE_EXACT_ALARM, uid).value_or(false)) {
+            return {EnforcementLevel::PARTIAL, ALARM};
+        }
+    }
+    if (pp.checkPermission(PermissionEnum::BLUETOOTH_CONNECT, uid).value_or(false)) {
+        return {EnforcementLevel::PARTIAL, PRIVILEGED_APP};
+    }
+    return {EnforcementLevel::FULL, NONE};
 }
 
 AfPlaybackCommon::AfPlaybackCommon(IAfTrackBase& self, IAfThreadBase& thread,
@@ -3852,7 +3921,7 @@ void AfPlaybackCommon::maybeLogPlaybackHardening(media::IAudioManagerNative& am)
                     !isPlaybackRestrictedControl(), mExemptionReason, mSelf.attributes().usage);
         }
     } else if (!hasOpControlFull()) {
-        if (!mPlaybackHardeningLogged.exchange(true, std::memory_order_acq_rel)) {
+        if (!mPlaybackHardeningLoggedFull.exchange(true, std::memory_order_acq_rel)) {
             am.playbackHardeningEvent(mSelf.uid(), FULL,
                      /* bypassed= */
                      !isPlaybackRestrictedControl(), mExemptionReason, mSelf.attributes().usage);
@@ -3972,6 +4041,14 @@ MmapTrack::MmapTrack(IAfThreadBase* thread,
 {
     // Once this item is logged by the server, the client can add properties.
     mTrackMetrics.logConstructor(creatorPid, uid(), id());
+
+    if (isOffloaded() && com_android_media_audioserver_capture_offloaded_audio()) {
+        mControlBlockHolder = std::make_unique<ControlBlock>();
+        if (mControlBlockHolder->init() != NO_ERROR) {
+            ALOGW("Failed to allocate control block for counters");
+            mControlBlockHolder.reset();
+        }
+    }
 }
 
 MmapTrack::~MmapTrack()
@@ -4027,6 +4104,13 @@ void MmapTrack::onTimestamp(const ExtendedTimestamp& timestamp __unused)
 {
 }
 
+void MmapTrack::populateControlBlock(android::media::SharedFileRegion *region) const {
+    if (region == nullptr || mControlBlockHolder == nullptr) {
+        return;
+    }
+    mControlBlockHolder->toSharedFileRegion(region);
+}
+
 void MmapTrack::appendDumpHeader(String8& result) const
 {
     const auto res = IAfMmapTrack::getLogHeader();
@@ -4035,7 +4119,7 @@ void MmapTrack::appendDumpHeader(String8& result) const
 
 void MmapTrack::appendDump(String8& result, bool active __unused) const
 {
-    result.appendFormat("%7u/%7u %7u %7u %08X %08X %6u 0x%03X ",
+    result.appendFormat("%7u/%7u %7u %7u %08X %08X %6u 0x%05X ",
             mPid,
             mUid,
             mSessionId,
@@ -4045,13 +4129,76 @@ void MmapTrack::appendDump(String8& result, bool active __unused) const
             mSampleRate,
             mAttr.flags);
     if (isOut()) {
-        result.appendFormat("%4x %2x", mAttr.usage, mAttr.content_type);
+        result.appendFormat("%7x", mAttr.usage);
+        result.appendFormat("%3x", mAttr.content_type);
         result.appendFormat("%11.2g", 20.0 * log10(getPortVolume()));
-        result.appendFormat("%12s", getPortMute() ? "true" : "false");
+        result.appendFormat("%10s", getPortMute() ? "true" : "false");
     } else {
         result.appendFormat("%7x", mAttr.source);
     }
+
+    if (mControlBlockHolder != nullptr) {
+        result.appendFormat("  0x%016llX   0x%016llX",
+                (unsigned long long)mControlBlockHolder->getReadCounter(),
+                (unsigned long long)mControlBlockHolder->getWriteCounter());
+    } else {
+        result.appendFormat(" %18s %18s", "N/A", "N/A");
+    }
     result.append("\n");
+}
+
+MmapTrack::ControlBlock::~ControlBlock() noexcept {
+    reset();
+}
+
+void MmapTrack::ControlBlock::reset() {
+    if (mControlBlock != nullptr) {
+        munmap(mControlBlock, sizeof(audio_mmap_track_cblk_t));
+        mControlBlock = nullptr;
+    }
+    mFd.reset();
+}
+
+status_t MmapTrack::ControlBlock::init() {
+    mFd.reset(ashmem_create_region("MmapTrackControlBlock", sizeof(audio_mmap_track_cblk_t)));
+    if (!mFd.ok()) {
+        ALOGE("%s, the memory is not allocated", __func__);
+        goto error;
+    }
+    if (int error = ashmem_set_prot_region(mFd.get(), PROT_READ | PROT_WRITE); error < 0) {
+        ALOGE("%s failed to set prot region, error=%d", __func__, error);
+        goto error;
+    }
+    mControlBlock = (audio_mmap_track_cblk_t*)mmap(
+            nullptr, sizeof(audio_mmap_track_cblk_t), PROT_READ | PROT_WRITE, MAP_SHARED,
+            mFd.get(), 0);
+    if (mControlBlock == MAP_FAILED) {
+        ALOGE("%s failed to map memory", __func__);
+        goto error;
+    }
+
+    return NO_ERROR;
+error:
+    reset();
+    return NO_INIT;
+}
+
+int64_t MmapTrack::ControlBlock::getReadCounter() {
+    return mControlBlock->readCounter.load();
+}
+
+int64_t MmapTrack::ControlBlock::getWriteCounter() {
+    return mControlBlock->writeCounter.load();
+}
+
+void MmapTrack::ControlBlock::toSharedFileRegion(android::media::SharedFileRegion *region) const {
+    if (region == nullptr || !mFd.ok()) {
+        return;
+    }
+    region->fd = os::ParcelFileDescriptor(base::unique_fd(dup(mFd.get())));
+    region->offset = 0;
+    region->size = sizeof(audio_mmap_track_cblk_t);
+    region->writeable = true;
 }
 
 } // namespace android

@@ -33,6 +33,7 @@ import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsCompat;
 import androidx.core.view.WindowInsetsControllerCompat;
 import androidx.media3.common.AudioAttributes;
+import androidx.media3.common.DeviceInfo;
 import androidx.media3.common.MediaItem;
 import androidx.media3.common.PlaybackException;
 import androidx.media3.common.Player;
@@ -43,7 +44,12 @@ import androidx.media3.exoplayer.analytics.PlaybackStatsListener;
 import androidx.media3.exoplayer.ExoPlayer;
 import androidx.media3.exoplayer.util.EventLogger;
 import androidx.media3.ui.PlayerView;
+import com.android.test.powerdrain.WorkloadResponder;
+import com.android.test.powerdrain.WorkloadResponder.WorkloadOutcomeReceiver;
+import com.android.test.powerdrain.WorkloadResponder.Workload.TestFailedException;
 import java.io.File;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
 import java.util.UUID;
 
 /** Activity with a video player that can be used to measure playback power. */
@@ -62,6 +68,18 @@ public final class PlaybackPowerActivity extends Activity {
     private static final String EXTRA_DRM_LICENSE_URI = "drm_license_uri";
     private static final String EXTRA_DURATION_SEC = "duration_sec";
     private static final String EXTRA_LOG_FILE_NAME = "log_file_name";
+    // Ranges from 0.0f (volume off) to 1.0f (full volume).  Out of range values
+    // are silently ignored.
+    private static final String EXTRA_VOLUME_PERCENTAGE = "volume_percentage";
+    private static final String EXTRA_PLAYBACK_CONTROL = "playback_control";
+
+    // Immediately start running the media.
+    private static final String PLAYBACK_CONTROL_IMMEDIATE = "immediate";
+    // Start running when power is removed from the device; fail if power is
+    // restored too soon.
+    private static final String PLAYBACK_CONTROL_POWER_BASED = "power_based";
+    // Use the implementation of the WorkloadResponder.
+    private static final String PLAYBACK_CONTROL_WORKLOAD_RESPONDER = "workload_responder";
 
     private Handler mHandler;
 
@@ -79,6 +97,11 @@ public final class PlaybackPowerActivity extends Activity {
     private Runnable mSampleBatteryRunnable;
     private TestResultLogger mTestResultLogger;
     private boolean mLoggedBatteryCycleCount;
+
+    private WorkloadImpl mWorkloadImpl;
+    private String mFirstFailureMessage;
+
+    private int mOriginalVolume = -1;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -115,8 +138,27 @@ public final class PlaybackPowerActivity extends Activity {
             return;
         }
         mPlayerView.onResume();
-        preparePlayer();
-        startPowerConnectionMonitoring();
+
+        Intent intent = getIntent();
+        Uri uri = intent.getData();
+        if (uri == null) {
+            handleFailure("No URI provided in intent data");
+            return;
+        }
+        preparePlayer(uri);
+
+        @Nullable String playbackControl = intent.getStringExtra(EXTRA_PLAYBACK_CONTROL);
+        if (playbackControl == null) {
+            // Default to immediate
+            playbackControl = PLAYBACK_CONTROL_IMMEDIATE;
+        }
+        switch (playbackControl) {
+            case PLAYBACK_CONTROL_IMMEDIATE -> startTestPlayback();
+            case PLAYBACK_CONTROL_POWER_BASED -> startPowerConnectionMonitoring();
+            case PLAYBACK_CONTROL_WORKLOAD_RESPONDER -> startWorkloadResponder();
+            default ->
+                handleFailure("Bad " + EXTRA_PLAYBACK_CONTROL + " argument " + playbackControl);
+        }
     }
 
     @Override
@@ -133,15 +175,19 @@ public final class PlaybackPowerActivity extends Activity {
         }
     }
 
-    private void preparePlayer() {
-        Intent intent = getIntent();
-        Uri uri = intent.getData();
-        if (uri == null) {
-            handleFailure("No URI provided in intent data");
-            return;
-        }
+    @Override
+    protected void onDestroy() {
+        // We start WorkloadResponder in onResume(), so onPause() would be the
+        // symmetrical place to stop it.  But especially in an error case, we
+        // want to keep this communication channel open after onPause() so the
+        // error can be communicated back.  Thus we don't stop it until here.
+        stopWorkloadResponder();
+        super.onDestroy();
+    }
 
+    private void preparePlayer(Uri uri) {
         MediaItem.Builder mediaItemBuilder = new MediaItem.Builder().setUri(uri);
+        Intent intent = getIntent();
         @Nullable String drmSchemeExtra = intent.getStringExtra(EXTRA_DRM_SCHEME);
         if (drmSchemeExtra != null) {
             @Nullable UUID drmUuid = Util.getDrmUuid(drmSchemeExtra);
@@ -150,12 +196,40 @@ public final class PlaybackPowerActivity extends Activity {
                             .setLicenseUri(intent.getStringExtra(EXTRA_DRM_LICENSE_URI))
                             .build());
         }
-        mPlayer = new ExoPlayer.Builder(/* context= */ this).build();
+        mPlayer = new ExoPlayer.Builder(/* context= */ this)
+            .setDeviceVolumeControlEnabled(true)
+            .build();
         mPlayerView.setPlayer(mPlayer);
         mPlayer.addListener(new Player.Listener() {
             @Override
             public void onPlayerError(PlaybackException error) {
                 handleFailure("Player error: " + error.toBundle().toString());
+            }
+
+            @Override
+            public void onDeviceInfoChanged(DeviceInfo deviceInfo) {
+                if (mOriginalVolume >= 0) {
+                    // We've already set the volume for the test
+                    return;
+                }
+                float requestedVolume = getIntent().getFloatExtra(EXTRA_VOLUME_PERCENTAGE, -1.f);
+                if (requestedVolume < 0.f || requestedVolume > 1.f) {
+                    return;
+                }
+                int minVolume = deviceInfo.minVolume;
+                int volumeRange = deviceInfo.maxVolume - minVolume;
+                int newVolume = minVolume + Math.round(requestedVolume * volumeRange);
+                // We'll attempt to restore the device volume, although this is
+                // best effort and not robust to all failure conditions.
+                mOriginalVolume = mPlayer.getDeviceVolume();
+                mPlayer.setDeviceVolume(newVolume);
+            }
+
+            @Override
+            public void onPlaybackStateChanged(@Player.State int playbackState) {
+                if (mWorkloadImpl != null) {
+                    mWorkloadImpl.onPlaybackStateChanged(playbackState);
+                }
             }
         });
         // Keep playback stats for one playback, requested on-demand at the end of the test.
@@ -213,6 +287,18 @@ public final class PlaybackPowerActivity extends Activity {
         }
     }
 
+    private void startWorkloadResponder() {
+        mWorkloadImpl = new WorkloadImpl(/* context= */ this);
+        mWorkloadImpl.startResponder();
+    }
+
+    private void stopWorkloadResponder() {
+        if (mWorkloadImpl != null) {
+            mWorkloadImpl.stopResponder();
+            mWorkloadImpl = null;
+        }
+    }
+
     private void handleInPowerSaverMode() {
         handleFailure("Device is in power saver mode");
     }
@@ -265,6 +351,14 @@ public final class PlaybackPowerActivity extends Activity {
         mPlayer.play();
         mTestResultLogger.logStarted();
 
+        if (mWorkloadImpl != null) {
+            // Our workload responder doesn't want a scheduled end of playback.
+            // Furthermore, our implemented workload responder workflow doesn't
+            // use app-collected battery stats.  So we keep the app run
+            // simpler by skipping that logic as well.
+            return;
+        }
+
         // Repeatedly sample and log the coulomb counter level on the main thread.
         mSampleBatteryRunnable = () -> {
             long timeMs = SystemClock.elapsedRealtime();
@@ -282,8 +376,10 @@ public final class PlaybackPowerActivity extends Activity {
     }
 
     private void handleSuccess() {
-        // Log a final coulomb counter sample and then stop the playback.
-        mSampleBatteryRunnable.run();
+        if (mSampleBatteryRunnable != null) {
+            // Log a final coulomb counter sample and then stop the playback.
+            mSampleBatteryRunnable.run();
+        }
         PlaybackStats playbackStats = mPlaybackStatsListener.getCombinedPlaybackStats();
         String summaryMessage = String.format(
             "played=%.2f s, wait=%.2f s, rebuffers=%d (%.2f s), errors=%d",
@@ -292,13 +388,24 @@ public final class PlaybackPowerActivity extends Activity {
                 playbackStats.totalRebufferCount,
                 playbackStats.getTotalRebufferTimeMs() / 1000.0,
                 playbackStats.nonFatalErrorCount);
-        mTestResultLogger.logSuccess(summaryMessage);
+        CompletableFuture<String> loggingFuture =
+                mTestResultLogger.logSuccess(summaryMessage);
+        if (mWorkloadImpl != null) {
+            mWorkloadImpl.handleLoggingCompletion(loggingFuture);
+        }
         stopTestPlayback();
     }
 
     private void handleFailure(String errorMessage) {
+        if (mFirstFailureMessage == null) {
+            mFirstFailureMessage = errorMessage;
+        }
+        if (mWorkloadImpl != null) {
+            mWorkloadImpl.handleFailure(errorMessage);
+        }
         // Show a toast with the error for now, to make it easier to debug issues eg. with USB.
         Toast.makeText(this, errorMessage, Toast.LENGTH_LONG).show();
+        // We ignore the CompletableFuture here.
         mTestResultLogger.logFailure(errorMessage);
         stopTestPlayback();
     }
@@ -321,6 +428,9 @@ public final class PlaybackPowerActivity extends Activity {
     private void releasePlayer() {
         mPlayerView.setPlayer(null);
         if (mPlayer != null) {
+            if (mOriginalVolume >= 0) {
+                mPlayer.setDeviceVolume(mOriginalVolume);
+            }
             mPlayer.release();
             mPlayer = null;
         }
@@ -330,4 +440,106 @@ public final class PlaybackPowerActivity extends Activity {
         return registerReceiver(/* receiver= */ null, mBatteryChangedIntentFilter);
     }
 
+    /**
+     * Implementation of {@link WorkloadResponder.Workload} interface.
+     */
+    private final class WorkloadImpl implements WorkloadResponder.Workload {
+        private WorkloadResponder mResponder;
+        private WorkloadOutcomeReceiver<Void> mInitOutcome;
+        private WorkloadOutcomeReceiver<String> mMetricsOutcome;
+
+        private WorkloadImpl(Context context) {
+            mResponder = new WorkloadResponder(context, /* workload= */ this);
+        }
+
+        @Override
+        public void init(Intent intent, WorkloadOutcomeReceiver<Void> outcomeReceiver) {
+            // We've already kicked off all the initialization at this point.
+            // If we happen to already have an error, or are ready at this
+            // instant, we handle it.
+            if (mFirstFailureMessage != null) {
+                outcomeReceiver.onError(new TestFailedException(mFirstFailureMessage));
+                return;
+            }
+            if (mPlayer.getPlaybackState() == Player.STATE_READY) {
+                outcomeReceiver.onResult(null);
+                return;
+            }
+            // If successful, this will get updated by the Player.Listener.
+            // Note that callback also happens on the main/UI thread, so we
+            // don't need to worry about a race here.
+            mInitOutcome = outcomeReceiver;
+        }
+
+        @Override
+        public void start(WorkloadOutcomeReceiver<String> outcomeReceiver) {
+            if (mFirstFailureMessage != null) {
+                outcomeReceiver.onError(new TestFailedException(mFirstFailureMessage));
+                return;
+            }
+            mMetricsOutcome = outcomeReceiver;
+            startTestPlayback();
+        }
+
+        @Override
+        public void stop() {
+            // We don't need check mFirstFailureMessage, because mMetricsOutcome
+            // would have already been told of the failure.
+            handleSuccess();
+        }
+
+        @Override
+        public void cleanup() {
+            if (mIsTestPlaybackRunning) {
+                stopTestPlayback();
+            }
+        }
+
+        private void onPlaybackStateChanged(@Player.State int playbackState) {
+            if ((playbackState == Player.STATE_READY) && (mInitOutcome != null)) {
+                mInitOutcome.onResult(null);
+                mInitOutcome = null;
+            }
+        }
+
+        private void handleFailure(String errorMessage) {
+            if (mInitOutcome != null) {
+                mInitOutcome.onError(new TestFailedException(errorMessage));
+                mInitOutcome = null;
+            }
+            if (mMetricsOutcome != null) {
+                mMetricsOutcome.onError(new TestFailedException(errorMessage));
+                mMetricsOutcome = null;
+            }
+        }
+
+        private void handleLoggingCompletion(CompletableFuture<String> loggingFuture) {
+            if (mMetricsOutcome == null) {
+                // This is not at all expected, but at least don't crash.
+                return;
+            }
+            WorkloadOutcomeReceiver<String> outcome = mMetricsOutcome;
+            mMetricsOutcome = null;
+
+            loggingFuture.whenComplete((path, ex) -> {
+                if (ex != null) {
+                    Throwable cause = (ex instanceof CompletionException)
+                            ? ex.getCause()
+                            : ex;
+                    outcome.onError(new TestFailedException(
+                            "Failed to write metrics: " + cause.getMessage()));
+                } else {
+                    outcome.onResult(path);
+                }
+            });
+        }
+
+        private void startResponder() {
+            mResponder.start();
+        }
+
+        private void stopResponder() {
+            mResponder.stop();
+        }
+    }
 }

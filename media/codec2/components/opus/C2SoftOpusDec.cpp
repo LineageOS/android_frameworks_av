@@ -35,6 +35,22 @@ namespace {
 
 constexpr char COMPONENT_NAME[] = "c2.android.opus.decoder";
 
+// max sample rate (48000) * max packet duration (120ms)
+constexpr size_t kMaxNumSamplesPerBuffer = ((48000 * 120) / 1000);
+
+// As per RFC6716, the maximum length of frame is 1275 bytes.
+// Opus packet can constitute multiple frames, the packet duration must not exceed 120ms.
+// Opus frame duration can be one of (2.5ms, 5ms, 10ms, 20ms, 40ms, 60ms)
+// The worst case packet size will be 1275 * 120 / 2.5 = 61200 bytes
+// SILK supports frame size 10ms, 20ms, 40ms, 60ms,
+// CELT supports frame size 2.5ms, 5ms, 10ms, 20ms.
+// A hybrid of both 20ms, would result in 1275 * 120 / 20 = 7650 bytes
+// NOTE: Plugin recommended max-input-size is selected for 20ms frameSize because opus encoders
+// by default uses 20ms as frame size during encoding as this serves as a good balance between
+// low latency and good audio quality. If clients require a larger buffer size, then they are
+// expected to request the same during configuration via key MediaFormat.KEY_MAX_INPUT_SIZE
+constexpr size_t kDefaultPacketSizeInBytes = ((1275 * 120) / 20);
+
 }  // namespace
 
 class C2SoftOpusDec::IntfImpl : public SimpleInterface<void>::BaseParams {
@@ -82,7 +98,7 @@ public:
 
         addParameter(
                 DefineParam(mInputMaxBufSize, C2_PARAMKEY_INPUT_MAX_BUFFER_SIZE)
-                .withConstValue(new C2StreamMaxBufferSizeInfo::input(0u, 960 * 6))
+                .withConstValue(new C2StreamMaxBufferSizeInfo::input(0u, kDefaultPacketSizeInBytes))
                 .build());
     }
 

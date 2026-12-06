@@ -12,7 +12,7 @@ cc_defaults {
     name: "libaudiopolicyservice_dependencies",
 
     defaults: [
-        "latest_android_media_audio_common_types_cpp_shared",
+        "system_android_media_audio_common_types_cpp_shared",
     ],
 
     include_dirs: [
@@ -29,12 +29,13 @@ cc_defaults {
         "audiopolicy-types-aidl-cpp",
         "capture_state_listener-aidl-cpp",
         "com.android.media.audio-aconfig-cc",
+        "com.android.media.audioserver-aconfig-cc",
         "framework-permission-aidl-cpp",
         "libactivitymanager_aidl",
         "libaudiobase",
         "libaudioclient",
         "libaudioclient_aidl_conversion",
-        "libaudiofoundation",
+        "libaudiofoundation_system",
         "libaudiohal",
         "libaudiopermission",
         "libaudiopolicy",
@@ -91,7 +92,7 @@ cc_library {
 
     header_libs: [
         "audiopolicyservicelocal_headers",
-        "libaudiohal_headers",
+        "libaudiohal_headers_system",
         "libaudiopolicycommon",
         "libaudiopolicyengine_interface_headers",
         "libaudiopolicymanager_interface_headers",
@@ -101,8 +102,6 @@ cc_library {
     export_include_dirs: ["."],
 
     cflags: [
-        "-Wall",
-        "-Werror",
         "-Wthread-safety",
         "-fvisibility=hidden",
     ],

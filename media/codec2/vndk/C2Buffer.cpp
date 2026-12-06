@@ -83,6 +83,7 @@ class AcquirableReadViewBuddy : public C2Acquirable<C2ReadView> {
     using C2Acquirable::C2Acquirable;
     friend class ::C2ConstLinearBlock;
     friend class ::_C2Block1DImpl;
+    friend struct ::_C2BlockFactory;
 };
 
 class AcquirableWriteViewBuddy : public C2Acquirable<C2WriteView> {
@@ -197,14 +198,12 @@ public:
     C2Acquirable<C2ReadView> mapReadView(
             uint32_t offset,
             uint32_t len,
-            C2LinearMapFn mapFn = ::mmap,
-            C2LinearUnmapFn unmapFn = ::munmap) const;
+            uint32_t mappingTag = 0) const;
 
     C2Acquirable<C2WriteView> mapWriteView(
             uint32_t offset,
             uint32_t len,
-            C2LinearMapFn mapFn = ::mmap,
-            C2LinearUnmapFn unmapFn = ::munmap) const;
+            uint32_t mappingTag = 0) const;
 
 private:
     std::shared_ptr<C2LinearAllocation> mAllocation;
@@ -1248,24 +1247,34 @@ int64_t C2PooledBlockPool::getConnectionId() {
 C2Acquirable<C2ReadView> _C2Block1DImpl::mapReadView(
         uint32_t offset,
         uint32_t len,
-        C2LinearMapFn mapFn,
-        C2LinearUnmapFn unmapFn) const {
+        uint32_t mappingTag) const {
     void *base = nullptr;
     c2_status_t error = C2_OK;
     C2MemoryUsage usage{C2MemoryUsage::CPU_READ, 0};
-    if (android::C2HandleIon::IsUsed()) {
+    if (!mAllocation) {
+        error = C2_BAD_VALUE;
+    } else if (android::C2HandleIon::IsUsed() &&
+               android::C2AllocatorIon::CheckHandle(mAllocation->handle())) {
+        error = android::MapIonAllocation(
+                mAllocation, offset, len, usage, nullptr, &base, mappingTag);
+    } else if (android::C2DmaBufAllocator::CheckHandle(mAllocation->handle())) {
+        error = android::MapDmaBufAllocation(
+                mAllocation, offset, len, usage, nullptr, &base, mappingTag);
+    } else if (mappingTag == 0) {
         error = mAllocation->map(
                 offset, len, usage, nullptr, &base);
     } else {
-        error = android::C2DmaBufAllocator::Map(
-                mAllocation, offset, len, usage, nullptr, &base, mapFn, unmapFn);
+        error = C2_BAD_VALUE;
     }
     // TODO: wait on fence
     if (error == C2_OK) {
         std::shared_ptr<ReadViewBuddy::Impl> rvi = std::shared_ptr<ReadViewBuddy::Impl>(
                 new ReadViewBuddy::Impl(*this, (uint8_t *)base, offset, len),
                 [base, len](ReadViewBuddy::Impl *i) {
-                    (void)i->getAllocation()->unmap(base, len, nullptr);
+                    std::shared_ptr<C2LinearAllocation> alloc = i->getAllocation();
+                    if (alloc) {
+                        (void)alloc->unmap(base, len, nullptr);
+                    }
                     delete i;
                 });
         return AcquirableReadViewBuddy(error, C2Fence(), ReadViewBuddy(rvi, 0, len));
@@ -1277,24 +1286,34 @@ C2Acquirable<C2ReadView> _C2Block1DImpl::mapReadView(
 C2Acquirable<C2WriteView> _C2Block1DImpl::mapWriteView(
         uint32_t offset,
         uint32_t len,
-        C2LinearMapFn mapFn,
-        C2LinearUnmapFn unmapFn) const {
+        uint32_t mappingTag) const {
     void *base = nullptr;
     c2_status_t error = C2_OK;
     C2MemoryUsage usage{C2MemoryUsage::CPU_READ, C2MemoryUsage::CPU_WRITE};
-    if (android::C2HandleIon::IsUsed()) {
+    if (!mAllocation) {
+        error = C2_BAD_VALUE;
+    } else if (android::C2HandleIon::IsUsed() &&
+               android::C2AllocatorIon::CheckHandle(mAllocation->handle())) {
+        error = android::MapIonAllocation(
+                mAllocation, offset, len, usage, nullptr, &base, mappingTag);
+    } else if (android::C2DmaBufAllocator::CheckHandle(mAllocation->handle())) {
+        error = android::MapDmaBufAllocation(
+                mAllocation, offset, len, usage, nullptr, &base, mappingTag);
+    } else if (mappingTag == 0) {
         error = mAllocation->map(
                 offset, len, usage, nullptr, &base);
     } else {
-        error = android::C2DmaBufAllocator::Map(
-                mAllocation, offset, len, usage, nullptr, &base, mapFn, unmapFn);
+        error = C2_BAD_VALUE;
     }
     // TODO: wait on fence
     if (error == C2_OK) {
         std::shared_ptr<WriteViewBuddy::Impl> wvi = std::shared_ptr<WriteViewBuddy::Impl>(
                 new WriteViewBuddy::Impl(*this, (uint8_t *)base, 0, len),
                 [base, len](WriteViewBuddy::Impl *i) {
-                    (void)i->getAllocation()->unmap(base, len, nullptr);
+                    std::shared_ptr<C2LinearAllocation> alloc = i->getAllocation();
+                    if (alloc) {
+                        (void)alloc->unmap(base, len, nullptr);
+                    }
                     delete i;
                 });
         return AcquirableWriteViewBuddy(error, C2Fence(), WriteViewBuddy(wvi));
@@ -1674,16 +1693,19 @@ std::shared_ptr<C2GraphicBlock> _C2BlockFactory::CreateGraphicBlock(
 };
 
 C2Acquirable<C2WriteView> _C2BlockFactory::MapLinearWithMapper(
-        const std::shared_ptr<C2LinearBlock> &block, C2LinearMapFn mapFn, C2LinearUnmapFn unmapFn) {
+        const std::shared_ptr<C2LinearBlock> &block, uint32_t mappingTag) {
     if (!block) {
         return AcquirableWriteViewBuddy(C2_BAD_VALUE, C2Fence(), WriteViewBuddy(C2_BAD_VALUE));
     }
-    return block->mImpl->mapWriteView(block->offset(), block->size(), mapFn, unmapFn);
+    return block->mImpl->mapWriteView(block->offset(), block->size(), mappingTag);
 }
 
 C2Acquirable<C2ReadView> _C2BlockFactory::MapConstLinearWithMapper(
-        const C2ConstLinearBlock &block, C2LinearMapFn mapFn, C2LinearUnmapFn unmapFn) {
-    return block.mImpl->mapReadView(block.offset(), block.size(), mapFn, unmapFn);
+        const C2ConstLinearBlock &block, uint32_t mappingTag) {
+    if (block.mImpl == nullptr) {
+        return AcquirableReadViewBuddy(C2_BAD_VALUE, C2Fence(), ReadViewBuddy(C2_BAD_VALUE));
+    }
+    return block.mImpl->mapReadView(block.offset(), block.size(), mappingTag);
 }
 
 /* ========================================== BUFFER ========================================= */

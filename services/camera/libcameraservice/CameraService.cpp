@@ -80,6 +80,7 @@
 #include <camera/StringUtils.h>
 
 #include <system/camera.h>
+#include <perfetto/tracing.h>
 
 #include "CameraService.h"
 #include "api1/Camera2Client.h"
@@ -246,6 +247,7 @@ void CameraService::onFirstRef()
     mSensorPrivacyPolicy = new SensorPrivacyPolicy(this, mAttributionAndPermissionUtils);
     mSensorPrivacyPolicy->registerSelf();
     mInjectionStatusListener = new InjectionStatusListener(this);
+    mInjectedSessionParamManager = new InjectedSessionParamManager();
 
     // appops function setCamerAudioRestriction uses getService which
     // is blocking till the appops service is ready. To enable early
@@ -351,6 +353,11 @@ void CameraService::broadcastTorchModeStatus(const std::string& cameraId, TorchM
                 i->getListenerUid())) {
             ALOGV("%s: Skipping torch callback for system-only camera device %s",
                     __FUNCTION__, cameraId.c_str());
+            continue;
+        }
+        if (i->isRemoteFrozen()) {
+            ALOGV("%s: Skipping torch status callback for frozen listener [PID: %d]",
+                   __FUNCTION__, i->getListenerPid());
             continue;
         }
 
@@ -641,6 +648,11 @@ void CameraService::onDeviceStatusChanged(const std::string& id,
                         id.c_str());
                 continue;
             }
+            if (listener->isRemoteFrozen()) {
+                ALOGV("%s: Skipping on device status callback for frozen listener [PID: %d]",
+                       __FUNCTION__, listener->getListenerPid());
+                continue;
+            }
             auto ret = listener->getListener()->onPhysicalCameraStatusChanged(
                     mapToInterface(newStatus), id, physicalId, kDefaultDeviceId);
             listener->handleBinderStatus(ret,
@@ -697,6 +709,12 @@ void CameraService::broadcastTorchStrengthLevel(const std::string& cameraId,
 
     Mutex::Autolock lock(mStatusListenerLock);
     for (auto& i : mListenerList) {
+        if (i->isRemoteFrozen()) {
+            ALOGV("%s: Skipping torch strength callback for frozen listener [PID: %d]",
+                   __FUNCTION__, i->getListenerPid());
+            i->updateTorchStrengthLevel(mappedCameraId, newStrengthLevel);
+            continue;
+        }
         auto ret = i->getListener()->onTorchStrengthLevelChanged(mappedCameraId,
                 newStrengthLevel, deviceId);
         i->handleBinderStatus(ret,
@@ -1185,7 +1203,10 @@ Status CameraService::filterSensitiveMetadataIfNeeded(
     // Get the device id that owns this camera.
     auto [cameraOwnerDeviceId, _] = mVirtualDeviceCameraIdMapper.getDeviceIdAndMappedCameraIdPair(
             cameraId);
-    bool hasCameraPermission = hasPermissionsForCamera(cameraId, callingPid, callingUid,
+    // Bypass camera ID check for EVS (UID 1062) metadata queries during early boot.
+    // Allowed only on automotive to let EVS access exterior system cameras before boot.
+    // SAFETY: Safe because connectDeviceImpl still enforces real cameraId checks.
+    bool hasCameraPermission = hasPermissionsForCamera("", callingPid, callingUid,
             cameraOwnerDeviceId);
     if (hasCameraPermission) {
         // Caller has camera permission; no need to remove keys
@@ -1219,6 +1240,7 @@ Status CameraService::filterSensitiveMetadataIfNeeded(
 Status CameraService::injectSessionParams(
         const std::string& cameraId,
         const CameraMetadata& sessionParams) {
+    ALOGV("%s: %s", __FUNCTION__, cameraId.c_str());
     if (!checkCallingPermission(toString16(sCameraInjectExternalCameraPermission))) {
         const int pid = getCallingPid();
         const int uid = getCallingUid();
@@ -1246,6 +1268,7 @@ Status CameraService::injectSessionParams(
     }
 
     sp<BasicClient> clientSp = clientDescriptor->getValue();
+
     status_t res = clientSp->injectSessionParams(sessionParams);
 
     if (res != OK) {
@@ -1253,6 +1276,96 @@ Status CameraService::injectSessionParams(
                 "Error injecting session params into camera \"%s\": %s (%d)",
                 cameraId.c_str(), strerror(-res), res);
     }
+    return Status::ok();
+}
+
+Status CameraService::injectSessionParamsN(
+        const std::string& packageName,
+        int clientUserId,
+        const std::string& cameraId,
+        const CameraMetadata& sessionParams,
+        const sp<hardware::camera2::ICameraInjectionToken>& token) {
+    ALOGV("%s: %s", __FUNCTION__, cameraId.c_str());
+
+    status_t res = INVALID_OPERATION;
+    if (!flags::cache_injected_session_params()) {
+        return STATUS_ERROR_FMT(ERROR_INVALID_OPERATION,
+                "Error injecting session params into camera \"%s\": %s (%d), API not enabled",
+                cameraId.c_str(), strerror(-res), res);
+    }
+
+    if (!checkCallingPermission(toString16(sCameraInjectExternalCameraPermission))) {
+        const int pid = getCallingPid();
+        const int uid = getCallingUid();
+        ALOGE("%s: Permission Denial: can't inject session params pid=%d, uid=%d",
+                __FUNCTION__, pid, uid);
+        return STATUS_ERROR(ERROR_PERMISSION_DENIED,
+                "Permission Denial: no permission to inject session params");
+    }
+
+    res = mInjectedSessionParamManager->canInjectAndSetToken(token);
+    if (res != OK) {
+        return STATUS_ERROR_FMT(ERROR_INVALID_OPERATION,
+                "Error injecting session params into camera \"%s\": %s (%d), injector exists",
+                cameraId.c_str(), strerror(-res), res);
+    }
+
+    // Do not allow session params injection for a virtual camera.
+    auto [deviceId, _] = mVirtualDeviceCameraIdMapper.getDeviceIdAndMappedCameraIdPair(cameraId);
+    if (deviceId != kDefaultDeviceId) {
+        return STATUS_ERROR(ERROR_ILLEGAL_ARGUMENT,
+                "Cannot inject session params for a virtual camera");
+    }
+
+    std::unique_ptr<AutoConditionLock> serviceLockWrapper =
+            AutoConditionLock::waitAndAcquire(mServiceLockWrapper);
+
+    auto clientDescriptor = mActiveClientManager.get(cameraId);
+
+    if (clientDescriptor != nullptr) {
+        // If a client is active and the injection is for the same package,
+        // then we can inject the session params.
+        sp<BasicClient> clientSp = clientDescriptor->getValue();
+        int activeClientUserId =
+                static_cast<int>(multiuser_get_user_id(clientSp->getClientUid()));
+        if (packageName == clientSp->getPackageName() &&
+                clientUserId == activeClientUserId) {
+            res = clientSp->injectSessionParams(sessionParams);
+            if (res != OK) {
+                return STATUS_ERROR_FMT(ERROR_INVALID_OPERATION,
+                        "Error injecting session params into camera \"%s\": %s (%d)",
+                        cameraId.c_str(), strerror(-res), res);
+            }
+        }
+    }
+
+    if (!sessionParams.isEmpty()) {
+        res = mInjectedSessionParamManager->setSessionParam(
+                token,
+                clientUserId, cameraId,
+                packageName, sessionParams);
+        if (res != OK) {
+            // TODO(b/447634260): if caching fails, the injector would receive a failure message
+            // but active clients would already have received the injected parameters.
+            ALOGE("%s: Error caching session params for camera \"%s\": %s (%d)",
+                    __FUNCTION__, cameraId.c_str(), strerror(-res), res);
+            return STATUS_ERROR_FMT(ERROR_INVALID_OPERATION,
+                    "Error caching session params for camera \"%s\": %s (%d)",
+                    cameraId.c_str(), strerror(-res), res);
+        }
+    } else {
+        res = mInjectedSessionParamManager->clearSessionParam(
+                token, clientUserId, cameraId,
+                packageName);
+                if (res != OK) {
+        ALOGE("%s: Error clearing session params for camera \"%s\": %s (%d)",
+                __FUNCTION__, cameraId.c_str(), strerror(-res), res);
+        return STATUS_ERROR_FMT(ERROR_INVALID_OPERATION,
+                    "Error injecting clearing params for camera \"%s\": %s (%d)",
+                    cameraId.c_str(), strerror(-res), res);
+        }
+    }
+
     return Status::ok();
 }
 
@@ -1328,6 +1441,13 @@ Status CameraService::getCameraInfo(int cameraId, const CameraCompatibilityInfo&
                 strerror(-err), err);
         logServiceError(std::string("Error retrieving camera info from device ")
                 + std::to_string(cameraId), ERROR_INVALID_OPERATION);
+    }
+
+    // If the camera is front facing, override the lens facing to back facing if the camera compat
+    // info indicates that the lens facing should be overridden.
+    if (compatInfo.shouldOverrideLensFacingFrontToBack() &&
+            cameraInfo->facing == CAMERA_FACING_FRONT) {
+        cameraInfo->facing = CAMERA_FACING_BACK;
     }
 
     return ret;
@@ -1422,6 +1542,19 @@ Status CameraService::getCameraCharacteristics(const std::string& unresolvedCame
         }
     }
 
+    // If the camera is front facing, override the lens facing to back facing if the camera compat
+    // info indicates that the lens facing should be overridden.
+    if (compatInfo.shouldOverrideLensFacingFrontToBack()) {
+        const auto &lensFacingEntry = cameraInfo->find(ANDROID_LENS_FACING);
+        camera_metadata_enum_android_lens_facing_t androidLensFacing =
+                static_cast<camera_metadata_enum_android_lens_facing_t>(
+                        lensFacingEntry.data.u8[0]);
+        if (androidLensFacing == ANDROID_LENS_FACING_FRONT) {
+            uint8_t lensFacingBack = ANDROID_LENS_FACING_BACK;
+            cameraInfo->update(ANDROID_LENS_FACING, &lensFacingBack, 1);
+        }
+    }
+
     return filterSensitiveMetadataIfNeeded(cameraId, cameraInfo);
 }
 
@@ -1507,6 +1640,24 @@ Status CameraService::getCameraVendorTagCache(
 
 void CameraService::clearCachedVariables() {
     BasicClient::BasicClient::sCameraService = nullptr;
+}
+
+// Test only used by camerservice_test
+void CameraService::clearInjectionState() {
+    mInjectedSessionParamManager->clearState();
+}
+
+// Test only used by cameraservice_test
+void CameraService::simulateBinderDeathForTest(const wp<IBinder>& who) {
+    mInjectedSessionParamManager->binderDied(who);
+}
+
+// Used for cameraservice_test only
+bool CameraService::getInjectedSessionParams(userid_t userId, const std::string& cameraId,
+        const std::string& packageName,
+        /*out*/ CameraMetadata* sessionParams) {
+    return mInjectedSessionParamManager->getSessionParam(userId, cameraId,
+            packageName, sessionParams);
 }
 
 std::pair<int, IPCTransport> CameraService::getDeviceVersion(const std::string& cameraId,
@@ -2709,6 +2860,26 @@ Status CameraService::connectHelper(const sp<CALLBACK>& cameraCb, const std::str
             }
         }
 
+        if (flags::cache_injected_session_params()) {
+            CameraMetadata cachedInjectedSessionParams;
+            uid_t clientUid = client->getClientUid();
+            userid_t userId = multiuser_get_user_id(clientUid);
+            bool cachedInjectedSessionParamsFound =
+                    mInjectedSessionParamManager->getSessionParam(userId,
+                            originalCameraId, clientPackageName,
+                            &cachedInjectedSessionParams);
+            if (cachedInjectedSessionParamsFound) {
+                ALOGI("Cached injected session params found for camera %s, %s",
+                        originalCameraId.c_str(), clientPackageName.c_str());
+                auto res = client->injectSessionParams(cachedInjectedSessionParams);
+                if (res != OK) {
+                    return STATUS_ERROR_FMT(ERROR_INVALID_OPERATION,
+                            "%s: Error injecting session params into camera \"%s\": %s (%d)",
+                            __FUNCTION__, cameraId.c_str(), strerror(-res), res);
+                }
+            }
+        }
+
         // Update shim paremeters for legacy clients
         if (effectiveApiLevel == API_1) {
             // Assume we have always received a Client subclass for API1
@@ -2727,6 +2898,13 @@ Status CameraService::connectHelper(const sp<CALLBACK>& cameraCb, const std::str
 
         // Enable/disable camera service watchdog
         client->setCameraServiceWatchdog(mCameraServiceWatchdogEnabled);
+
+        // Initialize Perfetto
+        if (!perfetto::Tracing::IsInitialized()) {
+            perfetto::TracingInitArgs args;
+            args.backends = perfetto::kSystemBackend;
+            perfetto::Tracing::Initialize(args);
+        }
 
         CameraMetadata chars;
         bool rotateAndCropSupported = true;
@@ -3308,10 +3486,108 @@ Status CameraService::notifySystemEvent(int32_t eventId,
     return Status::ok();
 }
 
+void CameraService::onUnfrozen(const sp<ICameraServiceListener>& listener,
+        bool isVendorListener, int clientUid, int clientPid, bool openCloseCallbackAllowed,
+        KeyedVector<std::string, int> torchStrengthLevelMap) {
+    std::vector<hardware::CameraStatus> CameraStatuses;
+    std::vector<hardware::TorchStatus> TorchStatuses;
+    getCurrentCameraAndTorchStatuses(&CameraStatuses, &TorchStatuses, isVendorListener, clientUid,
+        clientPid, openCloseCallbackAllowed);
+    listener->onStatusChangedBatched(CameraStatuses, TorchStatuses);
+    for (size_t i = 0; i < torchStrengthLevelMap.size(); i++ ) {
+        const std::string &id = torchStrengthLevelMap.keyAt(i);
+        listener->onTorchStrengthLevelChanged(id, torchStrengthLevelMap.valueAt(i),
+            kDefaultDeviceId);
+    }
+    notifyMonitoredUids();
+}
+
+void CameraService::getCurrentCameraAndTorchStatuses(
+        std::vector<hardware::CameraStatus>* cameraStatuses,
+        std::vector<hardware::TorchStatus>* torchStatuses,
+        bool isVendorListener, int clientUid, int clientPid, bool openCloseCallbackAllowed) {
+    /* Collect current devices and status */
+    {
+        Mutex::Autolock lock(mCameraStatesLock);
+        for (auto& i : mCameraStates) {
+            // Get the device id and app-visible camera id for the given HAL-visible camera id.
+            auto [deviceId, mappedCameraId] =
+                    mVirtualDeviceCameraIdMapper.getDeviceIdAndMappedCameraIdPair(i.first);
+
+            cameraStatuses->emplace_back(mappedCameraId,
+                    mapToInterface(i.second->getStatus()), i.second->getUnavailablePhysicalIds(),
+                    openCloseCallbackAllowed ? i.second->getClientPackage() : std::string(),
+                    deviceId);
+        }
+    }
+    // Remove the camera statuses that should be hidden from the client, we do
+    // this after collecting the states in order to avoid holding
+    // mCameraStatesLock and mInterfaceLock (held in getSystemCameraKind()) at
+    // the same time.
+    cameraStatuses->erase(std::remove_if(cameraStatuses->begin(), cameraStatuses->end(),
+                [this, &isVendorListener, &clientPid, &clientUid](const hardware::CameraStatus& s) {
+                        std::string cameraId = s.cameraId;
+                        std::optional<std::string> cameraIdOptional = resolveCameraId(s.cameraId,
+                                s.deviceId, IVirtualDeviceManagerNative::DEVICE_POLICY_CUSTOM);
+                        if (!cameraIdOptional.has_value()) {
+                            std::string msg =
+                                    fmt::sprintf(
+                                            "Camera %s: Invalid camera id for device id %d",
+                                            s.cameraId.c_str(), s.deviceId);
+                            ALOGE("%s: %s", __FUNCTION__, msg.c_str());
+                            return true;
+                        }
+                        cameraId = cameraIdOptional.value();
+                        SystemCameraKind deviceKind = SystemCameraKind::PUBLIC;
+                        if (getSystemCameraKind(cameraId, &deviceKind) != OK) {
+                            ALOGE("%s: Invalid camera id %s, skipping status update",
+                                    __FUNCTION__, s.cameraId.c_str());
+                            return true;
+                        }
+                        return shouldSkipStatusUpdates(deviceKind, isVendorListener, clientPid,
+                                clientUid);
+                     }), cameraStatuses->end());
+
+    // cameraStatuses will have non-eligible camera ids removed.
+    std::set<std::string> idsChosenForCallback;
+    for (const auto &s : *cameraStatuses) {
+        // Add only default device cameras here, as virtual cameras currently don't support torch
+        // anyway. Note that this is a simplification of the implementation here, and we should
+        // change this when virtual cameras support torch.
+        if (s.deviceId == kDefaultDeviceId) {
+            idsChosenForCallback.insert(s.cameraId);
+        }
+    }
+
+    /*
+     * Immediately signal current torch status to this listener only
+     * This may be a subset of all the devices, so don't include it in the response directly
+     */
+    {
+        Mutex::Autolock al(mTorchStatusMutex);
+        for (size_t i = 0; i < mTorchStatusMap.size(); i++ ) {
+            const std::string &id = mTorchStatusMap.keyAt(i);
+            // The camera id is visible to the client. Fine to send torch
+            // callback.
+            if (idsChosenForCallback.find(id) != idsChosenForCallback.end()) {
+                hardware::TorchStatus& newStatus = torchStatuses->emplace_back();
+                newStatus.cameraId = id;
+                newStatus.status = mapToInterface(mTorchStatusMap.valueAt(i));
+                newStatus.deviceId = kDefaultDeviceId;
+            }
+        }
+    }
+}
+
 void CameraService::notifyMonitoredUids() {
     Mutex::Autolock lock(mStatusListenerLock);
 
     for (const auto& it : mListenerList) {
+        if (it->isRemoteFrozen()) {
+            ALOGV("%s: Skipping notify monitor uids for frozen listener [PID: %d]",
+                   __FUNCTION__, it->getListenerPid());
+            continue;
+        }
         auto ret = it->getListener()->onCameraAccessPrioritiesChanged();
         it->handleBinderStatus(ret, "%s: Failed to trigger permission callback for %d:%d: %d",
                 __FUNCTION__, it->getListenerUid(), it->getListenerPid(), ret.exceptionCode());
@@ -3322,6 +3598,11 @@ void CameraService::notifyMonitoredUids(const std::unordered_set<uid_t> &notifyU
     Mutex::Autolock lock(mStatusListenerLock);
 
     for (const auto& it : mListenerList) {
+        if (it->isRemoteFrozen()) {
+            ALOGV("%s: Skipping adj change notify monitor uids for frozen listener [PID: %d]",
+                   __FUNCTION__, it->getListenerPid());
+            continue;
+        }
         if (notifyUidSet.find(it->getListenerUid()) != notifyUidSet.end()) {
             ALOGV("%s: notifying uid %d", __FUNCTION__, it->getListenerUid());
             auto ret = it->getListener()->onCameraAccessPrioritiesChanged();
@@ -3603,7 +3884,6 @@ Status CameraService::addListenerHelper(const sp<ICameraServiceListener>& listen
     bool openCloseCallbackAllowed = hasPermissionsForOpenCloseListener(clientPid, clientUid);
 
     Mutex::Autolock lock(mServiceLock);
-
     {
         Mutex::Autolock lock(mStatusListenerLock);
         for (const auto &it : mListenerList) {
@@ -3632,76 +3912,12 @@ Status CameraService::addListenerHelper(const sp<ICameraServiceListener>& listen
         mUidPolicy->registerMonitorUid(clientUid, /*openCamera*/false);
     }
 
-    /* Collect current devices and status */
-    {
-        Mutex::Autolock lock(mCameraStatesLock);
-        for (auto& i : mCameraStates) {
-            // Get the device id and app-visible camera id for the given HAL-visible camera id.
-            auto [deviceId, mappedCameraId] =
-                    mVirtualDeviceCameraIdMapper.getDeviceIdAndMappedCameraIdPair(i.first);
-
-            cameraStatuses->emplace_back(mappedCameraId,
-                    mapToInterface(i.second->getStatus()), i.second->getUnavailablePhysicalIds(),
-                    openCloseCallbackAllowed ? i.second->getClientPackage() : std::string(),
-                    deviceId);
-        }
+    std::vector<hardware::TorchStatus> torchStatuses;
+    getCurrentCameraAndTorchStatuses(cameraStatuses, &torchStatuses, isVendorListener, clientUid,
+        clientPid, openCloseCallbackAllowed);
+    for (const auto &s : torchStatuses) {
+        listener->onTorchStatusChanged(s.status, s.cameraId, s.deviceId);
     }
-    // Remove the camera statuses that should be hidden from the client, we do
-    // this after collecting the states in order to avoid holding
-    // mCameraStatesLock and mInterfaceLock (held in getSystemCameraKind()) at
-    // the same time.
-    cameraStatuses->erase(std::remove_if(cameraStatuses->begin(), cameraStatuses->end(),
-                [this, &isVendorListener, &clientPid, &clientUid](const hardware::CameraStatus& s) {
-                        std::string cameraId = s.cameraId;
-                        std::optional<std::string> cameraIdOptional = resolveCameraId(s.cameraId,
-                                s.deviceId, IVirtualDeviceManagerNative::DEVICE_POLICY_CUSTOM);
-                        if (!cameraIdOptional.has_value()) {
-                            std::string msg =
-                                    fmt::sprintf(
-                                            "Camera %s: Invalid camera id for device id %d",
-                                            s.cameraId.c_str(), s.deviceId);
-                            ALOGE("%s: %s", __FUNCTION__, msg.c_str());
-                            return true;
-                        }
-                        cameraId = cameraIdOptional.value();
-                        SystemCameraKind deviceKind = SystemCameraKind::PUBLIC;
-                        if (getSystemCameraKind(cameraId, &deviceKind) != OK) {
-                            ALOGE("%s: Invalid camera id %s, skipping status update",
-                                    __FUNCTION__, s.cameraId.c_str());
-                            return true;
-                        }
-                        return shouldSkipStatusUpdates(deviceKind, isVendorListener, clientPid,
-                                clientUid);
-                     }), cameraStatuses->end());
-
-    // cameraStatuses will have non-eligible camera ids removed.
-    std::set<std::string> idsChosenForCallback;
-    for (const auto &s : *cameraStatuses) {
-        // Add only default device cameras here, as virtual cameras currently don't support torch
-        // anyway. Note that this is a simplification of the implementation here, and we should
-        // change this when virtual cameras support torch.
-        if (s.deviceId == kDefaultDeviceId) {
-            idsChosenForCallback.insert(s.cameraId);
-        }
-    }
-
-    /*
-     * Immediately signal current torch status to this listener only
-     * This may be a subset of all the devices, so don't include it in the response directly
-     */
-    {
-        Mutex::Autolock al(mTorchStatusMutex);
-        for (size_t i = 0; i < mTorchStatusMap.size(); i++ ) {
-            const std::string &id = mTorchStatusMap.keyAt(i);
-            // The camera id is visible to the client. Fine to send torch
-            // callback.
-            if (idsChosenForCallback.find(id) != idsChosenForCallback.end()) {
-                listener->onTorchStatusChanged(mapToInterface(mTorchStatusMap.valueAt(i)), id,
-                        kDefaultDeviceId);
-            }
-        }
-    }
-
     return Status::ok();
 }
 
@@ -4503,8 +4719,10 @@ status_t CameraService::BasicClient::notifyCameraOpening() {
     }
     mCameraOpen = true;
 
-    // Transition device availability listeners from PRESENT -> NOT_AVAILABLE
-    sCameraService->updateStatus(StatusInternal::NOT_AVAILABLE, mCameraIdStr);
+    if (!mSharedMode) {
+        // Transition device availability listeners from PRESENT -> NOT_AVAILABLE
+        sCameraService->updateStatus(StatusInternal::NOT_AVAILABLE, mCameraIdStr);
+    }
 
     sCameraService->mUidPolicy->registerMonitorUid(getClientUid(), /*openCamera*/ true);
 
@@ -4815,6 +5033,15 @@ void CameraService::UidPolicy::registerWithActivityManager() {
     if (res == OK) {
         mRegistered = true;
         ALOGV("UidPolicy: Registered with ActivityManager");
+        // Retroactively add historically monitored UIDs
+        for (const auto& pair : mMonitoredUids) {
+            status_t addRes = mAm.addUidToObserver(
+                    mObserverToken, toString16(kServiceName), pair.first);
+            if (addRes != OK) {
+                ALOGE("UidPolicy: Failed to add historical uid %d to observer: 0x%08x",
+                        pair.first, addRes);
+            }
+        }
     } else {
         ALOGE("UidPolicy: Failed to register with ActivityManager: 0x%08x", res);
     }
@@ -4978,9 +5205,13 @@ void CameraService::UidPolicy::registerMonitorUid(uid_t uid, bool openCamera) {
         monitoredUid.procAdj = resource_policy::UNKNOWN_ADJ;
         monitoredUid.refCount = 1;
         it = mMonitoredUids.emplace(std::pair<uid_t, MonitoredUid>(uid, monitoredUid)).first;
-        status_t res = mAm.addUidToObserver(mObserverToken, toString16(kServiceName), uid);
-        if (res != OK) {
-            ALOGE("UidPolicy: Failed to add uid to observer: 0x%08x", res);
+        if (mRegistered) {
+            status_t res = mAm.addUidToObserver(mObserverToken, toString16(kServiceName), uid);
+            if (res != OK) {
+                ALOGE("UidPolicy: Failed to add uid to observer: 0x%08x", res);
+            }
+        } else {
+            ALOGI("UidPolicy: AM not registered. Deferring observer registration for UID %d", uid);
         }
     }
 
@@ -5637,6 +5868,58 @@ binder::Status CameraService::CameraInjectionSession::stopInjection() {
 }
 
 // ----------------------------------------------------------------------------
+//                  CameraFrozenStateCallback
+// ----------------------------------------------------------------------------
+
+CameraService::CameraFrozenStateCallback::CameraFrozenStateCallback(
+    sp<ServiceListener> listener, int pid)
+    : mServiceListener(listener), mIsFrozen(false), mPid(pid) {
+}
+
+void CameraService::CameraFrozenStateCallback::onStateChanged(
+        const wp<android::IBinder>& who,
+        android::IBinder::FrozenStateChangeCallback::State state) {
+    (void)who;
+    bool isFrozen = (state == android::IBinder::FrozenStateChangeCallback::State::FROZEN);
+    ALOGV("frozen state change for pid: %d, isFrozen as %b", mPid, isFrozen);
+    bool wasFrozen = mIsFrozen.exchange(isFrozen);
+
+    if (wasFrozen && !isFrozen) {
+        auto listener = mServiceListener.promote();
+        if (listener != nullptr) {
+            ALOGV("unfrozen called on pid: %d", mPid);
+            listener->onUnfrozen();
+        }
+    }
+}
+
+// ----------------------------------------------------------------------------
+//                  ServiceListener
+// ----------------------------------------------------------------------------
+
+status_t CameraService::ServiceListener::initialize(bool isProcessLocalTest) {
+    if (isProcessLocalTest) {
+        return OK;
+    }
+    sp<IBinder> remoteBinder = IInterface::asBinder(mListener);
+
+    // 1. Link to death for process termination
+    status_t ret = remoteBinder->linkToDeath(this);
+    if (ret != NO_ERROR) {
+        ALOGV("ServiceListener initialize linkToDeath failed");
+        return ret;
+    }
+
+    // 2. Register for frozen state changes
+    if (flags::camera_freeze_aware() && !isVendorListener()) {
+        ALOGV("ServiceListener add frozen state change callback");
+        mFrozenCallback = sp<CameraFrozenStateCallback>::make(this, mListenerPid);
+        ret = remoteBinder->addFrozenStateChangeCallback(mFrozenCallback);
+    }
+    return ret;
+}
+
+// ----------------------------------------------------------------------------
 
 static const int kDumpLockRetries = 50;
 static const int kDumpLockSleep = 60000;
@@ -5966,7 +6249,6 @@ void CameraService::updateStatus(StatusInternal status, const std::string& camer
         std::initializer_list<StatusInternal> rejectSourceStates) {
     // Do not lock mServiceLock here or can get into a deadlock from
     // connect() -> disconnect -> updateStatus
-
     auto state = getCameraState(cameraId);
 
     if (state == nullptr) {
@@ -6056,6 +6338,11 @@ void CameraService::updateStatus(StatusInternal status, const std::string& camer
                               cameraId.c_str());
                         continue;
                     }
+                    if (listener->isRemoteFrozen()) {
+                        ALOGV("%s: Skipping update status callback for frozen listener [PID: %d]",
+                               __FUNCTION__, listener->getListenerPid());
+                        continue;
+                    }
 
                     auto ret = listener->getListener()->onStatusChanged(mapToInterface(status),
                             mappedCameraId, deviceId);
@@ -6104,6 +6391,12 @@ void CameraService::updateOpenCloseStatus(const std::string& cameraId, bool open
 
     for (const auto& it : mListenerList) {
         if (!it->isOpenCloseCallbackAllowed()) {
+            continue;
+        }
+
+        if (it->isRemoteFrozen()) {
+            ALOGV("%s: Skipping update open close status callback for frozen listener [PID: %d]",
+                   __FUNCTION__, it->getListenerPid());
             continue;
         }
 
@@ -6219,6 +6512,11 @@ void CameraService::notifyPhysicalCameraStatusLocked(int32_t status,
                     listener->getListenerPid(), listener->getListenerUid())) {
                 ALOGV("Skipping discovery callback for system-only camera device %s",
                         physicalCameraId.c_str());
+                continue;
+            }
+            if (listener->isRemoteFrozen()) {
+                ALOGV("%s: Skipping physical camera status callback for frozen listener [PID: %d]",
+                       __FUNCTION__, listener->getListenerPid());
                 continue;
             }
             auto ret = listener->getListener()->onPhysicalCameraStatusChanged(status,

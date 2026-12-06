@@ -66,7 +66,9 @@ CDrcPresModeWrapper::setDecoderHandle(const HANDLE_AACDECODER handle)
 void
 CDrcPresModeWrapper::submitStreamData(CStreamInfo* pStreamInfo)
 {
-    assert(pStreamInfo);
+    if (!pStreamInfo) {
+        return;
+    }
 
     if (mStreamPRL != pStreamInfo->drcProgRefLev) {
         mStreamPRL = pStreamInfo->drcProgRefLev;

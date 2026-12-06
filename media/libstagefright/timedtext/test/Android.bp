@@ -23,6 +23,7 @@ package {
     default_applicable_licenses: [
         "frameworks_av_media_libstagefright_timedtext_license",
     ],
+    default_team: "trendy_team_android_media_solutions_playback",
 }
 
 cc_test {
@@ -51,8 +52,6 @@ cc_test {
 
     cflags: [
         "-Wno-multichar",
-        "-Werror",
-        "-Wall",
     ],
 
     sanitize: {

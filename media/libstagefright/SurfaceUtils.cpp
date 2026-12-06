@@ -197,9 +197,13 @@ status_t pushBlankBuffersToNativeWindow(ANativeWindow *nativeWindow /* nonnull *
     ANativeWindowBuffer* anb = nullptr;
     int numBufs = 0;
     int minUndequeuedBufs = 0;
+    // This function disconnects the window and connects it again to NATIVE_WINDOW_API_CPU.
+    // When the error happens, it reconnects the window to NATIVE_WINDOW_API_MEDIA again
+    // only if the window was connected to NATIVE_WINDOW_API_MEDIA in the beginning of the function.
+    bool wasConnected = true;
 
-    auto handleError = [](ANativeWindow *nativeWindow, ANativeWindowBuffer* anb, status_t err)
-    {
+    auto handleError = [&wasConnected](ANativeWindow *nativeWindow, ANativeWindowBuffer *anb,
+                                       status_t err) {
         if (anb != nullptr) {
             nativeWindow->cancelBuffer(nativeWindow, anb, -1);
             anb = nullptr;
@@ -214,12 +218,14 @@ status_t pushBlankBuffersToNativeWindow(ANativeWindow *nativeWindow /* nonnull *
                 err = err2;
             }
         }
-
-        err2 = nativeWindowConnect(nativeWindow, "pushBlankBuffersToNativeWindow(err2)");
-        if (err2 != NO_ERROR) {
-            ALOGE("error pushing blank frames: api_connect failed: %s (%d)", strerror(-err), -err);
-            if (err == NO_ERROR) {
-                err = err2;
+        if (wasConnected) {
+            err2 = nativeWindowConnect(nativeWindow, "pushBlankBuffersToNativeWindow(err2)");
+            if (err2 != NO_ERROR) {
+                ALOGE("error pushing blank frames: api_connect failed: %s (%d)", strerror(-err2),
+                      -err2);
+                if (err == NO_ERROR) {
+                    err = err2;
+                }
             }
         }
 
@@ -237,7 +243,11 @@ status_t pushBlankBuffersToNativeWindow(ANativeWindow *nativeWindow /* nonnull *
     // no frames get dropped by SurfaceFlinger assuming that these are video
     // frames.
     err = nativeWindowDisconnect(nativeWindow, "pushBlankBuffersToNativeWindow");
-    if (err != NO_ERROR) {
+    if (err == NO_INIT) {
+        // Allow NO_INIT for when the window was already disconnected
+        wasConnected = false;
+        err = NO_ERROR;
+    } else if (err != NO_ERROR) {
         ALOGE("error pushing blank frames: api_disconnect failed: %s (%d)", strerror(-err), -err);
         return err;
     }
@@ -245,9 +255,13 @@ status_t pushBlankBuffersToNativeWindow(ANativeWindow *nativeWindow /* nonnull *
     err = native_window_api_connect(nativeWindow, NATIVE_WINDOW_API_CPU);
     if (err != NO_ERROR) {
         ALOGE("error pushing blank frames: api_connect failed: %s (%d)", strerror(-err), -err);
-        (void)nativeWindowConnect(nativeWindow, "pushBlankBuffersToNativeWindow(err)");
+        if (wasConnected) {
+            (void)nativeWindowConnect(nativeWindow, "pushBlankBuffersToNativeWindow(err)");
+        }
         return err;
     }
+
+    static_cast<Surface*>(nativeWindow)->setAllowBufferDropping(true);
 
     err = setNativeWindowSizeFormatAndUsage(
             nativeWindow, 1, 1, HAL_PIXEL_FORMAT_RGBX_8888, 0, GRALLOC_USAGE_SW_WRITE_OFTEN,
@@ -384,4 +398,3 @@ status_t disableLegacyBufferDropPostQ(const sp<Surface> &surface) {
     return NO_ERROR;
 }
 }  // namespace android
-

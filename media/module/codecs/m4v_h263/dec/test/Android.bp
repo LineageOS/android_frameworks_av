@@ -23,6 +23,7 @@ package {
     default_applicable_licenses: [
         "frameworks_av_media_codecs_m4v_h263_dec_license",
     ],
+    default_team: "trendy_team_media_codec_framework",
 }
 
 cc_test {
@@ -62,11 +63,6 @@ cc_test {
     static_libs: [
         "libstagefright_m4vh263dec",
         "libstagefright_foundation",
-    ],
-
-    cflags: [
-        "-Werror",
-        "-Wall",
     ],
 
     sanitize: {

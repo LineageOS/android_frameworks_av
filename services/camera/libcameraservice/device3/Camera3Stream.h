@@ -20,7 +20,6 @@
 #include <string>
 #include <vector>
 
-#include <gui/Flags.h>
 #include <gui/Surface.h>
 #include <utils/RefBase.h>
 #include <utils/String16.h>
@@ -433,6 +432,11 @@ class Camera3Stream :
      * Debug dump of the stream's state.
      */
     virtual void     dump(int fd, const Vector<String16> &args);
+
+    /**
+     * Log the stream's active/idle state.
+     */
+    virtual void     logActiveIdleState() override {};
 
     /**
      * Add a camera3 buffer listener. Adding the same listener twice has

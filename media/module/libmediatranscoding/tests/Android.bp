@@ -6,6 +6,7 @@ package {
     // to get the below license kinds:
     //   SPDX-license-identifier-Apache-2.0
     default_applicable_licenses: ["frameworks_av_license"],
+    default_team: "trendy_team_android_media_solutions_editing",
 }
 
 filegroup {
@@ -33,11 +34,6 @@ cc_defaults {
     static_libs: [
         "mediatranscoding_aidl_interface-ndk",
         "libmediatranscoding",
-    ],
-
-    cflags: [
-        "-Werror",
-        "-Wall",
     ],
 
     test_suites: ["device-tests"],
@@ -79,8 +75,14 @@ cc_test {
 cc_test {
     name: "TranscodingLogger_tests",
     defaults: ["libmediatranscoding_test_defaults"],
-    shared_libs: ["libmediandk", "libstatssocket#30"],
-    static_libs: ["libmediatranscoder", "libstatslog_media"],
+    shared_libs: [
+        "libmediandk",
+        "libstatssocket#30",
+    ],
+    static_libs: [
+        "libmediatranscoder",
+        "libstatslog_media",
+    ],
 
     srcs: ["TranscodingLogger_tests.cpp"],
 }

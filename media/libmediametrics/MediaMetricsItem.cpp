@@ -30,7 +30,6 @@
 #include <cutils/multiuser.h>
 #include <utils/Errors.h>
 #include <utils/Log.h>
-#include <utils/SortedVector.h>
 #include <utils/threads.h>
 
 #include <binder/IServiceManager.h>

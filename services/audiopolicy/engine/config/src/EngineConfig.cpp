@@ -551,7 +551,7 @@ status_t ProductStrategyTraits::deserialize(_xmlDoc *doc, const _xmlNode *child,
         }
     } else {
         const auto& res = aidlAudioHalProductStrategyNameToId(name);
-        if (res.ok()) {
+        if (res.has_value()) {
             id = res.value();
         } else if (!gIsConfigurableEngine) {
             return BAD_VALUE;
@@ -871,14 +871,14 @@ ParsingResult convert(const ::android::media::audio::common::AudioHalEngineConfi
     config->version = 1.0f;
     if (auto conv = convertContainer<engineConfig::ProductStrategies>(
                     aidlConfig.productStrategies,
-                    aidl2legacy_AudioHalProductStrategy_ProductStrategy); conv.ok()) {
+                    aidl2legacy_AudioHalProductStrategy_ProductStrategy); conv.has_value()) {
         config->productStrategies = std::move(conv.value());
     } else {
         return ParsingResult{};
     }
     if (auto conv = convertContainer<engineConfig::VolumeGroups>(
                     aidlConfig.volumeGroups,
-                    aidl2legacy_AudioHalVolumeGroup_VolumeGroup); conv.ok()) {
+                    aidl2legacy_AudioHalVolumeGroup_VolumeGroup); conv.has_value()) {
         config->volumeGroups = std::move(conv.value());
     } else {
         return ParsingResult{};

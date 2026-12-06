@@ -20,6 +20,7 @@
 
 #include <fstream>
 #include <memory>
+#include <vector>
 
 #include <media/stagefright/foundation/ABitReader.h>
 #include <HevcUtils.h>
@@ -191,6 +192,41 @@ INSTANTIATE_TEST_SUITE_P(
                                      "crowd_1280x720p24f300_3000kbps.info", 1, 1, 1, 24, false),
                           make_tuple("crowd_640x360p24f300_500kbps.hevc",
                                      "crowd_640x360p24f300_500kbps.info", 1, 1, 1, 24, false)));
+
+struct HEVCSpsTestData {
+    const uint8_t* data;
+    size_t size;
+};
+
+class HEVCTruncatedSpsTest : public ::testing::TestWithParam<HEVCSpsTestData> {};
+
+TEST_P(HEVCTruncatedSpsTest, ValidationTest) {
+    HEVCSpsTestData param = GetParam();
+    sp<ABuffer> spsBuffer = new ABuffer(param.size);
+    memcpy(spsBuffer->data(), param.data, param.size);
+
+    int32_t width = -1;
+    int32_t height = -1;
+    HevcParameterSets hevcParams;
+    hevcParams.FindHEVCDimensions(spsBuffer, &width, &height);
+
+    ASSERT_EQ(width, 0);
+    ASSERT_EQ(height, 0);
+}
+
+static const uint8_t kHevcSps1[] = {0x42};
+static const uint8_t kHevcSps2[] = {0x42, 0x01};
+static const uint8_t kHevcSps3[] = {0x42, 0x01, 0x00};
+static const uint8_t kHevcSps4[] = {0x42, 0x01, 0x00, 0x00};
+
+INSTANTIATE_TEST_SUITE_P(
+        HEVCUtilsUnitTestAll, HEVCTruncatedSpsTest,
+        ::testing::Values(
+                HEVCSpsTestData{kHevcSps1, 1},
+                HEVCSpsTestData{kHevcSps2, 2},
+                HEVCSpsTestData{kHevcSps3, 3},
+                HEVCSpsTestData{kHevcSps4, 4}
+        ));
 
 int main(int argc, char **argv) {
     gEnv = new HEVCUtilsTestEnvironment();

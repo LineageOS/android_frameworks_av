@@ -16,12 +16,6 @@ cc_library_shared {
         "FactoryHal.cpp",
     ],
 
-    cflags: [
-        "-Wall",
-        "-Werror",
-        "-Wextra",
-    ],
-
     required: [
         "libaudiohal@6.0",
         "libaudiohal@7.0",
@@ -31,7 +25,7 @@ cc_library_shared {
 
     shared_libs: [
         "audioclient-types-aidl-cpp",
-        "libaudiofoundation",
+        "libaudiofoundation_system",
         "libbinder_ndk",
         "libdl",
         "libhidlbase",
@@ -40,7 +34,7 @@ cc_library_shared {
     ],
 
     header_libs: [
-        "libaudiohal_headers",
+        "libaudiohal_headers_system",
         "libbase_headers",
         "liberror_headers",
         "libmediautils_headers",
@@ -56,11 +50,6 @@ cc_library_shared {
         "HalDeathHandlerHidl.cpp",
     ],
 
-    cflags: [
-        "-Wall",
-        "-Werror",
-    ],
-
     shared_libs: [
         "libhidlbase",
         "liblog",
@@ -68,29 +57,44 @@ cc_library_shared {
     ],
 
     header_libs: [
-        "libaudiohal_headers",
+        "libaudiohal_headers_system",
     ],
+}
+
+cc_library_headers {
+    name: "libaudiohal_headers_system",
+    header_libs: [
+        "libaudiofoundation_headers_system",
+        "libeffectsconfig_headers",
+    ],
+    export_header_lib_headers: ["libeffectsconfig_headers"],
+    export_include_dirs: ["include"],
 }
 
 cc_library_headers {
     name: "libaudiohal_headers",
-
+    vendor: true,
+    host_supported: false,
     header_libs: [
         "libaudiofoundation_headers",
         "libeffectsconfig_headers",
     ],
-
     export_header_lib_headers: ["libeffectsconfig_headers"],
-
     export_include_dirs: ["include"],
-    vendor_available: true,
+}
+
+cc_library_headers {
+    name: "libaudiohalimpl_headers_system",
+    header_libs: ["libaudiohal_headers_system"],
+    export_header_lib_headers: ["libaudiohal_headers_system"],
+    export_include_dirs: ["impl"],
 }
 
 cc_library_headers {
     name: "libaudiohalimpl_headers",
-
+    vendor: true,
+    host_supported: false,
     header_libs: ["libaudiohal_headers"],
     export_header_lib_headers: ["libaudiohal_headers"],
     export_include_dirs: ["impl"],
-    vendor_available: true,
 }

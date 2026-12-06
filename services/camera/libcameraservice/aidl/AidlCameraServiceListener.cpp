@@ -75,4 +75,11 @@ status_t AidlCameraServiceListener::unlinkToDeath(const wp<DeathRecipient>& reci
     return mDeathPipe.unlinkToDeath(recipient, cookie, flags, outRecipient);
 }
 
+binder::Status AidlCameraServiceListener::onStatusChangedBatched(
+        [[maybe_unused]] const std::vector<hardware::CameraStatus>& cameraStatuses,
+        [[maybe_unused]] const std::vector<hardware::TorchStatus>& torchStatuses) {
+    // We don't implement onStatusChangedBatched
+    return binder::Status::ok();
+}
+
 } // namespace android::frameworks::cameraservice::service::implementation

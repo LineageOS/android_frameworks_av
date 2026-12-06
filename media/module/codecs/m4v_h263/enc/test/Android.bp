@@ -24,6 +24,7 @@ package {
     default_applicable_licenses: [
         "frameworks_av_media_codecs_m4v_h263_enc_license",
     ],
+    default_team: "trendy_team_media_codec_framework",
 }
 
 cc_test {
@@ -31,7 +32,7 @@ cc_test {
     gtest: true,
     test_suites: ["device-tests"],
 
-    srcs : [ "Mpeg4H263EncoderTest.cpp" ],
+    srcs: ["Mpeg4H263EncoderTest.cpp"],
 
     shared_libs: [
         "libutils",
@@ -44,8 +45,6 @@ cc_test {
 
     cflags: [
         "-DOSCL_IMPORT_REF=",
-        "-Wall",
-        "-Werror",
     ],
 
     sanitize: {

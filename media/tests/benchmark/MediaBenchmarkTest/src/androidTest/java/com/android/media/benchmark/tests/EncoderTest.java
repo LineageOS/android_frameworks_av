@@ -16,12 +16,14 @@
 
 package com.android.media.benchmark.tests;
 
+import static android.media.MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertTrue;
+
 import android.content.Context;
 import android.media.MediaCodec;
 import android.media.MediaFormat;
-
-import static android.media.MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible;
-
 import android.util.Log;
 
 import androidx.test.platform.app.InstrumentationRegistry;
@@ -46,14 +48,10 @@ import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.nio.ByteBuffer;
-
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.List;
-
-import static org.junit.Assert.assertTrue;
-import static org.junit.Assert.assertEquals;
 
 @RunWith(Parameterized.class)
 public class EncoderTest {
@@ -175,7 +173,7 @@ public class EncoderTest {
         FileDescriptor fileDescriptor = fileInput.getFD();
         FileOutputStream decodeOutputStream = new FileOutputStream(outputDecodeFile);
 
-        Extractor extractor = new Extractor();
+        Extractor extractor = Extractor.create(Extractor.Type.MEDIA_EXTRACTOR);
         int trackCount = extractor.setUpExtractor(fileDescriptor);
         assertTrue("Extraction failed. No tracks for the given input file", (trackCount > 0));
         ArrayList<ByteBuffer> inputBuffer = new ArrayList<>();

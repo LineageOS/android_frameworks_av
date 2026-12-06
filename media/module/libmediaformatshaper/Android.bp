@@ -14,7 +14,6 @@
  * limitations under the License.
  */
 
-
 // these headers include the structure of needed function pointers
 package {
     // See: http://go/android-license-faq
@@ -66,10 +65,8 @@ cc_defaults {
     ],
 
     cflags: [
-        "-Werror",
-        "-Wall",
         "-fvisibility=hidden",
-        "-Wthread-safety",                      // enables GUARDED_BY()
+        "-Wthread-safety", // enables GUARDED_BY()
     ],
 
     target: {

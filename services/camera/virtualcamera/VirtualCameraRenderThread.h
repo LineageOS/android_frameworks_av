@@ -90,6 +90,9 @@ struct RenderThreadTask
 // input surface.
 class VirtualCameraRenderThread {
  public:
+  // Sentinel value indicating all in-flight and queued frames should be flushed.
+  static constexpr int kFlushAllFrames = -1;
+
   // Create VirtualCameraRenderThread instance:
   // * sessionContext - VirtualCameraSessionContext reference for shared access
   // to mapped buffers.
@@ -124,8 +127,12 @@ class VirtualCameraRenderThread {
   void enqueueTask(std::unique_ptr<ProcessCaptureRequestTask> task)
       EXCLUDES(mLock);
 
-  // Flush all in-flight requests up to frameNumber (inclusive).
-  void flush(int frameNumber = -1) EXCLUDES(mLock);
+  // Enqueue error for a given frame.
+  void enqueueError(int frameNumber) EXCLUDES(mLock);
+
+  // Flush in-flight requests up to frameNumber (inclusive), or all queued frames
+  // if frameNumber is kFlushAllFrames.
+  void flush(int frameNumber = kFlushAllFrames) EXCLUDES(mLock);
 
   // Returns input surface corresponding to "virtual camera sensor".
   sp<Surface> getInputSurface();
@@ -145,10 +152,19 @@ class VirtualCameraRenderThread {
   // Process single capture request task (always called on render thread).
   void processCaptureRequest(const ProcessCaptureRequestTask& captureRequestTask);
 
-  // Complete the capture request with a recoverable error result.
-  // This is used for timeouts, early exits, and during session flushing.
+  // Complete the capture request with a per frame recoverable error
+  // (ERROR_REQUEST). This is used for timeouts, early exits, and during session
+  // flushing or when notified from the virtual camera owner.
   void completeCaptureRequestWithError(
       const ProcessCaptureRequestTask& captureRequestTask);
+
+  // Interrupt the waiting for the current task to be processed
+  void interruptCurrentTaskLocked();
+
+  // Returns true and sets the out errorCode value if an error exists, false
+  // otherwise Removes and drops stale values from the queue for frames <
+  // frameNumber
+  bool dequeueError(const int frameNumber);
 
   // Throttle the current thread to ensure that we are not rendering faster than
   // the virtual camera maxFps.
@@ -211,6 +227,9 @@ class VirtualCameraRenderThread {
 
   std::deque<std::unique_ptr<ProcessCaptureRequestTask>> mCaptureRequestQueue
       GUARDED_BY(mLock);
+
+  std::deque<int> mPendingErrorFrames GUARDED_BY(mLock);
+
   std::condition_variable mTaskReadyCondVar;
   std::condition_variable mThrottlingCondVar;
   volatile bool GUARDED_BY(mLock) mTextureUpdateRequested = false;
@@ -222,6 +241,9 @@ class VirtualCameraRenderThread {
   // Keeps track of the currently processed frame number.
   std::atomic<int> mProcessingFrameNumber{-1};
   std::atomic<int> mMaxFrameToFlush{-1};
+
+  // Set of output streams served by this render thread.
+  std::set<int> mServedOutputStreams;
 
   // Acquisition timestamp of last frame.
   std::atomic<uint64_t> mLastAcquisitionTimestampNanoseconds;

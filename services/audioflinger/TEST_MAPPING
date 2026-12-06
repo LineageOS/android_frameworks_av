@@ -1,6 +1,12 @@
 {
   "presubmit": [
     {
+      "name": "AfPatchPanel_tests"
+    },
+    {
+      "name": "AfThreads_tests"
+    },
+    {
       "name": "CtsNativeMediaAAudioTestCases",
       "options" : [
         {

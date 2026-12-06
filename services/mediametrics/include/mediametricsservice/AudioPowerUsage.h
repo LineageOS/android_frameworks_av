@@ -37,6 +37,7 @@ class AudioPowerUsage {
     void checkMode(const std::shared_ptr<const mediametrics::Item>& item);
     void checkVoiceVolume(const std::shared_ptr<const mediametrics::Item>& item);
     void checkCreatePatch(const std::shared_ptr<const mediametrics::Item>& item);
+    void checkVolumeIndex(const std::shared_ptr<const mediametrics::Item>& item);
     void clear();
 
     /**
@@ -150,6 +151,14 @@ class AudioPowerUsage {
 
     mutable std::mutex mLock;
     std::deque<std::shared_ptr<mediametrics::Item>> mItems GUARDED_BY(mLock);
+
+    struct VolumeIndexState {
+        int32_t index;
+        int32_t maxIndex;
+        std::string device;
+        int64_t generation = 0;
+    };
+    std::map<std::string, VolumeIndexState> mPendingVolumeLogs GUARDED_BY(mLock);
 
     double mVoiceVolume GUARDED_BY(mLock) = 0.;
     double mDeviceVolume GUARDED_BY(mLock) = 0.;

@@ -4,6 +4,7 @@ package {
 
 cc_test_host {
     name: "HeifCleanApertureUnitTest",
+    team: "trendy_team_android_media_solutions_playback",
     gtest: true,
 
     srcs: ["HeifCleanApertureUnitTest.cpp"],

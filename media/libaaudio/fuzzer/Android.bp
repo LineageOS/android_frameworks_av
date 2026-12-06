@@ -27,7 +27,7 @@ package {
 cc_fuzz {
     name: "libaaudio_fuzzer",
     defaults: [
-        "latest_android_media_audio_common_types_cpp_static",
+        "system_android_media_audio_common_types_cpp_static",
         "libaaudio_internal_defaults",
     ],
     srcs: [
@@ -45,7 +45,7 @@ cc_fuzz {
     ],
     static_libs: [
         "libaaudio",
-        "libaudiofoundation",
+        "libaudiofoundation_system",
         "libbase_ndk",
         "libcutils",
         "libjsoncpp",
@@ -53,7 +53,7 @@ cc_fuzz {
         "libmedia_helper",
         "libprocessgroup",
         "libprocessgroup_util",
-        "mediametricsservice-aidl-V1-cpp",
+        "mediametricsservice-aidl-V1-ndk",
         "shared-file-region-aidl-cpp",
     ],
     fuzz_config: {

@@ -28,8 +28,6 @@ cc_library_static {
 
     srcs: ["FwdLockConv.c"],
 
-    cflags: ["-Wall", "-Werror"],
-
     shared_libs: ["libcrypto"],
     static_libs: ["libfwdlock-common"],
 

@@ -30,6 +30,7 @@
 #include <gui/IGraphicBufferProducer.h>
 #include <gui/IProducerListener.h>
 #include <gui/Surface.h>
+#include <gui/view/Surface.h>
 #include <private/android/AHardwareBufferHelpers.h>
 
 #include <C2BlockInternal.h>
@@ -197,13 +198,13 @@ struct FrameQueue {
     }
 };
 
-} // namespace anonymous
+}  // namespace
 
 class GraphicsTrackerTest : public ::testing::Test {
-public:
+  public:
     const uint64_t kTestUsageFlag = GRALLOC_USAGE_SW_WRITE_OFTEN;
 
-    void queueBuffer(FrameQueue *queue) {
+    void queueBuffer(FrameQueue* queue) {
         while (true) {
             std::shared_ptr<Frame> frame;
             if (!queue->waitItem(&frame)) {
@@ -1002,8 +1003,13 @@ TEST_F(GraphicsTrackerTest, PollForRenderedFramesTest) {
     ASSERT_EQ(C2_OK, mTracker->configureGraphics(mSurface, generation));
 
     // Just verify it doesn't crash on valid or empty call
+#if COM_ANDROID_GRAPHICS_LIBGUI_FLAGS(WB_MEDIA_MIGRATION)
+    nsecs_t latchTime, presentTime;
+    mTracker->getFrameTimestamps(0, &latchTime, &presentTime);
+#else
     android::FrameEventHistoryDelta delta;
     mTracker->pollForRenderedFrames(&delta);
+#endif
 }
 
 TEST_F(GraphicsTrackerTest, GarbageCollectionTest) {
@@ -1226,4 +1232,71 @@ TEST_F(GraphicsTrackerTest, GenerationMigrationRaceTest) {
         if (deallocateThread.joinable()) deallocateThread.join();
         AHardwareBuffer_release(buf);
     }
+}
+
+TEST_F(GraphicsTrackerTest, AutoGenerationUpdateDisabledOnMigrationTest) {
+    uint32_t gen1 = 99;
+    uint32_t gen2 = 100;
+    const int maxDequeueCount = 10;
+
+    // 1. Initialize GraphicsTracker and the original Surface/Consumer with gen1
+    ASSERT_TRUE(init(maxDequeueCount));
+    ASSERT_TRUE(configure(new TestProducerListener(mTracker, mBqStat, gen1),
+                          new DummyConsumerListener()));
+
+    // Configure BufferQueue and GraphicsTracker with gen1
+    ASSERT_EQ(OK, mSurface->setGenerationNumber(gen1));
+    ASSERT_EQ(C2_OK, mTracker->configureGraphics(mSurface, gen1));
+
+    // 2. Allocate a buffer (B1) from the tracker. It will be tracked with gen1.
+    AHardwareBuffer* buf = nullptr;
+    sp<Fence> fence = nullptr;
+    c2_status_t ret = mTracker->allocate(0, 0, 0, kTestUsageFlag, &buf, &fence);
+    ASSERT_EQ(C2_OK, ret);
+
+    // Wrap it in C2GraphicBlock so we can render it later
+    std::shared_ptr<C2GraphicBlock> blk = _C2BlockFactory::CreateGraphicBlock(buf);
+    ASSERT_NE(nullptr, blk.get());
+    C2ConstGraphicBlock constBlk = blk->share(C2Rect(100, 100), C2Fence());
+
+    // 3. Simulate surface recreation and generation change to gen2.
+    // Configure the BufferQueue with gen2 using the public Surface API.
+    ASSERT_EQ(OK, mSurface->setGenerationNumber(gen2));
+
+    // Create a new Surface wrapper representing the unparceled surface in CCodec.
+    // We use the public view::Surface shim to perform the conversion (which discards
+    // the client-side mGenerationNumber and replicates binder unparceling).
+    android::view::Surface shimSurface = android::view::Surface::fromSurface(mSurface);
+    sp<Surface> newSurface = shimSurface.toSurface(true);
+
+    // Configure GraphicsTracker with the new local Surface and gen2
+    ret = mTracker->configureGraphics(newSurface, gen2);
+    ASSERT_EQ(C2_OK, ret);
+
+    // 4. Render the gen1 buffer (constBlk) to the gen2 surface.
+    // This will trigger migration flow:
+    // retrieveAHardwareBufferId -> requestRender (returns fromCache = false) ->
+    // migrateBuffer (creates gb with gen2) -> localSurface->attachBuffer(gb) -> queueBuffer.
+    SurfaceQueueBufferInput input;
+    input.fence = Fence::NO_FENCE;
+    input.crop = android::Rect(0, 0, 1, 1);
+    input.scalingMode = NATIVE_WINDOW_SCALING_MODE_FREEZE;
+    SurfaceQueueBufferOutput output{};
+
+    ret = mTracker->render(constBlk, input, &output);
+    ASSERT_EQ(C2_OK, ret);  // Should succeed with the fix!
+
+    // 5. Acquire the buffer on the consumer side and verify the generation number.
+    // Since auto-generation update was disabled, the buffer should have retained
+    // the correct generation number (gen2 = 100) stamped by CCodec.
+    BufferItem item;
+    ASSERT_EQ(OK, mConsumer->acquireBuffer(&item, 0));
+    ASSERT_NE(nullptr, item.mGraphicBuffer.get());
+    ASSERT_EQ(gen2, item.mGraphicBuffer->getGenerationNumber());
+
+    // Release the buffer to be clean
+    ASSERT_EQ(OK, mConsumer->releaseBuffer(item.mGraphicBuffer, item.mFence));
+
+    // Cleanup
+    AHardwareBuffer_release(buf);
 }

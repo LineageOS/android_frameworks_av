@@ -24,9 +24,6 @@ cc_defaults {
     vendor: true,
     host_supported: true,
     cflags: [
-        "-Wall",
-        "-Werror",
-        "-Wextra",
         "-Wno-unused-parameter",
     ],
 
@@ -58,39 +55,5 @@ cc_library {
     static_libs: [
         "absl_strings_string_view",
         "absl_types_optional",
-    ],
-}
-
-cc_library_shared {
-    name: "libpreprocessingaidl",
-    srcs: [
-        "aidl/EffectPreProcessing.cpp",
-        "aidl/PreProcessingContext.cpp",
-    ],
-    defaults: [
-        "aidlaudioeffectservice_defaults",
-    ],
-    local_include_dirs: ["aidl"],
-    shared_libs: [
-        "libaudioutils",
-        "liblog",
-        "libutils",
-    ],
-    static_libs: [
-        "absl_strings_string_view",
-        "absl_types_optional",
-        "webrtc_audio_processing",
-    ],
-    header_libs: [
-        "libaudioeffects",
-        "libhardware_headers",
-    ],
-    cflags: [
-        "-Wno-unused-parameter",
-        "-Wthread-safety",
-    ],
-    relative_install_path: "soundfx",
-    visibility: [
-        "//hardware/interfaces/audio/aidl/default:__subpackages__",
     ],
 }

@@ -59,7 +59,6 @@
 #include <android/binder_ibinder_platform.h>
 #include <android/hardware/camera2/ICameraDeviceUser.h>
 #include <camera/StringUtils.h>
-#include <com_android_internal_camera_flags.h>
 #include <statslog_framework.h>
 #include <ui/GraphicBufferAllocator.h>
 
@@ -89,8 +88,6 @@ using namespace aidl::android::hardware;
 using aidl::android::hardware::camera::metadata::SensorPixelMode;
 using aidl::android::hardware::camera::metadata::RequestAvailableDynamicRangeProfilesMap;
 using aidl::android::hardware::camera::metadata::ScalerAvailableStreamUseCases;
-
-namespace flags = com::android::internal::camera::flags;
 
 const int32_t AIDL_DEVICE_SESSION_V3 = 3;
 const int32_t AIDL_DEVICE_SESSION_V4 = 4;
@@ -1124,20 +1121,18 @@ status_t AidlCamera3Device::AidlHalInterface::configureStreams(
                     contains(config->hal_buffer_managed_streams, streamId));
         }
 
-        if (flags::gralloc_additional_options()) {
-            bool supportsAdditionalOptions =
-                    GraphicBufferAllocator::get().supportsAdditionalOptions();
-            if (interfaceVersion >= AIDL_DEVICE_SESSION_V4
-                    && src.additionalOptions.has_value()
-                    && supportsAdditionalOptions) {
-                std::vector<GrallocExtendableType> additionalOptions;
-                for (const auto& option : src.additionalOptions.value()) {
-                    if (option.has_value()) {
-                        additionalOptions.push_back(option.value());
-                    }
+        bool supportsAdditionalOptions =
+                GraphicBufferAllocator::get().supportsAdditionalOptions();
+        if (interfaceVersion >= AIDL_DEVICE_SESSION_V4
+                && src.additionalOptions.has_value()
+                && supportsAdditionalOptions) {
+            std::vector<GrallocExtendableType> additionalOptions;
+            for (const auto& option : src.additionalOptions.value()) {
+                if (option.has_value()) {
+                    additionalOptions.push_back(option.value());
                 }
-                dstStream->setAdditionalOptions(additionalOptions);
             }
+            dstStream->setAdditionalOptions(additionalOptions);
         }
         dst->max_buffers = src.maxBuffers;
     }

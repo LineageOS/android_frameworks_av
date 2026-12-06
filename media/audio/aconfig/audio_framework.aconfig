@@ -62,6 +62,13 @@ flag {
 }
 
 flag {
+    name: "batch_playback_capture"
+    namespace: "media_audio"
+    description: "Support batch playback capture for PCM offload"
+    bug: "460817086"
+}
+
+flag {
     name: "ble_hearing_aid_device"
     namespace: "media_audio"
     description: "Add BLE hearing aid device category"
@@ -94,6 +101,13 @@ flag {
 }
 
 flag {
+    name: "bt_state_update_api"
+    namespace: "media_audio"
+    description: "API for BT / audio notification / control"
+    bug: "523013154"
+}
+
+flag {
     name: "codec_provenance_api"
     namespace: "media_audio"
     description: "Add API to specify the original codec for an audio track."
@@ -109,6 +123,14 @@ flag {
        "capture rules."
     bug: "374751406"
     is_exported: true
+}
+
+flag {
+    name: "concurrent_audio_record_bypass_permission_enforcement"
+    namespace: "media_audio"
+    description:
+       "Enforce new bypass concurrent audio capture permission."
+    bug: "374751406"
 }
 
 flag {
@@ -153,13 +175,6 @@ flag {
     is_exported: true
     is_fixed_read_only: true
     bug: "344031109"
-}
-
-flag {
-    name: "enable_platform_pc_type"
-    namespace: "media_audio"
-    description: "Return PLATFORM_PC in getPlatformType when the device has FEATURE_PC to control behavior on PC."
-    bug: "414709012"
 }
 
 flag{
@@ -249,6 +264,13 @@ flag {
 }
 
 flag {
+    name: "leaudio_member_spatial_enable"
+    namespace: "media_audio"
+    description: "Enable spatialization based on LE Audio member connection"
+    bug: "506079836"
+}
+
+flag {
     name: "leaudio_sw_offload"
     namespace: "media_audio"
     description: "Changes related to LEA SW offload"
@@ -268,6 +290,22 @@ flag {
     namespace: "media_audio"
     description: "Add new permission for managing the assistant audio experience"
     bug: "442485756"
+    is_exported: true
+}
+
+flag {
+    name: "manage_assistant_audio_permission_special"
+    namespace: "media_audio"
+    description: "Change type of permission MANAGE_ASSISTANT_AUDIO to special permission."
+    bug: "512610949"
+    is_exported: true
+}
+
+flag {
+    name: "multi_device_support_api"
+    namespace: "media_audio"
+    description: "Api for modules to query audio multi-device support"
+    bug: "523012862"
     is_exported: true
 }
 
@@ -423,26 +461,11 @@ flag {
 }
 
 flag {
-    name: "tv_volume_key_batching_during_long_press"
-    namespace: "media_audio"
-    description: "Allow batching volume keys on TV during long presses"
-    bug: "469499166"
-}
-
-flag {
     name: "unify_absolute_volume_management"
     namespace: "media_audio"
     description: "Unify absolute volume management in AudioService for A2DP, LEA, SCO, ASHA"
     is_exported: true
     bug: "393657380"
-}
-
-flag {
-    name: "vibration_sound_usage"
-    namespace: "media_audio"
-    description: "Support new AudioAttribute usage for vibration sound"
-    bug: "411481053"
-    is_exported: true
 }
 
 # TODO remove

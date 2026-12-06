@@ -29,6 +29,18 @@ namespace android::mediautils {
 class TimeCheck {
   public:
 
+    enum class TimeoutBehavior {
+        /** Do not crash the owning process, do not kill the HAL. */
+        DO_NOTHING,
+        /** Crash the owning process. */
+        CRASH,
+        /**
+         * Send SIGKILL to audio HALs (after signaling them with Signal 35 to
+         * generate a tombstone) without crashing the owning process.
+         */
+        KILL_HAL,
+    };
+
     // Duration for TimeCheck is based on steady_clock, typically nanoseconds.
     using Duration = std::chrono::steady_clock::duration;
 
@@ -45,8 +57,10 @@ class TimeCheck {
     /**
      * Returns the default timeout to use for TimeCheck.
      *
-     * The default timeout of 3000ms (kDefaultTimeoutDurationMs) is chosen to be less than
-     * the system server watchdog timeout, and can be changed by the sysprop
+     * The default timeout (typical kDefaultTimeoutDurationMs of 2000 or 3000)
+     * is chosen to be less than the system server watchdog timeout, and
+     * generally greater than BT device configuration time requirements.
+     * The value can be adjusted by the sysprop
      * audio.timecheck.timeout_duration_ms.
      * A second chance wait may be set to extend the check.
      */
@@ -57,7 +71,7 @@ class TimeCheck {
      *
      * Due to suspend abort not incrementing the monotonic clock,
      * we allow another second chance timeout after the first timeout expires.
-     * The second chance timeout default of 2000ms (kDefaultSecondChanceDurationMs)
+     * The second chance timeout default of 2000ms (typical kDefaultSecondChanceDurationMs)
      * may be changed by the sysprop audio.timecheck.second_chance_duration_ms.
      *
      * The total timeout is therefore
@@ -97,6 +111,10 @@ class TimeCheck {
             Duration requestedTimeoutDuration, Duration secondChanceDuration,
             bool crashOnTimeout);
 
+    TimeCheck(std::string_view tag, OnTimerFunc&& onTimer,
+            Duration requestedTimeoutDuration, Duration secondChanceDuration,
+            TimeoutBehavior timeoutBehavior);
+
     TimeCheck() = default;
     // Remove copy constructors as there should only be one call to the destructor.
     // Move is kept implicitly disabled, but would be logically consistent if enabled.
@@ -115,13 +133,13 @@ class TimeCheck {
     class TimeCheckHandler {
     public:
         template <typename S, typename F>
-        TimeCheckHandler(S&& _tag, F&& _onTimer, bool _crashOnTimeout,
+        TimeCheckHandler(S&& _tag, F&& _onTimer, TimeoutBehavior _timeoutBehavior,
             Duration _timeoutDuration, Duration _secondChanceDuration,
             std::chrono::system_clock::time_point _startSystemTime,
             pid_t _tid)
             : tag(std::forward<S>(_tag))
             , onTimer(std::forward<F>(_onTimer))
-            , crashOnTimeout(_crashOnTimeout)
+            , timeoutBehavior(_timeoutBehavior)
             , timeoutDuration(_timeoutDuration)
             , secondChanceDuration(_secondChanceDuration)
             , startSystemTime(_startSystemTime)
@@ -129,7 +147,7 @@ class TimeCheck {
             {}
         const FixedString62 tag;
         const OnTimerFunc onTimer;
-        const bool crashOnTimeout;
+        const TimeoutBehavior timeoutBehavior;
         const Duration timeoutDuration;
         const Duration secondChanceDuration;
         const std::chrono::system_clock::time_point startSystemTime;

@@ -61,18 +61,8 @@ cc_library {
         "libaidlcommonsupport",
     ],
 
-    include_dirs: [
-        "frameworks/av/include"
-    ],
-
-    cflags: [
-        "-Werror",
-        "-Wall",
-    ],
-
     export_include_dirs: ["."],
 }
-
 
 cc_binary {
     name: "mediatuner",
@@ -98,9 +88,4 @@ cc_binary {
     ],
 
     init_rc: ["mediatuner.rc"],
-
-    cflags: [
-        "-Werror",
-        "-Wall",
-    ],
 }

@@ -16,13 +16,17 @@
 
 package android.media;
 
+// go/keep-sorted start
 import android.media.AudioTimestampInternal;
+import android.media.FlushFromFrameResponse;
 import android.media.SharedFileRegion;
 import android.media.VolumeShaperConfiguration;
 import android.media.VolumeShaperOperation;
 import android.media.VolumeShaperState;
 import android.media.audio.common.AudioDualMonoMode;
 import android.media.audio.common.AudioPlaybackRate;
+import android.media.audio.common.FlushFromFrameAccuracy;
+// go/keep-sorted end
 
 /**
  * Unless otherwise noted, methods returning int expect it to be interpreted as a status_t.
@@ -51,6 +55,12 @@ interface IAudioTrack {
      * This function has no effect if the track is not stopped or paused.
      */
     void flush();
+
+    /**
+     * Flush from a specific frame.
+     */
+    int flushFromFrame(in FlushFromFrameAccuracy accuracy, long requestedPosition,
+                       out FlushFromFrameResponse response);
 
     /**
      * Pause a track. If set, the callback will cease being called and

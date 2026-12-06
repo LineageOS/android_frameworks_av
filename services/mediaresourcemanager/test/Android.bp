@@ -6,11 +6,15 @@ package {
     // to get the below license kinds:
     //   SPDX-license-identifier-Apache-2.0
     default_applicable_licenses: ["frameworks_av_license"],
+    default_team: "trendy_team_android_media_codec_framework",
 }
 
 cc_test {
     name: "ResourceManagerService_test",
-    srcs: ["ResourceManagerService_test.cpp"],
+    srcs: [
+        "ResourceManagerService_test.cpp",
+        "ResourceManagerServiceTestUtils.cpp",
+    ],
     test_suites: ["device-tests"],
     static_libs: [
         "aconfig_mediacodec_flags_c_lib",
@@ -18,6 +22,9 @@ cc_test {
         "libresourcemanagerservice",
     ],
     shared_libs: [
+        "android.hardware.common-V2-ndk",
+        "android.hardware.media.bufferpool2-V2-ndk",
+        "android.hardware.media.c2-V2-ndk",
         "libaconfig_storage_read_api_cc",
         "libactivitymanager_aidl",
         "libbinder",
@@ -33,14 +40,6 @@ cc_test {
     defaults: [
         "aconfig_lib_cc_shared_link.defaults",
     ],
-    include_dirs: [
-        "frameworks/av/include",
-        "frameworks/av/services/mediaresourcemanager",
-    ],
-    cflags: [
-        "-Wall",
-        "-Werror",
-    ],
 }
 
 cc_test {
@@ -49,23 +48,21 @@ cc_test {
     test_suites: ["device-tests"],
     static_libs: ["libresourcemanagerservice"],
     shared_libs: [
+        "android.hardware.common-V2-ndk",
+        "android.hardware.media.bufferpool2-V2-ndk",
+        "android.hardware.media.c2-V2-ndk",
         "liblog",
         "libmedia",
         "libutils",
-    ],
-    include_dirs: [
-        "frameworks/av/include",
-        "frameworks/av/services/mediaresourcemanager",
-    ],
-    cflags: [
-        "-Wall",
-        "-Werror",
     ],
 }
 
 cc_test {
     name: "ResourceObserverService_test",
-    srcs: ["ResourceObserverService_test.cpp"],
+    srcs: [
+        "ResourceObserverService_test.cpp",
+        "ResourceManagerServiceTestUtils.cpp",
+    ],
     test_suites: ["device-tests"],
     static_libs: [
         "aconfig_mediacodec_flags_c_lib",
@@ -74,6 +71,9 @@ cc_test {
         "resourceobserver_aidl_interface-V1-ndk",
     ],
     shared_libs: [
+        "android.hardware.common-V2-ndk",
+        "android.hardware.media.bufferpool2-V2-ndk",
+        "android.hardware.media.c2-V2-ndk",
         "libaconfig_storage_read_api_cc",
         "libactivitymanager_aidl",
         "libbinder",
@@ -92,12 +92,43 @@ cc_test {
     defaults: [
         "aconfig_lib_cc_shared_link.defaults",
     ],
-    include_dirs: [
-        "frameworks/av/include",
-        "frameworks/av/services/mediaresourcemanager",
+}
+
+cc_test {
+    name: "UidObserver_test",
+    srcs: [
+        "UidObserver_test.cpp",
+        "ResourceManagerServiceTestUtils.cpp",
     ],
-    cflags: [
-        "-Wall",
-        "-Werror",
+    test_suites: ["device-tests"],
+    static_libs: ["libresourcemanagerservice"],
+    shared_libs: [
+        "libactivitymanager_aidl",
+        "libbinder",
+        "libbinder_ndk",
+        "liblog",
+        "libmedia",
+        "libutils",
+    ],
+}
+
+cc_test {
+    name: "ResourceManagerMetrics_test",
+    srcs: [
+        "ResourceManagerMetrics_test.cpp",
+        "ResourceManagerServiceTestUtils.cpp",
+    ],
+    test_suites: ["device-tests"],
+    static_libs: ["libresourcemanagerservice"],
+    shared_libs: [
+        "libactivitymanager_aidl",
+        "libbinder",
+        "libbinder_ndk",
+        "liblog",
+        "libmedia",
+        "libmediautils",
+        "libstats_media_metrics",
+        "libstatssocket",
+        "libutils",
     ],
 }

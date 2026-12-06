@@ -1,7 +1,8 @@
-essick@google.com
-jiyong@google.com
 lajos@google.com
-nchalko@google.com
 
+# media with the media team...
+include platform/frameworks/av:/media/janitors/media_mainline_OWNERS
+
+# the mainline modularization team, as listed as LAST_RESORT_SUGGESTION
 include platform/packages/modules/common:/MODULES_OWNERS
 

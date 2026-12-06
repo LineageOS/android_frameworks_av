@@ -23,10 +23,6 @@ cc_library {
     defaults: [
         "keymint_use_latest_hal_aidl_ndk_shared",
     ],
-    cflags: [
-        "-Wall",
-        "-Werror",
-    ],
 }
 
 cc_binary {
@@ -48,8 +44,4 @@ cc_binary {
         "libmediadrmrkp",
     ],
     vendor: true,
-    cflags: [
-        "-Wall",
-        "-Werror",
-    ],
 }

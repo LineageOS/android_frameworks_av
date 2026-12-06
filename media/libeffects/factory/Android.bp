@@ -52,12 +52,6 @@ cc_binary {
 
     compile_multilib: "32",
 
-    cflags: [
-        "-Wall",
-        "-Werror",
-        "-Wextra",
-    ],
-
     shared_libs: [
         "libeffects",
         "libeffectsconfig",

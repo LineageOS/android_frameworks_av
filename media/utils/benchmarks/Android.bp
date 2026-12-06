@@ -18,9 +18,4 @@ cc_benchmark {
         "libutils",
     ],
     static_libs: ["libgoogle-benchmark"],
-    cflags: [
-        "-Wall",
-        "-Werror",
-        "-Wextra",
-    ],
 }

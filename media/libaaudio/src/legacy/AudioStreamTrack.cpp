@@ -75,8 +75,8 @@ aaudio_result_t AudioStreamTrack::open(const AAudioStreamOpenRequest& openReques
     const aaudio_session_id_t requestedSessionId = openRequest.getSessionId();
     const audio_session_t sessionId = AAudioConvert_aaudioToAndroidSessionId(requestedSessionId);
 
-    audio_channel_mask_t channelMask =
-            AAudio_getChannelMaskForOpen(getChannelMask(), getSamplesPerFrame(), false /*isInput*/);
+    audio_channel_mask_t channelMask = AAudio_getChannelMaskForOpen(
+            getAAudioChannelMask(), getSamplesPerFrame(), false /*isInput*/);
 
     // Set flags based on selected parameters.
     audio_output_flags_t flags;
@@ -243,7 +243,7 @@ aaudio_result_t AudioStreamTrack::open(const AAudioStreamOpenRequest& openReques
     doSetVolume();
 
     // Get the actual values from the AudioTrack.
-    setChannelMask(AAudioConvert_androidToAAudioChannelMask(
+    setAAudioChannelMask(AAudioConvert_androidToAAudioChannelMask(
         mAudioTrack->channelMask(), false /*isInput*/,
         AAudio_isChannelIndexMask(getChannelMask())));
     setFormat(mAudioTrack->format());
@@ -352,6 +352,30 @@ void AudioStreamTrack::close_l() {
     AudioStream::close_l();
 }
 
+size_t AudioStreamTrack::onMoreData(const android::AudioTrack::Buffer& buffer) {
+    if (getPerformanceMode() == AAUDIO_PERFORMANCE_MODE_POWER_SAVING_OFFLOADED) {
+        // Detect counter race, this is corrected in flushFromFrame_l().
+        const int64_t aaudioWrittenFrames = getFramesWritten();
+        const int64_t trackWrittenFrames = mAudioTrack->getWrittenFramesCount();
+        const int64_t framesInStorage = mFixedBlockReader.getBytesInStorage() /
+                getBytesPerFrame();
+        int64_t appWrittenFrames = trackWrittenFrames + framesInStorage;
+        const int64_t diffFrames = appWrittenFrames - aaudioWrittenFrames;
+        if (diffFrames != 0) {
+            // This may periodically notify until resolved by flushFromFrame_l().
+            ALOGD("%s() race detection: aaudioWrittenFrames(%jd) != %jd "
+                  "trackWrittenFrames(%jd) + framesInStorage(%jd)",
+                  __func__, aaudioWrittenFrames, appWrittenFrames,
+                  trackWrittenFrames, framesInStorage);
+        } else {
+            ALOGV("%s() confirmed: aaudioWrittenFrames(%jd) == "
+                  "trackWrittenFrames(%jd) + framesInStorage(%jd)",
+                  __func__, appWrittenFrames, trackWrittenFrames, framesInStorage);
+
+        }
+    }
+    return AudioStreamLegacy::onMoreData(buffer);
+}
 
 void AudioStreamTrack::onNewIAudioTrack() {
     // Stream got rerouted so we disconnect.
@@ -418,6 +442,8 @@ aaudio_result_t AudioStreamTrack::requestFlush_l() {
     }
 
     setState(AAUDIO_STREAM_STATE_FLUSHING);
+    // Consider protection with mTransferMutex for getFramesWritten()
+    // which is omitted for now due to blocking write().
     incrementFramesRead(getFramesWritten() - getFramesRead());
     mAudioTrack->flush();
     mFramesRead.reset32(); // service reads frames, service position reset on flush
@@ -440,6 +466,97 @@ aaudio_result_t AudioStreamTrack::requestStop_l() {
     mAudioTrack->stop();
     mCallbackEnabled.store(false);
     return checkForDisconnectRequest(false);;
+}
+
+aaudio_result_t AudioStreamTrack::flushFromFrame_l(
+        AAudio_FlushFromAccuracy accuracy, int64_t* position) {
+    // Internally AudioTrack supports flushFromFrame on mixed and direct tracks
+    // for the client-server buffer, but we only allow offload at the moment.
+    if (getPerformanceMode() != AAUDIO_PERFORMANCE_MODE_POWER_SAVING_OFFLOADED) {
+        return AAUDIO_ERROR_UNIMPLEMENTED; // per spec.
+    }
+
+    if (accuracy != AAUDIO_FLUSH_FROM_ACCURACY_UNDEFINED &&
+            accuracy != AAUDIO_FLUSH_FROM_FRAME_ACCURATE) {
+        return AAUDIO_ERROR_ILLEGAL_ARGUMENT; // per spec.
+    }
+
+    if (!audio_is_linear_pcm(getFormat())) {
+        return AAUDIO_ERROR_UNIMPLEMENTED;  // per spec.
+    }
+
+    if (mAudioTrack.get() == nullptr) {
+        ALOGE("%s() no AudioTrack", __func__);
+        return AAUDIO_ERROR_INVALID_STATE;  // return code not documented, but consistent.
+    }
+
+    std::unique_lock<std::mutex> ul_entry(mTransferEntryMutex);
+    std::unique_lock ul(mTransferMutex, std::defer_lock);
+    while (!ul.try_lock()) {
+        mAudioTrack->interrupt();
+        usleep(1000);
+    }
+    ul_entry.unlock();
+
+    const int64_t aaudioWrittenFrames = getFramesWritten();
+    const int64_t trackWrittenFrames = mAudioTrack->getWrittenFramesCount();
+    const int64_t framesInStorage = mFixedBlockReader.getBytesInStorage() / getBytesPerFrame();
+    int64_t appWrittenFrames = trackWrittenFrames + framesInStorage;
+
+    // we have lots of data, use absolute reference as ground truth.
+    int64_t diffFrames = appWrittenFrames - aaudioWrittenFrames;
+    if (diffFrames != 0) {
+        // Correct any race sync skew encountered.
+        ALOGW("%s() race synchronization: aaudioWrittenFrames(%jd) != "
+                "trackWrittenFrames(%jd) + framesInStorage(%jd), adjusting to match",
+                __func__, appWrittenFrames, trackWrittenFrames, framesInStorage);
+        if (diffFrames > 0) {
+            mFramesWritten.increment(diffFrames);
+        } else {
+            mFramesWritten.decrementNonMonotonic(-diffFrames);
+        }
+    }
+
+    const int64_t trackRequestedPosition = std::clamp(*position, (int64_t) 0, appWrittenFrames);
+    if (accuracy == AAUDIO_FLUSH_FROM_FRAME_ACCURATE &&
+            trackRequestedPosition != *position) {
+        ALOGW("%s() accurate flush from %jd out of range, written %jd",
+                __func__, *position, appWrittenFrames);
+        return AAUDIO_ERROR_OUT_OF_RANGE;  // per spec.
+    }
+
+    int64_t trackActualPosition = trackRequestedPosition;
+
+    if (trackWrittenFrames <= trackRequestedPosition) {
+        // If the requested position is at or after the frames already written to AudioTrack,
+        // we can handle the flush entirely within FixedBlockReader.
+
+        const int64_t framesToDiscard = appWrittenFrames - trackRequestedPosition;
+        mFixedBlockReader.flushLastBytesInStorage(getBytesPerFrame() * framesToDiscard);
+    } else {
+        // We need to flush a downstream buffer.  Call into AudioTrack.
+
+        const android::media::audio::common::FlushFromFrameAccuracy androidAccuracy =
+                (accuracy == AAUDIO_FLUSH_FROM_FRAME_ACCURATE)
+                ? android::media::audio::common::FlushFromFrameAccuracy::EXACT
+                : android::media::audio::common::FlushFromFrameAccuracy::BEST_EFFORT;
+        status_t status = mAudioTrack->flushFromFrame(
+                androidAccuracy, trackRequestedPosition, &trackActualPosition);
+        if (status != OK) {
+            // Error should be logged by AudioTrack, so we don't log here.
+            // Return code may not conform to spec.  Fix only the out of range error.
+            if (status == BAD_VALUE && accuracy == AAUDIO_FLUSH_FROM_FRAME_ACCURATE) {
+                return AAUDIO_ERROR_OUT_OF_RANGE;
+            }
+            return AAudioConvert_androidToAAudioResult(status);
+        }
+        // Everything in FixedBlockReader is now invalid.
+        mFixedBlockReader.flush();
+    }
+
+    mFramesWritten.decrementNonMonotonic(appWrittenFrames - trackActualPosition);
+    *position = trackActualPosition;
+    return AAUDIO_OK;
 }
 
 aaudio_result_t AudioStreamTrack::processCommands() {
@@ -505,6 +622,10 @@ aaudio_result_t AudioStreamTrack::write(const void *buffer,
         return AAUDIO_ERROR_DISCONNECTED;
     }
 
+    std::unique_lock ul_entry(mTransferEntryMutex);
+    std::unique_lock ul(mTransferMutex);
+    ul_entry.unlock();
+
     // TODO add timeout to AudioTrack
     bool blocking = timeoutNanoseconds > 0;
     ssize_t bytesWritten = mAudioTrack->write(buffer, numBytes, blocking);
@@ -522,6 +643,7 @@ aaudio_result_t AudioStreamTrack::write(const void *buffer,
     }
     int32_t framesWritten = (int32_t)(bytesWritten / bytesPerFrame);
     incrementFramesWritten(framesWritten);
+    ul.unlock();
 
     result = updateStateMachine();
     if (result != AAUDIO_OK) {
@@ -719,6 +841,7 @@ void AudioStreamTrack::onStreamEnd() {
 }
 
 void AudioStreamTrack::maybeCallPresentationEndCallback() {
+    std::lock_guard<std::mutex> lock(mStreamMutex);
     if (mPresentationEndCallbackProc != nullptr) {
         pid_t expected = CALLBACK_THREAD_NONE;
         if (mPresentationEndCallbackThread.compare_exchange_strong(expected, gettid())) {

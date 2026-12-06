@@ -14,15 +14,12 @@ cc_library {
     srcs: ["ParameterManagerWrapper.cpp"],
     cflags: [
         "-DENABLE_CAP_AIDL_HYBRID_MODE",
-        "-Wall",
-        "-Werror",
-        "-Wextra",
     ] + select(release_flag("RELEASE_HARDWARE_AUDIO_USE_CAP_AIDL"), {
         true: [],
         default: ["-DDISABLE_CAP_AIDL"],
     }),
     header_libs: [
-        "libaudiofoundation_headers",
+        "libaudiofoundation_headers_system",
         "libaudiopolicycapengine_config_headers",
         "libaudiopolicycommon",
         "libbase_headers",

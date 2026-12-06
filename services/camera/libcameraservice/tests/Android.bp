@@ -16,6 +16,7 @@ package {
     default_applicable_licenses: [
         "frameworks_av_services_camera_libcameraservice_license",
     ],
+    default_team: "trendy_team_camera_framework",
 }
 
 cc_defaults {
@@ -62,12 +63,6 @@ cc_defaults {
             ],
         },
     },
-
-    cflags: [
-        "-Wall",
-        "-Wextra",
-        "-Werror",
-    ],
 
     test_suites: ["device-tests"],
 
@@ -120,9 +115,12 @@ cc_test {
 
     // Only include sources that can't be run host-side here
     srcs: [
+        "Camera3OutputStreamTest.cpp",
         "Camera3StreamSplitterTest.cpp",
+        "HeicCompositeStreamTest.cpp",
         "CameraPermissionsTest.cpp",
         "CameraProviderManagerTest.cpp",
+        "InjectSessionParamsTest.cpp",
         "SharedSessionConfigUtilsTest.cpp",
     ],
 

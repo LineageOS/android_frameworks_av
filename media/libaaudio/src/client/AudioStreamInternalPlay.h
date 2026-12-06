@@ -170,6 +170,7 @@ private:
     aaudio_result_t drainStream_l(int64_t wakeUpNanos, DrainType drainType) REQUIRES(mStreamMutex);
     aaudio_result_t activateStream_l() REQUIRES(mStreamMutex);
     aaudio_result_t drainStream(DrainType drainType) EXCLUDES(mStreamMutex);
+    aaudio_result_t drainAllData_l() REQUIRES(mStreamMutex);
 
     bool mOffloadEosPending GUARDED_BY(mStreamMutex){false};
     std::condition_variable mStreamEndCV;
@@ -181,8 +182,10 @@ private:
 
     static constexpr int32_t kOffloadSafeMarginMs = 1000;
     static constexpr int32_t kOffloadFlushFromSafeMarginMs = 100;
+    static constexpr int32_t kOffloadDrainAllMarginMs = 100;
     int32_t mOffloadSafeMarginInFrames = 0;
     int32_t mOffloadFlushFromSafeMarginInFrames = 0;
+    int32_t mOffloadDrainAllMarginInFrames = 0;
     std::condition_variable mCallbackCV;
     bool mDraining GUARDED_BY(mStreamMutex){false};
     DrainType mDrainType GUARDED_BY(mStreamMutex){DrainType::DRAIN_ALL_DATA};

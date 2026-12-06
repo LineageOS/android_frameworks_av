@@ -254,7 +254,7 @@ status_t AidlCamera3SharedDevice::beginConfigure() {
             return INVALID_OPERATION;
         }
 
-        auto [consumer, surface] = BufferItemConsumer::create(AHARDWAREBUFFER_USAGE_CAMERA_READ);
+        auto [consumer, surface] = BufferItemConsumer::create(config.getUsage());
         mOpaqueConsumers.push_back(consumer);
         mSharedSurfaces.push_back(surface);
 
@@ -365,7 +365,7 @@ status_t AidlCamera3SharedDevice::removeSharedSurfaces(int streamId,
         return BAD_VALUE;
     }
 
-    res = updateStream(streamId, surfaces, outputInfo, removedSurfaceIds, false /*replaceEnabled*/,
+    res = updateStream(streamId, surfaces, outputInfo, removedSurfaceIds, true /*replaceEnabled*/,
             &outputMap);
     if (res != OK) {
         CLOGE("Stream %d failed to update stream (error %d %s) ",
@@ -465,9 +465,9 @@ status_t AidlCamera3SharedDevice::setSharedStreamingRequest(
     return err;
 }
 
-status_t AidlCamera3SharedDevice::clearSharedStreamingRequest(int64_t *lastFrameNumber) {
+status_t AidlCamera3SharedDevice::clearSharedStreamingRequest(
+        int clientPid, int64_t *lastFrameNumber) {
     Mutex::Autolock l(mSharedDeviceLock);
-    int clientPid = mAttributionAndPermissionUtils->getCallingPid();
     const sp<CaptureRequest> curRequest = getOngoingRepeatingRequestLocked();
     if (curRequest == nullptr) {
         CLOGE("No streaming ongoing");
@@ -609,13 +609,14 @@ void  AidlCamera3SharedDevice::notifyIdle(int64_t requestCount, int64_t resultEr
                                      bool deviceError,
                                      std::pair<int32_t, int32_t> mostRequestedFpsRange,
                                      const std::vector<hardware::CameraStreamStats>& stats,
-                                     int32_t errorState) {
+                                     int32_t errorState, int32_t nightModeIndicator,
+                                     int32_t aeMode) {
     Mutex::Autolock l(mSharedDeviceActiveLock);
     for (auto clientListener : mClientListeners) {
         sp<NotificationListener> listener =  clientListener.second.promote();
         if (listener != NULL) {
             listener->notifyIdle(requestCount, resultErrorCount, deviceError, mostRequestedFpsRange,
-                    stats, errorState);
+                    stats, errorState, nightModeIndicator, aeMode);
         }
     }
 }

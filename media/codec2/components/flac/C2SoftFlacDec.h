@@ -20,6 +20,8 @@
 #include <SimpleC2Component.h>
 #include <util/C2InterfaceHelper.h>
 
+#include <memory>
+
 #include "FLACDecoder.h"
 
 namespace android {
@@ -52,7 +54,7 @@ private:
     };
 
     std::shared_ptr<IntfImpl> mIntf;
-    FLACDecoder *mFLACDecoder;
+    std::unique_ptr<FLACDecoder> mFLACDecoder;
     FLAC__StreamMetadata_StreamInfo mStreamInfo;
     bool mSignalledError;
     bool mSignalledOutputEos;

@@ -18,6 +18,9 @@
 
 #include "VirtualCameraImageTransformingHandler.h"
 
+#include <android_companion_virtualdevice_flags.h>
+#include <libyuv.h>
+
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
@@ -37,6 +40,7 @@
 #include "util/EglFramebuffer.h"
 #include "util/EglProgram.h"
 #include "util/EglSurfaceTexture.h"
+#include "util/EglUtil.h"
 #include "util/JpegUtil.h"
 #include "util/Util.h"
 #include "utils/Errors.h"
@@ -61,6 +65,8 @@ namespace {
 
 using namespace std::chrono_literals;
 
+namespace flags = ::android::companion::virtualdevice::flags;
+
 static constexpr std::chrono::milliseconds kAcquireFenceTimeout = 500ms;
 static constexpr size_t kJpegThumbnailBufferSize = 32 * 1024;  // 32 KiB
 
@@ -77,32 +83,9 @@ bool isYuvFormat(const PixelFormat pixelFormat) {
   }
 }
 
-std::shared_ptr<EglFrameBuffer> allocateTemporaryFramebuffer(
-    EGLDisplay eglDisplay, const uint width, const int height) {
-  const AHardwareBuffer_Desc desc{.width = static_cast<uint32_t>(width),
-                                  .height = static_cast<uint32_t>(height),
-                                  .layers = 1,
-                                  .format = kHardwareBufferFormat,
-                                  .usage = kHardwareBufferUsage,
-                                  .rfu0 = 0,
-                                  .rfu1 = 0};
-
-  AHardwareBuffer* hwBufferPtr;
-  int status = AHardwareBuffer_allocate(&desc, &hwBufferPtr);
-  if (status != NO_ERROR) {
-    ALOGE(
-        "%s: Failed to allocate hardware buffer for temporary framebuffer: %d",
-        __func__, status);
-    return nullptr;
-  }
-
-  return std::make_shared<EglFrameBuffer>(
-      eglDisplay,
-      std::shared_ptr<AHardwareBuffer>(hwBufferPtr, AHardwareBuffer_release));
-}
-
 std::vector<uint8_t> createExif(
-    Resolution imageSize, const CameraMetadata resultMetadata,
+    Resolution imageSize, const CameraMetadata& resultMetadata,
+    const RequestSettings& requestSettings,
     const std::vector<uint8_t>& compressedThumbnail = {}) {
   std::unique_ptr<ExifUtils> exifUtils(ExifUtils::create());
   exifUtils->initialize();
@@ -120,6 +103,33 @@ std::vector<uint8_t> createExif(
   exifUtils->setMake(VirtualCameraDevice::kDefaultMakeAndModel);
   exifUtils->setModel(VirtualCameraDevice::kDefaultMakeAndModel);
   exifUtils->setFlash(0);
+
+  // ExifUtils::setOrientation expects degrees (0, 90, 180, 270) as its parameter,
+  // not standard EXIF orientation values. It handles the mapping internally.
+  exifUtils->setOrientation(requestSettings.jpegOrientation);
+
+  if (requestSettings.gpsCoordinates.has_value()) {
+    const GpsCoordinates& gps = requestSettings.gpsCoordinates.value();
+    exifUtils->setGpsLatitude(gps.latitude);
+    exifUtils->setGpsLongitude(gps.longitude);
+    exifUtils->setGpsAltitude(gps.altitude);
+    exifUtils->setGpsProcessingMethod(gps.provider);
+    if (gps.timestamp.has_value()) {
+      // The ANDROID_JPEG_GPS_TIMESTAMP metadata key is already in seconds since
+      // epoch. We use it directly as std::time_t instead of dividing by 1000.
+      std::time_t gpsTime = static_cast<std::time_t>(gps.timestamp.value());
+      struct tm gpsTm;
+      if (gmtime_r(&gpsTime, &gpsTm) != nullptr) {
+        exifUtils->setGpsTimestamp(gpsTm);
+      }
+    }
+  }
+
+  std::time_t now_c = std::time(nullptr);
+  struct tm localTm;
+  if (localtime_r(&now_c, &localTm) != nullptr) {
+    exifUtils->setDateTime(localTm);
+  }
 
   std::vector<uint8_t> app1Data;
 
@@ -141,12 +151,66 @@ std::vector<uint8_t> createExif(
   return app1Data;
 }
 
+static ndk::ScopedAStatus convertRgbaToYuv(
+    std::shared_ptr<AHardwareBuffer> rgbaBuffer,
+    std::shared_ptr<AHardwareBuffer> yuvBuffer, int width, int height,
+    sp<Fence> fence = nullptr) {
+  PlanesLockGuard rgbaLock(rgbaBuffer, AHARDWAREBUFFER_USAGE_CPU_READ_OFTEN,
+                           nullptr);
+  YCbCrLockGuard yuvLock(yuvBuffer, AHARDWAREBUFFER_USAGE_CPU_WRITE_OFTEN,
+                         fence);
+
+  if (rgbaLock.getStatus() != OK || yuvLock.getStatus() != OK) {
+    ALOGE("%s: Failed to lock buffers for CPU conversion", __func__);
+    return cameraStatus(Status::INTERNAL_ERROR);
+  }
+
+  const uint8_t* src_rgba =
+      static_cast<const uint8_t*>((*rgbaLock).planes[0].data);
+  int src_stride_rgba = (*rgbaLock).planes[0].rowStride;
+  uint8_t* dst_y = static_cast<uint8_t*>((*yuvLock).y);
+  int dst_stride_y = (*yuvLock).ystride;
+  uint8_t* dst_cb = static_cast<uint8_t*>((*yuvLock).cb);
+  uint8_t* dst_cr = static_cast<uint8_t*>((*yuvLock).cr);
+  int dst_stride_uv = (*yuvLock).cstride;
+
+  const android_ycbcr& ycbr = *yuvLock;
+  if (ycbr.chroma_step == 1) {
+    ALOGV("CPU Fallback: Using libyuv::ABGRToJ420");
+    libyuv::ABGRToJ420(src_rgba, src_stride_rgba, dst_y, dst_stride_y, dst_cb,
+                       ycbr.cstride, dst_cr, ycbr.cstride, width, height);
+  } else {
+    // Round up the half width/height to correctly handle odd dimensions
+    // and prevent out-of-bounds writes by libyuv.
+    const int half_width = (width + 1) / 2;
+    const int half_height = (height + 1) / 2;
+    std::vector<uint8_t> tmp_u(half_width * half_height);
+    std::vector<uint8_t> tmp_v(half_width * half_height);
+    libyuv::ABGRToJ420(src_rgba, src_stride_rgba, dst_y, dst_stride_y,
+                       tmp_u.data(), half_width, tmp_v.data(), half_width,
+                       width, height);
+
+    if (dst_cb < dst_cr) {
+      ALOGV("CPU Fallback: Using libyuv::ABGRToJ420 + MergeUVPlane (NV12)");
+      libyuv::MergeUVPlane(tmp_u.data(), half_width, tmp_v.data(), half_width,
+                           dst_cb, dst_stride_uv, half_width, half_height);
+    } else {
+      ALOGV("CPU Fallback: Using libyuv::ABGRToJ420 + MergeUVPlane (NV21)");
+      libyuv::MergeUVPlane(tmp_v.data(), half_width, tmp_u.data(), half_width,
+                           dst_cr, dst_stride_uv, half_width, half_height);
+    }
+  }
+  return ndk::ScopedAStatus::ok();
+}
+
 }  // namespace
 
 VirtualCameraImageTransformingHandler::VirtualCameraImageTransformingHandler(
     VirtualCameraSessionContext& sessionContext, Resolution inputSurfaceSize,
     std::function<void(void)> frameReadyCallback)
-    : mSessionContext{sessionContext} {
+    : mSessionContext{sessionContext},
+      mUseCpuFallback(flags::virtual_camera_yuv_target_extension_fallback() &&
+                      !isYuvTargetExtensionSupported()) {
   mEglDisplayContext = std::make_unique<EglDisplayContext>();
   mEglTextureYuvProgram =
       std::make_unique<EglTextureProgram>(EglTextureProgram::TextureFormat::YUV);
@@ -186,6 +250,40 @@ sp<Surface> VirtualCameraImageTransformingHandler::getInputSurface() {
   return mEglSurfaceTexture->getSurface();
 }
 
+std::shared_ptr<EglFrameBuffer>
+VirtualCameraImageTransformingHandler::getRgbaFramebuffer(const int streamId) {
+  std::optional<Stream> stream = mSessionContext.getStreamConfig(streamId);
+  if (!stream.has_value()) {
+    return nullptr;
+  }
+
+  uint32_t width = stream->width;
+  uint32_t height = stream->height;
+  if (stream->format == PixelFormat::BLOB) {
+    Resolution res = roundTo2DctSize(Resolution(width, height));
+    width = res.width;
+    height = res.height;
+  }
+
+  auto it = mCachedRgbaFramebuffers.find(streamId);
+  if (it != mCachedRgbaFramebuffers.end()) {
+    if (it->second->getWidth() == width && it->second->getHeight() == height) {
+      return it->second;
+    }
+  }
+
+  std::shared_ptr<EglFrameBuffer> framebuffer = allocateEglFrameBuffer(
+      mEglDisplayContext->getEglDisplay(), width, height,
+      AHARDWAREBUFFER_FORMAT_R8G8B8A8_UNORM, kGpuFramebufferUsage);
+  if (framebuffer == nullptr) {
+    ALOGE("%s: Failed to allocate intermediate RGBA framebuffer", __func__);
+    return nullptr;
+  }
+
+  mCachedRgbaFramebuffers[streamId] = framebuffer;
+  return framebuffer;
+}
+
 ndk::ScopedAStatus VirtualCameraImageTransformingHandler::fillOutputBuffer(
     const RequestSettings& requestSettings,
     const CaptureRequestBuffer& requestBuffer, const Stream& halStreamConfig,
@@ -206,9 +304,20 @@ std::vector<uint8_t> VirtualCameraImageTransformingHandler::createThumbnail(
   ALOGV("%s: Creating thumbnail with size %d x %d, quality %d", __func__,
         resolution.width, resolution.height, quality);
   Resolution bufferSize = roundTo2DctSize(resolution);
-  std::shared_ptr<EglFrameBuffer> framebuffer = allocateTemporaryFramebuffer(
-      mEglDisplayContext->getEglDisplay(), bufferSize.width, bufferSize.height);
-  if (framebuffer == nullptr) {
+
+  uint32_t thumbnailFormat = mUseCpuFallback
+                                 ? AHARDWAREBUFFER_FORMAT_R8G8B8A8_UNORM
+                                 : AHARDWAREBUFFER_FORMAT_Y8Cb8Cr8_420;
+
+  if (!mCachedThumbnailFramebuffer ||
+      mCachedThumbnailFramebuffer->getWidth() != bufferSize.width ||
+      mCachedThumbnailFramebuffer->getHeight() != bufferSize.height) {
+    mCachedThumbnailFramebuffer = allocateEglFrameBuffer(
+        mEglDisplayContext->getEglDisplay(), bufferSize.width,
+        bufferSize.height, thumbnailFormat, kGpuFramebufferUsage);
+  }
+
+  if (!mCachedThumbnailFramebuffer) {
     ALOGE(
         "Failed to allocate temporary framebuffer for JPEG thumbnail "
         "compression");
@@ -217,7 +326,7 @@ std::vector<uint8_t> VirtualCameraImageTransformingHandler::createThumbnail(
 
   // TODO(b/324383963) Add support for letterboxing if the thumbnail sizes
   // doesn't correspond to input texture aspect ratio.
-  if (!renderIntoEglFramebuffer(*framebuffer, /*fence=*/nullptr,
+  if (!renderIntoEglFramebuffer(*mCachedThumbnailFramebuffer, /*fence=*/nullptr,
                                 Rect(resolution.width, resolution.height))
            .isOk()) {
     ALOGE(
@@ -226,16 +335,48 @@ std::vector<uint8_t> VirtualCameraImageTransformingHandler::createThumbnail(
     return {};
   }
 
+  std::shared_ptr<AHardwareBuffer> thumbnailBuffer =
+      mCachedThumbnailFramebuffer->getHardwareBuffer();
+
+  if (mUseCpuFallback) {
+    if (mCachedThumbnailYuvBuffer == nullptr || [&]() {
+          AHardwareBuffer_Desc desc;
+          AHardwareBuffer_describe(mCachedThumbnailYuvBuffer.get(), &desc);
+          return desc.width != static_cast<uint32_t>(bufferSize.width) ||
+                 desc.height != static_cast<uint32_t>(bufferSize.height);
+        }()) {
+      mCachedThumbnailYuvBuffer = allocateHardwareBuffer(
+          bufferSize.width, bufferSize.height,
+          AHARDWAREBUFFER_FORMAT_Y8Cb8Cr8_420, kCpuOnlyBufferUsage);
+    }
+
+    if (mCachedThumbnailYuvBuffer == nullptr) {
+      ALOGE(
+          "Failed to allocate temporary YUV buffer for JPEG thumbnail "
+          "compression fallback");
+      return {};
+    }
+
+    auto status =
+        convertRgbaToYuv(mCachedThumbnailFramebuffer->getHardwareBuffer(),
+                         mCachedThumbnailYuvBuffer, resolution.width,
+                         resolution.height, /*fence=*/nullptr);
+    if (!status.isOk()) {
+      return {};
+    }
+
+    thumbnailBuffer = mCachedThumbnailYuvBuffer;
+  }
+
   std::vector<uint8_t> compressedThumbnail;
   compressedThumbnail.resize(kJpegThumbnailBufferSize);
-  ALOGE("%s: Compressing thumbnail %d x %d", __func__, resolution.width,
+  ALOGD("%s: Compressing thumbnail %d x %d", __func__, resolution.width,
         resolution.height);
-  std::optional<size_t> compressedSize =
-      compressJpeg(resolution.width, resolution.height, quality,
-                   framebuffer->getHardwareBuffer(), {},
-                   compressedThumbnail.size(), compressedThumbnail.data());
+  std::optional<size_t> compressedSize = compressJpeg(
+      resolution.width, resolution.height, quality, thumbnailBuffer, {},
+      compressedThumbnail.size(), compressedThumbnail.data());
   if (!compressedSize.has_value()) {
-    ALOGE("%s: Failed to compress jpeg thumbnail", __func__);
+    ALOGW("%s: Failed to compress jpeg thumbnail", __func__);
     return {};
   }
   compressedThumbnail.resize(compressedSize.value());
@@ -247,12 +388,15 @@ VirtualCameraImageTransformingHandler::renderIntoBlobStreamBuffer(
     const RequestSettings& requestSettings,
     const CaptureRequestBuffer& requestBuffer,
     ::aidl::android::hardware::camera::device::CaptureResult& captureResult) {
+  const std::chrono::nanoseconds before =
+      std::chrono::duration_cast<std::chrono::nanoseconds>(
+          std::chrono::steady_clock::now().time_since_epoch());
   const int streamId = requestBuffer.getStreamId();
   const int bufferId = requestBuffer.getBufferId();
 
-  std::shared_ptr<AHardwareBuffer> hwBuffer =
+  std::shared_ptr<AHardwareBuffer> targetBuffer =
       mSessionContext.fetchHardwareBuffer(streamId, bufferId);
-  if (hwBuffer == nullptr) {
+  if (targetBuffer == nullptr) {
     ALOGE("%s: Failed to fetch hardware buffer %d for streamId %d", __func__,
           bufferId, streamId);
     return cameraStatus(Status::INTERNAL_ERROR);
@@ -275,39 +419,74 @@ VirtualCameraImageTransformingHandler::renderIntoBlobStreamBuffer(
   // size.
   Resolution bufferSize =
       roundTo2DctSize(Resolution(stream->width, stream->height));
-  std::shared_ptr<EglFrameBuffer> framebuffer = allocateTemporaryFramebuffer(
-      mEglDisplayContext->getEglDisplay(), bufferSize.width, bufferSize.height);
-  if (framebuffer == nullptr) {
-    ALOGE("Failed to allocate temporary framebuffer for JPEG compression");
-    return cameraStatus(Status::INTERNAL_ERROR);
+  std::shared_ptr<AHardwareBuffer> yuvBuffer;
+
+  if (mUseCpuFallback) {
+    // 1. Render to intermediate RGBA buffer
+    std::shared_ptr<EglFrameBuffer> rgbaFramebuffer =
+        getRgbaFramebuffer(streamId);
+    if (!rgbaFramebuffer) {
+      return cameraStatus(Status::INTERNAL_ERROR);
+    }
+    // Intermediate buffer doesn't need to wait for the target buffer's fence.
+    auto status = renderIntoEglFramebuffer(*rgbaFramebuffer, /*fence=*/nullptr,
+                                           Rect(stream->width, stream->height));
+    if (!status.isOk()) {
+      return status;
+    }
+
+    // 2. Reuse/allocate temporary YUV buffer for compression
+    yuvBuffer = mSessionContext.fetchOrCreateYuvHardwareBuffer(
+        streamId, bufferSize.width, bufferSize.height);
+    if (!yuvBuffer) {
+      return cameraStatus(Status::INTERNAL_ERROR);
+    }
+
+    // 3. Convert RGBA to YUV
+    auto convertStatus =
+        convertRgbaToYuv(rgbaFramebuffer->getHardwareBuffer(), yuvBuffer,
+                         stream->width, stream->height);
+    if (!convertStatus.isOk()) {
+      return convertStatus;
+    }
+  } else {
+    // Direct YUV rendering for BLOB/JPEG (needs intermediate YUV for compression)
+    std::shared_ptr<EglFrameBuffer> framebuffer =
+        mSessionContext.fetchOrCreateYuvFramebuffer(
+            mEglDisplayContext->getEglDisplay(), streamId, bufferSize.width,
+            bufferSize.height);
+    if (!framebuffer) {
+      return cameraStatus(Status::INTERNAL_ERROR);
+    }
+    // Direct rendering to intermediate buffer also doesn't need the target fence yet.
+    auto status = renderIntoEglFramebuffer(*framebuffer, /*fence=*/nullptr,
+                                           Rect(stream->width, stream->height));
+    if (!status.isOk()) {
+      return status;
+    }
+    yuvBuffer = framebuffer->getHardwareBuffer();
   }
 
-  // Render into temporary framebuffer.
-  ndk::ScopedAStatus status = renderIntoEglFramebuffer(
-      *framebuffer, /*fence=*/nullptr, Rect(stream->width, stream->height));
-  if (!status.isOk()) {
-    ALOGE("Failed to render input texture into temporary framebuffer");
-    return status;
-  }
-
-  PlanesLockGuard planesLock(hwBuffer, AHARDWAREBUFFER_USAGE_CPU_WRITE_OFTEN,
+  // 4. Compress to JPEG
+  // Wait for the acquisition fence of the target buffer before writing to it.
+  PlanesLockGuard planesLock(targetBuffer, AHARDWAREBUFFER_USAGE_CPU_WRITE_OFTEN,
                              requestBuffer.getFence());
   if (planesLock.getStatus() != OK) {
     ALOGE("Failed to lock hwBuffer planes");
     return cameraStatus(Status::INTERNAL_ERROR);
   }
 
-  std::vector<uint8_t> app1ExifData = createExif(
-      Resolution(stream->width, stream->height), captureResult.result,
-      createThumbnail(requestSettings.thumbnailResolution,
-                      requestSettings.thumbnailJpegQuality));
+  std::vector<uint8_t> app1ExifData =
+      createExif(Resolution(stream->width, stream->height),
+                 captureResult.result, requestSettings,
+                 createThumbnail(requestSettings.thumbnailResolution,
+                                 requestSettings.thumbnailJpegQuality));
 
   unsigned long outBufferSize = stream->bufferSize - sizeof(CameraBlob);
   void* outBuffer = (*planesLock).planes[0].data;
-  std::optional<size_t> compressedSize = compressJpeg(
-      stream->width, stream->height, requestSettings.jpegQuality,
-      framebuffer->getHardwareBuffer(), app1ExifData, outBufferSize, outBuffer);
-
+  std::optional<size_t> compressedSize =
+      compressJpeg(stream->width, stream->height, requestSettings.jpegQuality,
+                   yuvBuffer, app1ExifData, outBufferSize, outBuffer);
   if (!compressedSize.has_value()) {
     ALOGE("%s: Failed to compress JPEG image", __func__);
     return cameraStatus(Status::INTERNAL_ERROR);
@@ -331,8 +510,12 @@ VirtualCameraImageTransformingHandler::renderIntoBlobStreamBuffer(
       (stream->bufferSize - sizeof(cameraBlob));
   memcpy(jpegStreamEndAddress, &cameraBlob, sizeof(cameraBlob));
 
-  ALOGV("%s: Successfully compressed JPEG image, resulting size %zu B",
-        __func__, compressedSize.value());
+  const std::chrono::nanoseconds after =
+      std::chrono::duration_cast<std::chrono::nanoseconds>(
+          std::chrono::steady_clock::now().time_since_epoch());
+
+  ALOGV("Rendering to buffer %d, stream %d took %lld ns", bufferId, streamId,
+        after.count() - before.count());
 
   return ndk::ScopedAStatus::ok();
 }
@@ -347,35 +530,68 @@ VirtualCameraImageTransformingHandler::renderIntoImageStreamBuffer(
   const int streamId = requestBuffer.getStreamId();
   const int bufferId = requestBuffer.getBufferId();
 
-  ALOGV("%s", __func__);
-
-  const std::chrono::nanoseconds before =
-      std::chrono::duration_cast<std::chrono::nanoseconds>(
-          std::chrono::steady_clock::now().time_since_epoch());
-
-  // Render test pattern using EGL.
-  std::shared_ptr<EglFrameBuffer> framebuffer =
-      mSessionContext.fetchOrCreateEglFramebuffer(
-          mEglDisplayContext->getEglDisplay(), streamId, bufferId);
-  if (framebuffer == nullptr) {
-    ALOGE(
-        "%s: Failed to get EGL framebuffer corresponding to buffer id "
-        "%d for streamId %d",
-        __func__, bufferId, streamId);
-    return cameraStatus(Status::ILLEGAL_ARGUMENT);
+  const std::optional<Stream> stream = mSessionContext.getStreamConfig(streamId);
+  if (!stream.has_value()) {
+    ALOGE("%s: Failed to get stream config for stream %d", __func__, streamId);
+    return cameraStatus(Status::INTERNAL_ERROR);
   }
 
-  ndk::ScopedAStatus status =
-      renderIntoEglFramebuffer(*framebuffer, requestBuffer.getFence());
+  // The CPU fallback pathway is only valid and safe for actual YUV-format
+  // streams. Restricting this fallback strictly to YUV formats prevents severe
+  // memory corruption or crashes if a new non-YUV format (such as depth or raw)
+  // is ever added or requested, as the fallback expects a YUV destination
+  // buffer. This already safely bypasses RGBA_8888 and IMPLEMENTATION_DEFINED
+  // (which bypass CPU conversions).
+  if (mUseCpuFallback && isYuvFormat(stream->format)) {
+    ALOGV("%s: CPU Fallback Path", __func__);
+    std::shared_ptr<EglFrameBuffer> framebuffer = getRgbaFramebuffer(streamId);
+    if (!framebuffer) {
+      ALOGE("%s: Failed to get RGBA framebuffer corresponding for streamId %d",
+            __func__, streamId);
+      return cameraStatus(Status::INTERNAL_ERROR);
+    }
 
-  const std::chrono::nanoseconds after =
-      std::chrono::duration_cast<std::chrono::nanoseconds>(
-          std::chrono::steady_clock::now().time_since_epoch());
+    // Wait for intermediate buffer readiness (if any), but not for the target
+    // buffer's fence yet.
+    ndk::ScopedAStatus status =
+        renderIntoEglFramebuffer(*framebuffer, /*fence=*/nullptr);
+    if (!status.isOk()) {
+      return status;
+    }
 
-  ALOGV("Rendering to buffer %d, stream %d took %lld ns", bufferId, streamId,
-        after.count() - before.count());
+    std::shared_ptr<AHardwareBuffer> targetBuffer =
+        mSessionContext.fetchHardwareBuffer(streamId, bufferId);
+    if (!targetBuffer) {
+      ALOGE(
+          "%s: Failed to get a hardware buffer corresponding to buffer id "
+          "%d for streamId %d",
+          __func__, bufferId, streamId);
+      return cameraStatus(Status::INTERNAL_ERROR);
+    }
 
-  return ndk::ScopedAStatus::ok();
+    // Pass the acquisition fence of the target buffer to convertRgbaToYuv.
+    ndk::ScopedAStatus convertStatus = convertRgbaToYuv(
+        framebuffer->getHardwareBuffer(), targetBuffer, framebuffer->getWidth(),
+        framebuffer->getHeight(), requestBuffer.getFence());
+    if (!convertStatus.isOk()) {
+      return convertStatus;
+    }
+    return ndk::ScopedAStatus::ok();
+  } else {
+    ALOGV("GPU Fast Path: Direct rendering (YUV or RGB)");
+    // Direct rendering - reuse EGL framebuffer from session context
+    std::shared_ptr<EglFrameBuffer> framebuffer =
+        mSessionContext.fetchOrCreateEglFramebuffer(
+            mEglDisplayContext->getEglDisplay(), streamId, bufferId);
+    if (!framebuffer) {
+      ALOGE(
+          "%s: Failed to get EGL framebuffer corresponding to buffer id "
+          "%d for streamId %d",
+          __func__, bufferId, streamId);
+      return cameraStatus(Status::INTERNAL_ERROR);
+    }
+    return renderIntoEglFramebuffer(*framebuffer, requestBuffer.getFence());
+  }
 }
 
 ndk::ScopedAStatus VirtualCameraImageTransformingHandler::renderIntoEglFramebuffer(

@@ -56,6 +56,8 @@ class Camera3IOStreamBase :
 
     virtual void     dump(int fd, const Vector<String16> &args);
 
+    void             logActiveIdleState() override;
+
     int              getMaxTotalBuffers() const { return mTotalBufferCount; }
   protected:
     size_t            mTotalBufferCount;

@@ -1,7 +1,6 @@
 ## Media team top-level OWNERS, bug component: 1344
 ## Only contact for camera changes as a fallback
 jmtrivi@google.com
-elaurent@google.com
 lajos@google.com
 
 # go/android-fwk-media-solutions for info on areas of ownership.
@@ -13,5 +12,4 @@ etalvala@google.com
 shuzhenwang@google.com
 
 # mainline related
-per-file MainlineFiles.cfg=essick@google.com
-per-file MainlineFiles.cfg=file:/media/janitors/reliability_mainline_OWNERS
+per-file MainlineFiles.cfg=file:/media/janitors/media_mainline_OWNERS

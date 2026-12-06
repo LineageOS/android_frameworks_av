@@ -19,12 +19,15 @@
 #ifndef KEEP_THREADS_ACTIVE
 #define KEEP_THREADS_ACTIVE 0
 #endif
+#include <android-base/properties.h>
+#include <android_media_swcodec_flags.h>
 #include <log/log.h>
 
 #include <media/stagefright/foundation/MediaDefs.h>
 
 #include <C2Debug.h>
 #include <C2PlatformSupport.h>
+#include <Codec2CommonUtils.h>
 #include <Codec2Mapper.h>
 #include <SimpleC2Interface.h>
 
@@ -78,14 +81,28 @@ public:
                 .withSetter(SizeSetter)
                 .build());
 
+        std::vector<uint32_t> profiles = {C2Config::PROFILE_HEVC_MAIN,
+                                          C2Config::PROFILE_HEVC_MAIN_STILL};
+        if (android::media::swcodec::flags::hevc_400()) {
+            profiles.push_back(C2Config::PROFILE_HEVC_MONO);
+        }
+
+        if (isAtLeast37()) {
+            bool enable422 = android::media::swcodec::flags::hevc_422() &&
+                    android::base::GetBoolProperty("ro.media.swcodec.hevc.allow_444", false);
+            bool enable444 = android::media::swcodec::flags::hevc_444() &&
+                    android::base::GetBoolProperty("ro.media.swcodec.hevc.allow_444", false);
+            if (enable422 || enable444) {
+                profiles.push_back(C2Config::PROFILE_HEVC_MAIN_444);
+            }
+        }
+
         addParameter(
                 DefineParam(mProfileLevel, C2_PARAMKEY_PROFILE_LEVEL)
                 .withDefault(new C2StreamProfileLevelInfo::input(0u,
                         C2Config::PROFILE_HEVC_MAIN, C2Config::LEVEL_HEVC_MAIN_5_1))
                 .withFields({
-                    C2F(mProfileLevel, profile).oneOf({
-                            C2Config::PROFILE_HEVC_MAIN,
-                            C2Config::PROFILE_HEVC_MAIN_STILL}),
+                    C2F(mProfileLevel, profile).oneOf(profiles),
                     C2F(mProfileLevel, level).oneOf({
                             C2Config::LEVEL_HEVC_MAIN_1,
                             C2Config::LEVEL_HEVC_MAIN_2, C2Config::LEVEL_HEVC_MAIN_2_1,
@@ -418,6 +435,18 @@ status_t C2SoftHevcDec::createDecoder() {
 
     s_create_ip.s_ivd_create_ip_t.u4_size = sizeof(ivdext_create_ip_t);
     s_create_ip.u4_keep_threads_active = KEEP_THREADS_ACTIVE;
+    s_create_ip.u4_enable_yuv_formats = 0;
+    if (android::media::swcodec::flags::hevc_400()) {
+        s_create_ip.u4_enable_yuv_formats |= (1 << CHROMA_FMT_IDC_MONOCHROME);
+    }
+    if (android::media::swcodec::flags::hevc_422() && isAtLeast37() &&
+            android::base::GetBoolProperty("ro.media.swcodec.hevc.allow_444", false)) {
+        s_create_ip.u4_enable_yuv_formats |= (1 << CHROMA_FMT_IDC_YUV422);
+    }
+    if (android::media::swcodec::flags::hevc_444() && isAtLeast37() &&
+            android::base::GetBoolProperty("ro.media.swcodec.hevc.allow_444", false)) {
+        s_create_ip.u4_enable_yuv_formats |= (1 << CHROMA_FMT_IDC_YUV444);
+    }
     s_create_ip.s_ivd_create_ip_t.e_cmd = IVD_CMD_CREATE;
     s_create_ip.s_ivd_create_ip_t.u4_share_disp_buf = 0;
     s_create_ip.s_ivd_create_ip_t.e_output_format = mIvColorformat;

@@ -20,6 +20,7 @@
 #include <android/media/BnAudioPolicyService.h>
 #include <android/media/GetSpatializerResponse.h>
 #include <android-base/thread_annotations.h>
+#include <android-base/unique_fd.h>
 #include <audio_utils/mutex.h>
 #include <com/android/media/permission/INativePermissionController.h>
 #include <cutils/misc.h>
@@ -168,6 +169,7 @@ public:
                                         int32_t* _aidl_return) override;
     binder::Status getDevicesForAttributes(const AudioAttributes& attr,
             int32_t uid, bool forVolume, std::vector<AudioDevice>* _aidl_return) override;
+    binder::Status getRoutingCache(::android::os::ParcelFileDescriptor* _aidl_return) override;
     binder::Status getOutputForEffect(const media::EffectDescriptor& desc,
                                       int32_t* _aidl_return) override;
     binder::Status registerEffect(const media::EffectDescriptor& desc, int32_t io, int32_t strategy,
@@ -420,8 +422,8 @@ public:
                                               int delayMs);
 
     void removeNotificationClient(uid_t uid, pid_t pid);
-    void onAudioPortListUpdate();
-    void doOnAudioPortListUpdate();
+    void onAudioPortListUpdate(audio_port_type_t type);
+    void doOnAudioPortListUpdate(audio_port_type_t type);
     void onAudioPatchListUpdate();
     void doOnAudioPatchListUpdate();
 
@@ -461,7 +463,6 @@ public:
      */
     void onCheckSpatializer() override;
     void onCheckSpatializer_l() REQUIRES(mMutex);
-    void maybeCheckSpatializer_l() REQUIRES(mMutex);
     void doOnCheckSpatializer();
 
     void onUpdateActiveSpatializerTracks_l() REQUIRES(mMutex);
@@ -537,10 +538,7 @@ private:
     // receiving empty buffers while active.
     class UidPolicy : public BnUidObserver, public virtual IBinder::DeathRecipient {
     public:
-        explicit UidPolicy(wp<AudioPolicyService> service)
-                : mService(service), mObserverRegistered(false),
-                  mCurrentImeUid(0),
-                  mRttEnabled(false) {}
+        explicit UidPolicy(wp<AudioPolicyService> service);
 
         void registerSelf();
         void unregisterSelf();
@@ -600,8 +598,7 @@ private:
     // sensor privacy is disabled active apps will receive the expected data when recording.
     class SensorPrivacyPolicy : public hardware::BnSensorPrivacyListener {
         public:
-            explicit SensorPrivacyPolicy(wp<AudioPolicyService> service)
-                    : mService(service) {}
+            explicit SensorPrivacyPolicy(wp<AudioPolicyService> service);
 
             void registerSelf();
             void unregisterSelf();
@@ -679,7 +676,7 @@ private:
                                                         int delayMs);
                     status_t    releaseAudioPatchCommand(audio_patch_handle_t handle,
                                                          int delayMs);
-                    void        updateAudioPortListCommand();
+                    void        updateAudioPortListCommand(audio_port_type_t type);
                     void        updateAudioPatchListCommand();
                     void        changeAudioVolumeGroupCommand(volume_group_t group, int flags);
                     status_t    setAudioPortConfigCommand(const struct audio_port_config *config,
@@ -831,6 +828,11 @@ private:
             bool mSuspended;
         };
 
+        class AudioPortListData : public AudioCommandData {
+        public:
+            audio_port_type_t mType;
+        };
+
         mutable audio_utils::mutex mMutex{audio_utils::MutexOrder::kCommandThread_Mutex};
         audio_utils::condition_variable mWaitWorkCV;
         Vector < sp<AudioCommand> > mAudioCommands; // list of pending commands
@@ -946,7 +948,7 @@ private:
         /* Set audio port configuration */
         virtual status_t setAudioPortConfig(const struct audio_port_config *config, int delayMs);
 
-        virtual void onAudioPortListUpdate();
+        virtual void onAudioPortListUpdate(audio_port_type_t type);
         virtual void onAudioPatchListUpdate();
         virtual void onDynamicPolicyMixStateUpdate(String8 regId, int32_t state);
         virtual void onRecordingConfigurationUpdate(int event,
@@ -1009,7 +1011,7 @@ private:
                                                 uid_t uid, pid_t pid);
         virtual             ~NotificationClient();
 
-                            void      onAudioPortListUpdate();
+                            void      onAudioPortListUpdate(audio_port_type_t type);
                             void      onAudioPatchListUpdate();
                             void      onDynamicPolicyMixStateUpdate(const String8& regId,
                                                                     int32_t state);
@@ -1143,6 +1145,7 @@ private:
     sp<AudioCommandThread> mAudioCommandThread;     // audio commands thread
     sp<AudioCommandThread> mOutputCommandThread;    // process stop and release output
     AudioPolicyInterface *mAudioPolicyManager;
+    ::android::base::unique_fd mRoutingCacheFd;
     AudioPolicyClient *mAudioPolicyClient;
     std::vector<audio_usage_t> mSupportedSystemUsages;
 

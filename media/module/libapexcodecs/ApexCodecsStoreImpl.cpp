@@ -30,7 +30,10 @@
 #ifdef ENABLE_APEX_CODECS
 #include <android/api-level.h>
 #include <util/C2InterfaceHelper.h>
+
 #include "C2ApexAacDec.h"
+#include "C2ApexFlacDec.h"
+#include "C2ApexMp3Dec.h"
 
 #ifdef __aarch64__
 #include "C2ApexOpusDec.h"
@@ -107,19 +110,23 @@ private:
 
     static std::map<std::string, ComponentDesc> BuildCodecs() {
         std::map<std::string, ComponentDesc> codecs;
+        if (GetApiLevel() >= 37) {
 #ifdef __aarch64__
-        if (android::media::swcodec::flags::opus_inproc_software_decoder()) {
-            static bool sIs64bitOnly = []() {
-                return ::android::base::GetProperty("ro.product.cpu.abilist32", "").empty();
-            }();
-            if (GetApiLevel() >= 37 && sIs64bitOnly ) {
-                AddCodec<C2ApexOpusDec>(&codecs);
+            if (android::media::swcodec::flags::opus_inproc_software_decoder()) {
+                static bool sIs64bitOnly = []() {
+                    return ::android::base::GetProperty("ro.product.cpu.abilist32", "").empty();
+                }();
+                if (sIs64bitOnly) {
+                    AddCodec<C2ApexOpusDec>(&codecs);
+                }
             }
-        }
 #endif
-        if (android::media::swcodec::flags::rust_aac_software_decoder()) {
-            if (GetApiLevel() >= 37) {
-                AddCodec<C2ApexAacDec>(&codecs);
+            AddCodec<C2ApexAacDec>(&codecs);
+            if (android::media::swcodec::flags::flac_inproc_software_decoder()) {
+                AddCodec<C2ApexFlacDec>(&codecs);
+            }
+            if (android::media::swcodec::flags::mp3_inproc_software_decoder()) {
+                AddCodec<C2ApexMp3Dec>(&codecs);
             }
         }
         std::erase_if(codecs, [](const auto &pair) {

@@ -83,6 +83,8 @@ Camera2Client::Camera2Client(
     mRotateAndCropMode = ANDROID_SCALER_ROTATE_AND_CROP_NONE;
     mRotateAndCropIsSupported = false;
     mRotateAndCropPreviewTransform = 0;
+    mPreviewViewSurfaceID = 0;
+    mVideoSurfaceID = 0;
 
     SharedParameters::Lock l(mParameters);
     l.mParameters.state = Parameters::DISCONNECTED;
@@ -519,7 +521,9 @@ binder::Status Camera2Client::disconnect() {
 
     int32_t closeLatencyMs = ns2ms(systemTime() - startTime);
     mCameraServiceProxyWrapper->logClose(mCameraIdStr, closeLatencyMs, hasDeviceError,
-        deviceErrorState);
+        deviceErrorState,
+        0 /*nightModeIndicator*/,
+        -1 /*aeMode*/);
 
     return res;
 }
@@ -590,14 +594,13 @@ status_t Camera2Client::unlock() {
     return EBUSY;
 }
 
-status_t Camera2Client::setPreviewTarget(const sp<SurfaceType>& target) {
+status_t Camera2Client::setPreviewTarget(const sp<Surface>& target) {
     ATRACE_CALL();
     ALOGV("%s: E", __FUNCTION__);
     Mutex::Autolock icl(mBinderSerializationLock);
     status_t res;
     if ((res = checkPid(__FUNCTION__)) != OK) return res;
 
-#if WB_LIBCAMERASERVICE_WITH_DEPENDENCIES
     sp<Surface> surface;
     view::Surface viewSurface;
     if (target != nullptr) {
@@ -608,21 +611,8 @@ status_t Camera2Client::setPreviewTarget(const sp<SurfaceType>& target) {
         viewSurface = view::Surface::fromSurface(surface);
     }
     return setPreviewWindowL(viewSurface, surface);
-#else
-    sp<IBinder> binder;
-    sp<Surface> window;
-    if (target != 0) {
-        binder = IInterface::asBinder(target);
-        // Using controlledByApp flag to ensure that the buffer queue remains in
-        // async mode for the old camera API, where many applications depend
-        // on that behavior.
-        window = new Surface(target, /*controlledByApp*/ true);
-    }
-    return setPreviewWindowL(binder, window);
-#endif
 }
 
-#if WB_LIBCAMERASERVICE_WITH_DEPENDENCIES
 status_t Camera2Client::setPreviewWindowL(const view::Surface& viewSurface,
                                           const sp<Surface>& window) {
     ATRACE_CALL();
@@ -642,18 +632,6 @@ status_t Camera2Client::setPreviewWindowL(const view::Surface& viewSurface,
         ALOGV("%s: Camera %d: New window is same as old window", __FUNCTION__, mCameraId);
         return NO_ERROR;
     }
-#else
-status_t Camera2Client::setPreviewWindowL(const sp<IBinder>& binder,
-        const sp<Surface>& window) {
-    ATRACE_CALL();
-    status_t res;
-
-    if (binder == mPreviewSurface) {
-        ALOGV("%s: Camera %d: New window is same as old window",
-                __FUNCTION__, mCameraId);
-        return NO_ERROR;
-    }
-#endif
 
     Parameters::State state;
     {
@@ -684,11 +662,7 @@ status_t Camera2Client::setPreviewWindowL(const sp<IBinder>& binder,
             break;
     }
 
-#if WB_LIBCAMERASERVICE_WITH_DEPENDENCIES
     mPreviewViewSurfaceID = viewSurfaceID;
-#else
-    mPreviewSurface = binder;
-#endif
 
     res = mStreamingProcessor->setPreviewWindow(window);
     if (res != OK) {
@@ -765,21 +739,14 @@ void Camera2Client::setPreviewCallbackFlagL(Parameters &params, int flag) {
     }
 }
 
-status_t Camera2Client::setPreviewCallbackTarget(const sp<SurfaceType>& target) {
+status_t Camera2Client::setPreviewCallbackTarget(const sp<Surface>& target) {
     ATRACE_CALL();
     ALOGV("%s: E", __FUNCTION__);
     Mutex::Autolock icl(mBinderSerializationLock);
     status_t res;
     if ((res = checkPid(__FUNCTION__)) != OK) return res;
 
-#if WB_LIBCAMERASERVICE_WITH_DEPENDENCIES
     sp<Surface> window = target;
-#else
-    sp<Surface> window;
-    if (target != 0) {
-        window = new Surface(target);
-    }
-#endif
 
     res = mCallbackProcessor->setCallbackWindow(window);
     if (res != OK) {
@@ -2313,14 +2280,13 @@ status_t Camera2Client::overrideVideoSnapshotSize(Parameters &params) {
     return res;
 }
 
-status_t Camera2Client::setVideoTarget(const sp<SurfaceType>& target) {
+status_t Camera2Client::setVideoTarget(const sp<Surface>& target) {
     ATRACE_CALL();
     ALOGV("%s: E", __FUNCTION__);
     Mutex::Autolock icl(mBinderSerializationLock);
     status_t res;
     if ( (res = checkPid(__FUNCTION__) ) != OK) return res;
 
-#if WB_LIBCAMERASERVICE_WITH_DEPENDENCIES
     uint64_t videoSurfaceID;
     res = target->getUniqueId(&videoSurfaceID);
     if (res != OK) {
@@ -2332,14 +2298,6 @@ status_t Camera2Client::setVideoTarget(const sp<SurfaceType>& target) {
               mCameraId);
         return NO_ERROR;
     }
-#else
-    sp<IBinder> binder = IInterface::asBinder(target);
-    if (binder == mVideoSurface) {
-        ALOGV("%s: Camera %d: New video window is same as old video window",
-                __FUNCTION__, mCameraId);
-        return NO_ERROR;
-    }
-#endif
 
     sp<Surface> window;
     int format;
@@ -2349,11 +2307,7 @@ status_t Camera2Client::setVideoTarget(const sp<SurfaceType>& target) {
         // Using controlledByApp flag to ensure that the buffer queue remains in
         // async mode for the old camera API, where many applications depend
         // on that behavior.
-#if WB_LIBCAMERASERVICE_WITH_DEPENDENCIES
         window = new Surface(target->getIGraphicBufferProducer(), /*controlledByApp*/ true);
-#else
-        window = new Surface(target, /*controlledByApp*/ true);
-#endif
 
         ANativeWindow *anw = window.get();
 
@@ -2392,11 +2346,7 @@ status_t Camera2Client::setVideoTarget(const sp<SurfaceType>& target) {
             return INVALID_OPERATION;
     }
 
-#if WB_LIBCAMERASERVICE_WITH_DEPENDENCIES
     mVideoSurfaceID = videoSurfaceID;
-#else
-    mVideoSurface = binder;
-#endif
     res = mStreamingProcessor->setRecordingWindow(window);
     if (res != OK) {
         ALOGE("%s: Unable to set new recording window: %s (%d)",

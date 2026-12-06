@@ -38,6 +38,26 @@ public:
 
     int32_t readFromStorage(uint8_t *buffer, int32_t numBytes);
 
+    int32_t getBytesInStorage() const {
+        return (mAvailable > mPosition) ? (mAvailable - mPosition) : 0;
+    }
+
+    /**
+     * Discard the specified number of bytes from the internal storage
+     * that would be considered the most recent written data (and thus
+     * the final data to be read from the storage).
+     *
+     * @param bytes number of bytes to discard.
+     */
+    void flushLastBytesInStorage(int32_t bytes) {
+        if (bytes <= 0) return;
+        const int32_t bytesInStorage = getBytesInStorage();
+        if (bytes > bytesInStorage) {
+            bytes = bytesInStorage;
+        }
+        mAvailable -= bytes;
+    }
+
     /**
      * Read into a variable sized block.
      */

@@ -46,7 +46,6 @@ class Texture;
 namespace gl {
 
 class GLImage;
-class BlurFilter;
 
 class GLESRenderEngine : public impl::RenderEngine {
 public:
@@ -256,9 +255,6 @@ private:
     // fence that doesn't exist.
     bool mPriorResourcesCleaned = true;
 
-    // Blur effect processor, only instantiated when a layer requests it.
-    BlurFilter* mBlurFilter = nullptr;
-
     class FlushTracer {
     public:
         FlushTracer(GLESRenderEngine* engine);
@@ -283,8 +279,6 @@ private:
     friend class FlushTracer;
     friend class ImageManager;
     friend class GLFramebuffer;
-    friend class BlurFilter;
-    friend class GenericProgram;
     std::unique_ptr<FlushTracer> mFlushTracer;
     std::unique_ptr<ImageManager> mImageManager = std::make_unique<ImageManager>(this);
 };

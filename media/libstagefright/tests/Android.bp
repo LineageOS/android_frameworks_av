@@ -70,11 +70,6 @@ cc_test {
         "libutils",
         "liblog",
     ],
-
-    cflags: [
-        "-Werror",
-        "-Wall",
-    ],
 }
 
 cc_test {
@@ -88,11 +83,6 @@ cc_test {
         "libutils",
         "liblog",
     ],
-
-    cflags: [
-        "-Werror",
-        "-Wall",
-    ],
 }
 
 cc_test {
@@ -104,10 +94,4 @@ cc_test {
         "liblog",
         "libstagefright",
     ],
-
-    cflags: [
-        "-Werror",
-        "-Wall",
-    ],
-
 }

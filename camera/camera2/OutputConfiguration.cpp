@@ -37,7 +37,7 @@ const int OutputConfiguration::INVALID_ROTATION = -1;
 const int OutputConfiguration::ROTATION_0 = 0;
 const int OutputConfiguration::INVALID_SET_ID = -1;
 
-const std::vector<ParcelableSurfaceType>& OutputConfiguration::getSurfaces() const {
+const std::vector<view::Surface>& OutputConfiguration::getSurfaces() const {
     return mSurfaces;
 }
 
@@ -101,10 +101,7 @@ int OutputConfiguration::getMirrorMode() const {
     return mMirrorMode;
 }
 
-int OutputConfiguration::getMirrorMode(ParcelableSurfaceType surface) const {
-    if (!flags::mirror_mode_shared_surfaces()) {
-        return mMirrorMode;
-    }
+int OutputConfiguration::getMirrorMode(view::Surface surface) const {
 
     if (mSurfaces.size() != mMirrorModeForProducers.size()) {
         ALOGE("%s: mSurfaces size doesn't match mMirrorModeForProducers: %zu vs %zu",
@@ -345,19 +342,13 @@ status_t OutputConfiguration::readFromParcel(const android::Parcel* parcel) {
     mMirrorModeForProducers = std::move(mirrorModeForProducers);
     mUseReadoutTimestamp = useReadoutTimestamp != 0;
     for (auto& surface : surfaceShims) {
-#if WB_LIBCAMERASERVICE_WITH_DEPENDENCIES
         IF_ALOGV() {
             uint64_t bufferID;
             surface.getUniqueId(&bufferID);
             ALOGV("%s: OutputConfiguration: %" PRIu64 ", name %s", __FUNCTION__,
                     bufferID, toString8(surface.name).c_str());
         }
-#else
-        ALOGV("%s: OutputConfiguration: %p, name %s", __FUNCTION__,
-                surface.graphicBufferProducer.get(),
-                toString8(surface.name).c_str());
-#endif
-        mSurfaces.push_back(flagtools::toParcelableSurfaceType(surface));
+        mSurfaces.push_back(surface);
     }
 
     mSensorPixelModesUsed = std::move(sensorPixelModesUsed);
@@ -384,7 +375,10 @@ void OutputConfiguration::inferSurfaceProperties() {
         return;
     }
 
-#if WB_LIBCAMERASERVICE_WITH_DEPENDENCIES
+    if (mSurfaces[0].graphicBufferProducer.get() == nullptr) {
+        ALOGE("%s: Invalid graphic buffer producer!", __FUNCTION__);
+        return;
+    }
     if (mSurfaces[0].graphicBufferProducer->query(NATIVE_WINDOW_FORMAT, &mFormat) != OK) {
         ALOGE("%s: NATIVE_WINDOW_FORMAT query failed", __FUNCTION__);
     }
@@ -398,23 +392,9 @@ void OutputConfiguration::inferSurfaceProperties() {
     if (mSurfaces[0].graphicBufferProducer->query(NATIVE_WINDOW_HEIGHT, &mHeight) != OK) {
         ALOGE("%s: NATIVE_WINDOW_HEIGHT query failed", __FUNCTION__);
     }
-#else
-    if (mSurfaces[0]->query(NATIVE_WINDOW_FORMAT, &mFormat) != OK) {
-        ALOGE("%s: NATIVE_WINDOW_FORMAT query failed", __FUNCTION__);
-    }
-    if (mSurfaces[0]->query(NATIVE_WINDOW_DEFAULT_DATASPACE, &mDataspace) != OK) {
-        ALOGE("%s: NATIVE_WINDOW_DEFAULT_DATASPACE query failed", __FUNCTION__);
-    }
-    if (mSurfaces[0]->query(NATIVE_WINDOW_WIDTH, &mWidth) != OK) {
-        ALOGE("%s: NATIVE_WINDOW_WIDTH query failed", __FUNCTION__);
-    }
-    if (mSurfaces[0]->query(NATIVE_WINDOW_HEIGHT, &mHeight) != OK) {
-        ALOGE("%s: NATIVE_WINDOW_HEIGHT query failed", __FUNCTION__);
-    }
-#endif
 }
 
-OutputConfiguration::OutputConfiguration(ParcelableSurfaceType& surface, int rotation,
+OutputConfiguration::OutputConfiguration(view::Surface& surface, int rotation,
         const std::string& physicalId,
         int surfaceSetID, bool isShared) {
     mSurfaces.push_back(surface);
@@ -438,7 +418,7 @@ OutputConfiguration::OutputConfiguration(ParcelableSurfaceType& surface, int rot
 }
 
 OutputConfiguration::OutputConfiguration(
-        const std::vector<ParcelableSurfaceType>& surfaces,
+        const std::vector<view::Surface>& surfaces,
     int rotation, const std::string& physicalCameraId, int surfaceSetID,  int surfaceType,
     int width, int height, bool isShared, int format, int dataSpace)
   : mSurfaces(surfaces), mRotation(rotation), mSurfaceSetID(surfaceSetID),
@@ -478,18 +458,7 @@ status_t OutputConfiguration::writeToParcel(android::Parcel* parcel) const {
     err = parcel->writeInt32(mIsShared ? 1 : 0);
     if (err != OK) return err;
 
-#if WB_LIBCAMERASERVICE_WITH_DEPENDENCIES
     err = parcel->writeParcelableVector(mSurfaces);
-#else
-    std::vector<view::Surface> surfaceShims;
-    for (auto& gbp : mSurfaces) {
-        view::Surface surfaceShim;
-        surfaceShim.name = String16("unknown_name"); // name of surface
-        surfaceShim.graphicBufferProducer = gbp;
-        surfaceShims.push_back(surfaceShim);
-    }
-    err = parcel->writeParcelableVector(surfaceShims);
-#endif
     if (err != OK) return err;
 
     String16 physicalCameraId = toString16(mPhysicalCameraId);
@@ -564,7 +533,7 @@ static bool simpleVectorsLessThan(T first, T second) {
 }
 
 bool OutputConfiguration::surfacesEqual(const OutputConfiguration& other) const {
-    const std::vector<ParcelableSurfaceType>& otherSurfaces = other.getSurfaces();
+    const std::vector<view::Surface>& otherSurfaces = other.getSurfaces();
     return simpleVectorsEqual(otherSurfaces, mSurfaces);
 }
 
@@ -589,7 +558,7 @@ bool OutputConfiguration::mirrorModesLessThan(const OutputConfiguration& other) 
 }
 
 bool OutputConfiguration::surfacesLessThan(const OutputConfiguration& other) const {
-    const std::vector<ParcelableSurfaceType>& otherSurfaces = other.getSurfaces();
+    const std::vector<view::Surface>& otherSurfaces = other.getSurfaces();
 
     if (mSurfaces.size() != otherSurfaces.size()) {
         return mSurfaces.size() < otherSurfaces.size();

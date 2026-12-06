@@ -40,6 +40,7 @@
 #include <gui/ISurfaceComposer.h>
 #include <gui/SurfaceComposerClient.h>
 #include <gui/Surface.h>
+#include <gui/Flags.h> // TODO(b/506147227) Remove with mediaflagtools
 
 #include <fcntl.h>
 #include <ui/DisplayMode.h>
@@ -391,7 +392,7 @@ int main(int argc, char **argv) {
         service->create(client, AUDIO_SESSION_ALLOCATE);
 
     if (player != NULL && player->setDataSource(source) == NO_ERROR) {
-        player->setVideoSurfaceTexture(surface->getIGraphicBufferProducer());
+        player->setVideoSurfaceTexture(mediaflagtools::surfaceToSurfaceType(surface));
         player->start();
 
         client->waitForEOS();

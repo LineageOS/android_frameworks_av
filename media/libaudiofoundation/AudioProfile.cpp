@@ -23,6 +23,7 @@
 #include <media/AudioContainers.h>
 #include <media/AudioProfile.h>
 #include <media/TypeConverter.h>
+#include <media/AidlConversionCppNdk.h>
 #include <utils/Errors.h>
 
 namespace android {
@@ -153,6 +154,7 @@ AudioProfile& AudioProfile::operator=(const AudioProfile& other) {
     return *this;
 }
 
+#ifndef AUDIO_NO_SYSTEM_DECLARATIONS
 ConversionResult<AudioProfile::Aidl>
 AudioProfile::toParcelable(bool isInput) const {
     media::audio::common::AudioProfile parcelable = VALUE_OR_RETURN(toCommonParcelable(isInput));
@@ -172,6 +174,7 @@ ConversionResult<sp<AudioProfile>> AudioProfile::fromParcelable(
     legacy->mIsDynamicRate = parcelableSys.isDynamicRate;
     return legacy;
 }
+#endif  // AUDIO_NO_SYSTEM_DECLARATIONS
 
 ConversionResult<media::audio::common::AudioProfile>
 AudioProfile::toCommonParcelable(bool isInput) const {
@@ -217,25 +220,6 @@ ConversionResult<sp<AudioProfile>> AudioProfile::fromCommonParcelable(
     return legacy;
 }
 
-ConversionResult<sp<AudioProfile>>
-aidl2legacy_AudioProfile(const AudioProfile::Aidl& aidl, bool isInput) {
-    return AudioProfile::fromParcelable(aidl, isInput);
-}
-
-ConversionResult<AudioProfile::Aidl>
-legacy2aidl_AudioProfile(const sp<AudioProfile>& legacy, bool isInput) {
-    return legacy->toParcelable(isInput);
-}
-
-ConversionResult<sp<AudioProfile>>
-aidl2legacy_AudioProfile_common(const media::audio::common::AudioProfile& aidl, bool isInput) {
-    return AudioProfile::fromCommonParcelable(aidl, isInput);
-}
-
-ConversionResult<media::audio::common::AudioProfile>
-legacy2aidl_AudioProfile_common(const sp<AudioProfile>& legacy, bool isInput) {
-    return legacy->toCommonParcelable(isInput);
-}
 
 ssize_t AudioProfileVector::add(const sp<AudioProfile> &profile)
 {
@@ -393,25 +377,6 @@ ChannelMaskSet AudioProfileVector::getSupportedChannelMasks() const {
     return channelMasks;
 }
 
-ConversionResult<AudioProfileVector>
-aidl2legacy_AudioProfileVector(const AudioProfileVector::Aidl& aidl, bool isInput) {
-    return convertContainers<AudioProfileVector>(aidl.first, aidl.second,
-            [isInput](const media::audio::common::AudioProfile& p,
-                      const media::AudioProfileSys& ps) {
-                return aidl2legacy_AudioProfile(std::make_pair(p, ps), isInput);
-            });
-}
-
-ConversionResult<AudioProfileVector::Aidl>
-legacy2aidl_AudioProfileVector(const AudioProfileVector& legacy, bool isInput) {
-    return convertContainerSplit<
-            std::vector<media::audio::common::AudioProfile>,
-            std::vector<media::AudioProfileSys>>(legacy,
-            [isInput](const sp<AudioProfile>& p) {
-                return legacy2aidl_AudioProfile(p, isInput);
-            });
-}
-
 AudioProfileVector intersectAudioProfiles(const AudioProfileVector& profiles1,
                                           const AudioProfileVector& profiles2)
 {
@@ -439,4 +404,46 @@ AudioProfileVector intersectAudioProfiles(const AudioProfileVector& profiles1,
     return profiles;
 }
 
+#ifndef AUDIO_NO_SYSTEM_DECLARATIONS
+ConversionResult<sp<AudioProfile>>
+aidl2legacy_AudioProfile(const AudioProfile::Aidl& aidl, bool isInput) {
+    return AudioProfile::fromParcelable(aidl, isInput);
+}
+
+ConversionResult<AudioProfile::Aidl>
+legacy2aidl_AudioProfile(const sp<AudioProfile>& legacy, bool isInput) {
+    return legacy->toParcelable(isInput);
+}
+
+ConversionResult<AudioProfileVector>
+aidl2legacy_AudioProfileVector(const AudioProfileVector::Aidl& aidl, bool isInput) {
+    return convertContainers<AudioProfileVector>(aidl.first, aidl.second,
+            [isInput](const media::audio::common::AudioProfile& p,
+                      const media::AudioProfileSys& ps) {
+                return aidl2legacy_AudioProfile(std::make_pair(p, ps), isInput);
+            });
+}
+
+ConversionResult<AudioProfileVector::Aidl>
+legacy2aidl_AudioProfileVector(const AudioProfileVector& legacy, bool isInput) {
+    return convertContainerSplit<
+            std::vector<media::audio::common::AudioProfile>,
+            std::vector<media::AudioProfileSys>>(legacy,
+            [isInput](const sp<AudioProfile>& p) {
+                return legacy2aidl_AudioProfile(p, isInput);
+            });
+}
+#endif  // AUDIO_NO_SYSTEM_DECLARATIONS
+
+ConversionResult<sp<AudioProfile>>
+aidl2legacy_AudioProfile_common(const media::audio::common::AudioProfile& aidl, bool isInput) {
+    return AudioProfile::fromCommonParcelable(aidl, isInput);
+}
+
+ConversionResult<media::audio::common::AudioProfile>
+legacy2aidl_AudioProfile_common(const sp<AudioProfile>& legacy, bool isInput) {
+    return legacy->toCommonParcelable(isInput);
+}
+
 } // namespace android
+

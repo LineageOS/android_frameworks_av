@@ -89,7 +89,7 @@ aaudio_result_t AudioStream::open(const AAudioStreamOpenRequest& openRequest)
     // Copy parameters from the Builder because the Builder may be deleted after this call.
     // TODO AudioStream should be a subclass of AudioStreamParameters
     mSamplesPerFrame = openRequest.getSamplesPerFrame();
-    mChannelMask = openRequest.getChannelMask();
+    setAAudioChannelMask(openRequest.getAAudioChannelMask());
     mSampleRate = openRequest.getSampleRate();
     mDeviceIds = openRequest.getDeviceIds();
     mFormat = openRequest.getFormat();
@@ -410,6 +410,13 @@ void AudioStream::close_l() {
     // State is checked by destructor.
     setState(AAUDIO_STREAM_STATE_CLOSED);
 
+    // There may still be wake up event coming from the service side triggering the presentation
+    // end callback after calling closeStream. But this is not needed as after the stream is closed,
+    // the client may release the resources. In that case, clearing the presentation end callback
+    // to avoid any potential problem.
+    setPresentationEndCallbackProc(nullptr);
+    setPresentationEndCallbackUserData(nullptr);
+
     if (!mMetricsId.empty()) {
         android::mediametrics::LogItem(mMetricsId)
                 .set(AMEDIAMETRICS_PROP_FRAMESTRANSFERRED,
@@ -724,11 +731,9 @@ aaudio_result_t AudioStream::flushFromFrame(AAudio_FlushFromAccuracy accuracy, i
     if (getDirection() != AAUDIO_DIRECTION_OUTPUT ||
         getPerformanceMode() != AAUDIO_PERFORMANCE_MODE_POWER_SAVING_OFFLOADED ||
         (accuracy != AAUDIO_FLUSH_FROM_ACCURACY_UNDEFINED &&
-                accuracy != AAUDIO_FLUSH_FROM_FRAME_ACCURATE)) {
+                accuracy != AAUDIO_FLUSH_FROM_FRAME_ACCURATE) ||
+        *position < 0) {
         return AAUDIO_ERROR_ILLEGAL_ARGUMENT;
-    }
-    if (*position < 0) {
-        return AAUDIO_ERROR_OUT_OF_RANGE;
     }
     const int64_t requestedPosition = *position;
     std::lock_guard lock(mStreamMutex);
@@ -837,7 +842,7 @@ AAudio_FlushFromFrameSupport AudioStream::getFlushFromFrameSupport(
 
     const audio_config_base_t config = {
             .sample_rate = static_cast<uint32_t>(request.getSampleRate()),
-            .channel_mask = AAudio_getChannelMaskForOpen(request.getChannelMask(),
+            .channel_mask = AAudio_getChannelMaskForOpen(request.getAAudioChannelMask(),
                                                          request.getSamplesPerFrame(),
                                                          false /*isInput*/),
             .format = request.getFormat()

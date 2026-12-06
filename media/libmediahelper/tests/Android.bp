@@ -5,6 +5,7 @@ package {
     // to get the below license kinds:
     //   SPDX-license-identifier-Apache-2.0
     default_applicable_licenses: ["frameworks_av_license"],
+    default_team: "trendy_team_android_media_audio_framework",
 }
 
 cc_test {
@@ -21,11 +22,6 @@ cc_test {
     ],
 
     srcs: ["typeconverter_tests.cpp"],
-
-    cflags: [
-        "-Werror",
-        "-Wall",
-    ],
 
     test_suites: ["device-tests"],
 }

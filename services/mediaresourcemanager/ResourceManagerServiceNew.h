@@ -18,7 +18,14 @@
 #ifndef ANDROID_MEDIA_RESOURCEMANAGERSERVICENEW_H
 #define ANDROID_MEDIA_RESOURCEMANAGERSERVICENEW_H
 
+#include <chrono>
+#include <condition_variable>
+#include <map>
+#include <memory>
+#include <mutex>
+#include <thread>
 #include "ResourceManagerService.h"
+
 
 namespace android {
 
@@ -88,6 +95,9 @@ public:
     Status checkResourceAvailability(const std::vector<MediaResourceParcel>& resourcesNeeded,
                                      bool* _aidl_return) override;
 
+    Status setClientHandle(const ClientInfoParcel& clientInfo,
+                           const ::ndk::SpAIBinder& clientHandle) override;
+
     binder_status_t dump(int fd, const char** args, uint32_t numArgs) override;
 
     friend class ResourceTracker;
@@ -119,6 +129,12 @@ private:
         const ClientInfoParcel& clientInfo,
         const std::vector<MediaResourceParcel>& resources,
         std::vector<ClientInfo>& targetClients) override;
+
+    // To get notification when a process is frozen.
+    void onProcessFrozen(int32_t pid, uid_t uid) override;
+
+    // To get notification when a process is unfrozen.
+    void onProcessUnfrozen(int32_t pid, uid_t uid) override;
 
     // Removes the pid from the override map.
     void removeProcessInfoOverride(int pid) override;
@@ -158,6 +174,16 @@ private:
 
     Status removeResource(const ClientInfoParcel& clientInfo, bool checkValid) override;
 
+    Status reclaimResourcesFromClientsPendingRemovalOld(int32_t pid);
+
+    /**
+     * Loop that runs in the release thread to handle the release of
+     * components of frozen processes.
+     */
+    void releaseLoop();
+
+    bool hasReadyFrozenPids_l() const;
+
     // The following utility functions are used only for testing by ResourceManagerServiceTest
     // START: TEST only functions
     // Gets the list of all the clients who own the specified resource type.
@@ -188,9 +214,44 @@ private:
     // END: TEST only functions
 
 private:
-    std::shared_ptr<ResourceTracker> mResourceTracker;
-    std::unique_ptr<IResourceModel> mResourceModel;
-    std::vector<std::unique_ptr<IReclaimPolicy>> mReclaimPolicies;
+    std::shared_ptr<ResourceTracker> mResourceTracker GUARDED_BY(mLock);
+    std::unique_ptr<IResourceModel> mResourceModel GUARDED_BY(mLock);
+    std::vector<std::unique_ptr<IReclaimPolicy>> mReclaimPolicies GUARDED_BY(mLock);
+    // Represents the synchronization context for a specific PID's cleanup sweep.
+    // Concurrent callers with the same PID will coordinate using this context.
+    struct PidCleanupContext {
+        std::mutex mutex;
+        std::condition_variable cv;
+        int32_t waiters = 0;             // Number of threads using/waiting on this context
+        bool active = false;             // Is a cleanup sweep currently executing?
+        bool released = false;           // Abort flag set on service shutdown
+    };
+
+    std::shared_ptr<PidCleanupContext> getOrCreateCleanupContext_l(int32_t pid);
+    void releaseCleanupContext(int32_t pid, const std::shared_ptr<PidCleanupContext>& context);
+
+    std::map<int32_t, std::shared_ptr<PidCleanupContext>> mPendingCleanups GUARDED_BY(mLock);
+    std::condition_variable mMapEmptyCv; // Notified when mPendingCleanups becomes empty
+    bool mIsShuttingDown GUARDED_BY(mLock) = false;
+
+    // Release thread and its state.
+    std::thread mReleaseThread;
+    std::mutex mReleaseLock;
+    std::condition_variable mReleaseCondition;
+    // Dynamic timeout quiet-time (debounce threshold) for process freeze events.
+    // Set to 1 second to safely cover transient app toggling (e.g. user quickly switching
+    // back and forth, which takes 300ms-600ms) and system broadcast sync overhead (200ms-800ms)
+    // without triggering unnecessary server-side codec releases.
+    static constexpr std::chrono::seconds kQuietTimeThreshold{1};
+
+    // Map of frozen app PIDs and their freeze timestamps.
+    // We store the timestamp to support a delayed processing of freeze events.
+    // This prevents rapid sequential freeze/unfreeze toggles (caused by user toggling
+    // or transient background broadcasts) from triggering immediate server-side codec releases.
+    std::map<int32_t, std::chrono::steady_clock::time_point> mFrozenPidsWithTime;
+    // Set of unfrozen apps pids.
+    std::set<int32_t> mUnfrozenPids;
+    bool mReleaseThreadRunning = false;
 };
 
 // ----------------------------------------------------------------------------

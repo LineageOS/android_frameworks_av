@@ -17,7 +17,6 @@
 #ifndef ANDROID_SERVERS_CAMERA3_STREAM_INTERFACE_H
 #define ANDROID_SERVERS_CAMERA3_STREAM_INTERFACE_H
 
-#include <gui/Flags.h>
 #include <utils/RefBase.h>
 
 #include <camera/camera2/OutputConfiguration.h>
@@ -491,6 +490,11 @@ class Camera3StreamInterface : public virtual RefBase {
      * Debug dump of the stream's state.
      */
     virtual void     dump(int fd, const Vector<String16> &args) = 0;
+
+    /**
+     * Log the stream's active/idle state.
+     */
+    virtual void     logActiveIdleState() = 0;
 
     virtual void     addBufferListener(
             wp<Camera3StreamBufferListener> listener) = 0;

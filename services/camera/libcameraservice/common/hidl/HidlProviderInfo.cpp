@@ -17,7 +17,6 @@
 #include "common/HalConversionsTemplated.h"
 #include "common/CameraProviderInfoTemplated.h"
 
-#include <com_android_internal_camera_flags.h>
 #include <cutils/properties.h>
 
 #include <android/hardware/ICameraService.h>
@@ -46,7 +45,6 @@ using hardware::camera2::utils::CameraIdAndSessionConfiguration;
 
 using StatusListener = CameraProviderManager::StatusListener;
 using HalDeviceStatusType = android::hardware::camera::common::V1_0::CameraDeviceStatus;
-namespace flags = com::android::internal::camera::flags;
 
 using hardware::camera::provider::V2_5::DeviceState;
 using hardware::ICameraService;
@@ -680,28 +678,22 @@ HidlProviderInfo::HidlDeviceInfo3::HidlDeviceInfo3(
         ALOGE("%s: Unable to add sensorReadoutTimestamp tag: %s (%d)",
                 __FUNCTION__, strerror(-res), res);
     }
-    if (flags::color_temperature()) {
-        res = addColorCorrectionAvailableModesTag(mCameraCharacteristics);
-        if (OK != res) {
-            ALOGE("%s: Unable to add COLOR_CORRECTION_AVAILABLE_MODES tag: %s (%d)",
-                    __FUNCTION__, strerror(-res), res);
-        }
-    }
-
-    if (flags::ae_priority()) {
-        res = addAePriorityModeTags();
-        if (OK != res) {
-            ALOGE("%s: Unable to add CONTROL_AE_AVAILABLE_PRIORITY_MODES tag: %s (%d)",
-                    __FUNCTION__, strerror(-res), res);
-        }
-    }
-
-    if (flags::camera_device_type_api()) {
-        res = addDeviceTypeTag(mCameraCharacteristics);
-        if (OK != res) {
-            ALOGE("%s: Unable to add device type tag: %s (%d)",
+    res = addColorCorrectionAvailableModesTag(mCameraCharacteristics);
+    if (OK != res) {
+        ALOGE("%s: Unable to add COLOR_CORRECTION_AVAILABLE_MODES tag: %s (%d)",
                 __FUNCTION__, strerror(-res), res);
-        }
+    }
+
+    res = addAePriorityModeTags();
+    if (OK != res) {
+        ALOGE("%s: Unable to add CONTROL_AE_AVAILABLE_PRIORITY_MODES tag: %s (%d)",
+                __FUNCTION__, strerror(-res), res);
+    }
+
+    res = addDeviceTypeTag(mCameraCharacteristics);
+    if (OK != res) {
+        ALOGE("%s: Unable to add device type tag: %s (%d)",
+            __FUNCTION__, strerror(-res), res);
     }
 
     camera_metadata_entry flashAvailable =
@@ -814,20 +806,16 @@ HidlProviderInfo::HidlDeviceInfo3::HidlDeviceInfo3(
                 return;
             }
 
-            if (flags::color_temperature()) {
-                res = addColorCorrectionAvailableModesTag(mPhysicalCameraCharacteristics[id]);
-                if (OK != res) {
-                    ALOGE("%s: Unable to add COLOR_CORRECTION_AVAILABLE_MODES tag: %s (%d)",
-                            __FUNCTION__, strerror(-res), res);
-                }
+            res = addColorCorrectionAvailableModesTag(mPhysicalCameraCharacteristics[id]);
+            if (OK != res) {
+                ALOGE("%s: Unable to add COLOR_CORRECTION_AVAILABLE_MODES tag: %s (%d)",
+                        __FUNCTION__, strerror(-res), res);
             }
 
-            if (flags::camera_device_type_api()) {
-                res = addDeviceTypeTag(mPhysicalCameraCharacteristics[id]);
-                if (OK != res) {
-                    ALOGE("%s: Unable to add device type tag: %s (%d)",
-                        __FUNCTION__, strerror(-res), res);
-                }
+            res = addDeviceTypeTag(mPhysicalCameraCharacteristics[id]);
+            if (OK != res) {
+                ALOGE("%s: Unable to add device type tag: %s (%d)",
+                    __FUNCTION__, strerror(-res), res);
             }
         }
     }

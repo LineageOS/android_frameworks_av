@@ -147,16 +147,6 @@ ndk::ScopedAStatus validateConfiguration(
     }
   }
 
-  if (configuration.isMultiInputStreamEnabled &&
-      !flags::camera_multiple_input_streams()) {
-    ALOGE(
-        "%s: Try to setup a multi stream camera without enabling the "
-        "camera_multiple_input_streams flag",
-        __func__);
-    return ndk::ScopedAStatus::fromServiceSpecificError(
-        Status::EX_ILLEGAL_ARGUMENT);
-  }
-
   return ndk::ScopedAStatus::ok();
 }
 
@@ -224,7 +214,7 @@ ndk::ScopedAStatus verifyRequiredEglExtensions() {
   EglDisplayContext context;
   for (const char* eglExtension : kRequiredEglExtensions) {
     if (!isGlExtensionSupported(eglExtension)) {
-      ALOGE("%s not supported", eglExtension);
+      ALOGI("%s not supported", eglExtension);
       return ndk::ScopedAStatus::fromExceptionCodeWithMessage(
           EX_UNSUPPORTED_OPERATION,
           fmt::format("Cannot create virtual camera, because required EGL "
@@ -242,13 +232,46 @@ ndk::ScopedAStatus verifyHardwareBufferSupport() {
       .width = static_cast<uint32_t>(kVgaWidth),
       .height = static_cast<uint32_t>(kVgaHeight),
       .layers = 1,
-      .format = kHardwareBufferFormat,
-      .usage = kHardwareBufferUsage,
+      .format = kDefaultInputSurfaceFormat,
+      .usage = kGpuFramebufferUsage,
       .rfu0 = 0,
       .rfu1 = 0};
   if (AHardwareBuffer_isSupported(&desc)) {
     return ndk::ScopedAStatus::ok();
   }
+
+  if (flags::virtual_camera_yuv_target_extension_fallback()) {
+    // Fallback: check if we can allocate RGBA for GPU rendering (to be read by
+    // CPU) and YUV for CPU libyuv conversion (to be written by CPU).
+    static constexpr AHardwareBuffer_Desc rgbaFallbackDesc{
+        .width = static_cast<uint32_t>(kVgaWidth),
+        .height = static_cast<uint32_t>(kVgaHeight),
+        .layers = 1,
+        .format = AHARDWAREBUFFER_FORMAT_R8G8B8A8_UNORM,
+        .usage = kGpuFramebufferUsage,
+        .rfu0 = 0,
+        .rfu1 = 0};
+
+    static constexpr AHardwareBuffer_Desc yuvFallbackDesc{
+        .width = static_cast<uint32_t>(kVgaWidth),
+        .height = static_cast<uint32_t>(kVgaHeight),
+        .layers = 1,
+        .format = kDefaultInputSurfaceFormat,
+        .usage = kCpuOnlyBufferUsage,
+        .rfu0 = 0,
+        .rfu1 = 0};
+
+    if (AHardwareBuffer_isSupported(&rgbaFallbackDesc) &&
+        AHardwareBuffer_isSupported(&yuvFallbackDesc)) {
+      ALOGI(
+          "%s: YUV GPU rendering unsupported, but RGBA and CPU YUV are "
+          "supported. "
+          "Virtual camera will use CPU fallback.",
+          __func__);
+      return ndk::ScopedAStatus::ok();
+    }
+  }
+
   ALOGE("%s: Hardware buffer allocation is unsupported for required formats",
         __func__);
   return ndk::ScopedAStatus::fromExceptionCodeWithMessage(
@@ -304,8 +327,15 @@ ndk::ScopedAStatus VirtualCameraService::registerCameraNoCheck(
   if (mCheckHardwareRequirements) {
     auto status = verifyRequiredEglExtensions();
     if (!status.isOk()) {
-      *_aidl_return = false;
-      return status;
+      if (!flags::virtual_camera_yuv_target_extension_fallback()) {
+        *_aidl_return = false;
+        return status;
+      }
+
+      ALOGI(
+          "%s: EGL extensions missing. Virtual camera will operate in CPU "
+          "fallback mode.",
+          __func__);
     }
 
     status = verifyHardwareBufferSupport();
@@ -422,6 +452,22 @@ ndk::ScopedAStatus VirtualCameraService::closeSession(
   auto camera = getCamera(token);
   if (camera != nullptr) {
     camera->closeSession(true);
+  }
+  return ndk::ScopedAStatus::ok();
+}
+
+ndk::ScopedAStatus VirtualCameraService::notifyRequestError(
+    const ::ndk::SpAIBinder& token, int32_t frameId) {
+  // TODO: b/489071771 - replace permission with ownership check
+  if (!mPermissionProxy.checkCallingPermission(kCreateVirtualDevicePermission)) {
+    ALOGE("%s: caller (pid %d, uid %d) doesn't hold %s permission", __func__,
+          getpid(), getuid(), kCreateVirtualDevicePermission);
+    return ndk::ScopedAStatus::fromExceptionCode(EX_SECURITY);
+  }
+
+  auto camera = getCamera(token);
+  if (camera != nullptr) {
+    camera->notifyRequestError(frameId);
   }
   return ndk::ScopedAStatus::ok();
 }
@@ -567,6 +613,9 @@ binder_status_t VirtualCameraService::enableTestCameraCmd(
                                                   .height = kVgaHeight,
                                                   Format::RGBA_8888,
                                                   .maxFps = kMaxFps});
+  // Enable per-frame camera metadata to allow the test camera to process and
+  // deliver capture result metadata, which is required by CTS compliance tests.
+  configuration.perFrameCameraMetadataEnabled = true;
   configuration.lensFacing = lensFacing.value_or(LensFacing::EXTERNAL);
   configuration.sensorOrientation =
       sensorOrientation.value_or(SensorOrientation::ORIENTATION_0);

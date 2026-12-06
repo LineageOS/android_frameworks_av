@@ -29,6 +29,7 @@
 #include "IOProfile.h"
 #include <AudioOutputDescriptor.h>
 #include <android_media_audiopolicy.h>
+#include <com_android_media_audioserver.h>
 
 namespace audiopolicy_flags = android::media::audiopolicy;
 
@@ -199,6 +200,10 @@ status_t AudioPolicyMixCollection::registerMix(const AudioMix& mix,
         }
         if (mix.mToken == registeredMix->mToken) {
             ALOGE("registerMix(): same mix already registered - skipping");
+            return BAD_VALUE;
+        }
+        if (mix.mIsBatchCapture && !com::android::media::audioserver::capture_offloaded_audio()) {
+            ALOGE("%s(): flag for batch capture is not enabled", __func__);
             return BAD_VALUE;
         }
     }

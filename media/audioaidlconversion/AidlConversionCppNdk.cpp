@@ -957,7 +957,7 @@ ConversionResult<audio_channel_mask_t> aidl2legacy_AudioChannelLayout_audio_chan
             // The fast path is to find a direct match for some known layout mask.
             if (const auto layoutMatch = convert(aidl, isInput ? mIn : mOut, __func__,
                     isInput ? "input" : "output");
-                    layoutMatch.ok()) {
+                    layoutMatch.has_value()) {
                 return layoutMatch;
             }
             // If a match for a predefined layout wasn't found, make a custom one from bits.
@@ -1057,7 +1057,7 @@ ConversionResult<AudioChannelLayout> legacy2aidl_audio_channel_mask_t_AudioChann
         // The fast path is to find a direct match for some known layout mask.
         if (const auto layoutMatch = convert(legacy, isInput ? mInAndVoice : mOut, __func__,
                 isInput ? "input / voice" : "output");
-                layoutMatch.ok()) {
+                layoutMatch.has_value()) {
             return layoutMatch;
         }
         // If a match for a predefined layout wasn't found, make a custom one from bits,
@@ -1657,7 +1657,11 @@ ConversionResult<audio_stream_type_t> aidl2legacy_AudioStreamType_audio_stream_t
         case AudioStreamType::INVALID:
             break;  // return error
         case AudioStreamType::SYS_RESERVED_DEFAULT:
+#ifndef AUDIO_NO_SYSTEM_DECLARATIONS
             return AUDIO_STREAM_DEFAULT;
+#else
+            break;
+#endif  // AUDIO_NO_SYSTEM_DECLARATIONS
         case AudioStreamType::VOICE_CALL:
             return AUDIO_STREAM_VOICE_CALL;
         case AudioStreamType::SYSTEM:
@@ -1695,8 +1699,10 @@ ConversionResult<audio_stream_type_t> aidl2legacy_AudioStreamType_audio_stream_t
 ConversionResult<AudioStreamType> legacy2aidl_audio_stream_type_t_AudioStreamType(
         audio_stream_type_t legacy) {
     switch (legacy) {
+#ifndef AUDIO_NO_SYSTEM_DECLARATIONS
         case AUDIO_STREAM_DEFAULT:
             return AudioStreamType::SYS_RESERVED_DEFAULT;
+#endif  // AUDIO_NO_SYSTEM_DECLARATIONS
         case AUDIO_STREAM_VOICE_CALL:
             return AudioStreamType::VOICE_CALL;
         case AUDIO_STREAM_SYSTEM:
@@ -1735,7 +1741,11 @@ ConversionResult<audio_source_t> aidl2legacy_AudioSource_audio_source_t(
         AudioSource aidl) {
     switch (aidl) {
         case AudioSource::SYS_RESERVED_INVALID:
+#ifndef AUDIO_NO_SYSTEM_DECLARATIONS
             return AUDIO_SOURCE_INVALID;
+#else
+            break;
+#endif  // AUDIO_NO_SYSTEM_DECLARATIONS
         case AudioSource::DEFAULT:
             return AUDIO_SOURCE_DEFAULT;
         case AudioSource::MIC:
@@ -1773,8 +1783,10 @@ ConversionResult<audio_source_t> aidl2legacy_AudioSource_audio_source_t(
 ConversionResult<AudioSource> legacy2aidl_audio_source_t_AudioSource(
         audio_source_t legacy) {
     switch (legacy) {
+#ifndef AUDIO_NO_SYSTEM_DECLARATIONS
         case AUDIO_SOURCE_INVALID:
             return AudioSource::SYS_RESERVED_INVALID;
+#endif  // AUDIO_NO_SYSTEM_DECLARATIONS
         case AUDIO_SOURCE_DEFAULT:
             return AudioSource::DEFAULT;
         case AUDIO_SOURCE_MIC:
@@ -1875,11 +1887,23 @@ aidl2legacy_AudioUsage_audio_usage_t(AudioUsage aidl) {
         case AudioUsage::NOTIFICATION_TELEPHONY_RINGTONE:
             return AUDIO_USAGE_NOTIFICATION_TELEPHONY_RINGTONE;
         case AudioUsage::SYS_RESERVED_NOTIFICATION_COMMUNICATION_REQUEST:
+#ifndef AUDIO_NO_SYSTEM_DECLARATIONS
             return AUDIO_USAGE_NOTIFICATION_COMMUNICATION_REQUEST;
+#else
+            break;
+#endif  // AUDIO_NO_SYSTEM_DECLARATIONS
         case AudioUsage::SYS_RESERVED_NOTIFICATION_COMMUNICATION_INSTANT:
+#ifndef AUDIO_NO_SYSTEM_DECLARATIONS
             return AUDIO_USAGE_NOTIFICATION_COMMUNICATION_INSTANT;
+#else
+            break;
+#endif  // AUDIO_NO_SYSTEM_DECLARATIONS
         case AudioUsage::SYS_RESERVED_NOTIFICATION_COMMUNICATION_DELAYED:
+#ifndef AUDIO_NO_SYSTEM_DECLARATIONS
             return AUDIO_USAGE_NOTIFICATION_COMMUNICATION_DELAYED;
+#else
+            break;
+#endif  // AUDIO_NO_SYSTEM_DECLARATIONS
         case AudioUsage::NOTIFICATION_EVENT:
             return AUDIO_USAGE_NOTIFICATION_EVENT;
         case AudioUsage::ASSISTANCE_ACCESSIBILITY:
@@ -1906,6 +1930,7 @@ aidl2legacy_AudioUsage_audio_usage_t(AudioUsage aidl) {
             return AUDIO_USAGE_ANNOUNCEMENT;
         case AudioUsage::SPEAKER_CLEANUP:
             return AUDIO_USAGE_SPEAKER_CLEANUP;
+        // TODO(b/514410586): Cleanup vibration usage types
         case AudioUsage::NOTIFICATION_VIBRATION:
             return AUDIO_USAGE_NOTIFICATION_VIBRATION;
         case AudioUsage::RINGTONE_VIBRATION:
@@ -1931,12 +1956,14 @@ legacy2aidl_audio_usage_t_AudioUsage(audio_usage_t legacy) {
             return AudioUsage::NOTIFICATION;
         case AUDIO_USAGE_NOTIFICATION_TELEPHONY_RINGTONE:
             return AudioUsage::NOTIFICATION_TELEPHONY_RINGTONE;
+#ifndef AUDIO_NO_SYSTEM_DECLARATIONS
         case AUDIO_USAGE_NOTIFICATION_COMMUNICATION_REQUEST:
             return AudioUsage::SYS_RESERVED_NOTIFICATION_COMMUNICATION_REQUEST;
         case AUDIO_USAGE_NOTIFICATION_COMMUNICATION_INSTANT:
             return AudioUsage::SYS_RESERVED_NOTIFICATION_COMMUNICATION_INSTANT;
         case AUDIO_USAGE_NOTIFICATION_COMMUNICATION_DELAYED:
             return AudioUsage::SYS_RESERVED_NOTIFICATION_COMMUNICATION_DELAYED;
+#endif  // AUDIO_NO_SYSTEM_DECLARATIONS
         case AUDIO_USAGE_NOTIFICATION_EVENT:
             return AudioUsage::NOTIFICATION_EVENT;
         case AUDIO_USAGE_ASSISTANCE_ACCESSIBILITY:
@@ -1963,6 +1990,7 @@ legacy2aidl_audio_usage_t_AudioUsage(audio_usage_t legacy) {
             return AudioUsage::ANNOUNCEMENT;
         case AUDIO_USAGE_SPEAKER_CLEANUP:
             return AudioUsage::SPEAKER_CLEANUP;
+        // TODO(b/514410586): Cleanup vibration usage types
         case AUDIO_USAGE_NOTIFICATION_VIBRATION:
             return AudioUsage::NOTIFICATION_VIBRATION;
         case AUDIO_USAGE_RINGTONE_VIBRATION:
@@ -2516,10 +2544,14 @@ status_t aidl2legacy_AudioPortExt_audio_port_config_ext(
             *type = AUDIO_PORT_TYPE_MIX;
             return OK;
         case AudioPortExt::Tag::session:
+#ifndef AUDIO_NO_SYSTEM_DECLARATIONS
             // This variant is not used in the HAL scenario.
             legacy->session.session = AUDIO_SESSION_NONE;
             *type = AUDIO_PORT_TYPE_SESSION;
             return OK;
+#else
+            return BAD_VALUE;
+#endif  // AUDIO_NO_SYSTEM_DECLARATIONS
 
     }
     LOG_ALWAYS_FATAL("Shouldn't get here"); // with -Werror,-Wswitch may compile-time fail
@@ -2641,11 +2673,13 @@ aidl2legacy_AudioPortDeviceExt_audio_port_device_ext(const AudioPortDeviceExt& a
     audio_port_device_ext legacy{};
     RETURN_IF_ERROR(aidl2legacy_AudioDevice_audio_device(
                     aidl.device, &legacy.type, legacy.address));
+#ifndef AUDIO_NO_SYSTEM_DECLARATIONS
     legacy.encapsulation_modes = VALUE_OR_RETURN(
             aidl2legacy_AudioEncapsulationMode_mask(aidl.encapsulationModes));
     legacy.encapsulation_metadata_types = VALUE_OR_RETURN(
             aidl2legacy_AudioEncapsulationMetadataType_mask(
                     aidl.encapsulationMetadataTypes));
+#endif  // AUDIO_NO_SYSTEM_DECLARATIONS
     return legacy;
 }
 
@@ -2654,10 +2688,12 @@ ConversionResult<AudioPortDeviceExt> legacy2aidl_audio_port_device_ext_AudioPort
     AudioPortDeviceExt aidl;
     aidl.device = VALUE_OR_RETURN(
             legacy2aidl_audio_device_AudioDevice(legacy.type, legacy.address));
+#ifndef AUDIO_NO_SYSTEM_DECLARATIONS
     aidl.encapsulationModes = VALUE_OR_RETURN(
             legacy2aidl_AudioEncapsulationMode_mask(legacy.encapsulation_modes));
     aidl.encapsulationMetadataTypes = VALUE_OR_RETURN(
             legacy2aidl_AudioEncapsulationMetadataType_mask(legacy.encapsulation_metadata_types));
+#endif  // AUDIO_NO_SYSTEM_DECLARATIONS
     return aidl;
 }
 
@@ -2686,10 +2722,14 @@ status_t aidl2legacy_AudioPortExt_audio_port_v7_ext(
             *type = AUDIO_PORT_TYPE_MIX;
             return OK;
         case AudioPortExt::Tag::session:
+#ifndef AUDIO_NO_SYSTEM_DECLARATIONS
             // This variant is not used in the HAL scenario.
             legacy->session.session = AUDIO_SESSION_NONE;
             *type = AUDIO_PORT_TYPE_SESSION;
             return OK;
+#else
+            return BAD_VALUE;
+#endif  // AUDIO_NO_SYSTEM_DECLARATIONS
 
     }
     LOG_ALWAYS_FATAL("Shouldn't get here"); // with -Werror,-Wswitch may compile-time fail
@@ -2914,9 +2954,17 @@ ConversionResult<audio_mode_t>
 aidl2legacy_AudioMode_audio_mode_t(AudioMode aidl) {
     switch (aidl) {
         case AudioMode::SYS_RESERVED_INVALID:
+#ifndef AUDIO_NO_SYSTEM_DECLARATIONS
             return AUDIO_MODE_INVALID;
+#else
+            break;
+#endif  // AUDIO_NO_SYSTEM_DECLARATIONS
         case AudioMode::SYS_RESERVED_CURRENT:
+#ifndef AUDIO_NO_SYSTEM_DECLARATIONS
             return AUDIO_MODE_CURRENT;
+#else
+            break;
+#endif  // AUDIO_NO_SYSTEM_DECLARATIONS
         case AudioMode::NORMAL:
             return AUDIO_MODE_NORMAL;
         case AudioMode::RINGTONE:
@@ -2928,9 +2976,17 @@ aidl2legacy_AudioMode_audio_mode_t(AudioMode aidl) {
         case AudioMode::CALL_SCREEN:
             return AUDIO_MODE_CALL_SCREEN;
         case AudioMode::SYS_RESERVED_CALL_REDIRECT:
+#ifndef AUDIO_NO_SYSTEM_DECLARATIONS
             return AUDIO_MODE_CALL_REDIRECT;
+#else
+            break;
+#endif  // AUDIO_NO_SYSTEM_DECLARATIONS
         case AudioMode::SYS_RESERVED_COMMUNICATION_REDIRECT:
+#ifndef AUDIO_NO_SYSTEM_DECLARATIONS
             return AUDIO_MODE_COMMUNICATION_REDIRECT;
+#else
+            break;
+#endif  // AUDIO_NO_SYSTEM_DECLARATIONS
     }
     return unexpected(BAD_VALUE);
 }
@@ -2938,10 +2994,12 @@ aidl2legacy_AudioMode_audio_mode_t(AudioMode aidl) {
 ConversionResult<AudioMode>
 legacy2aidl_audio_mode_t_AudioMode(audio_mode_t legacy) {
     switch (legacy) {
+#ifndef AUDIO_NO_SYSTEM_DECLARATIONS
         case AUDIO_MODE_INVALID:
             return AudioMode::SYS_RESERVED_INVALID;
         case AUDIO_MODE_CURRENT:
             return AudioMode::SYS_RESERVED_CURRENT;
+#endif  // AUDIO_NO_SYSTEM_DECLARATIONS
         case AUDIO_MODE_NORMAL:
             return AudioMode::NORMAL;
         case AUDIO_MODE_RINGTONE:
@@ -2952,15 +3010,19 @@ legacy2aidl_audio_mode_t_AudioMode(audio_mode_t legacy) {
             return AudioMode::IN_COMMUNICATION;
         case AUDIO_MODE_CALL_SCREEN:
             return AudioMode::CALL_SCREEN;
+#ifndef AUDIO_NO_SYSTEM_DECLARATIONS
         case AUDIO_MODE_CALL_REDIRECT:
             return AudioMode::SYS_RESERVED_CALL_REDIRECT;
         case AUDIO_MODE_COMMUNICATION_REDIRECT:
             return AudioMode::SYS_RESERVED_COMMUNICATION_REDIRECT;
+#endif  // AUDIO_NO_SYSTEM_DECLARATIONS
         case AUDIO_MODE_ASSISTANT_CONVERSATION:
             // TODO(b/416329698): return the new mode when supported
             break;
+#ifndef AUDIO_NO_SYSTEM_DECLARATIONS
         case AUDIO_MODE_CNT:
             break;
+#endif  // AUDIO_NO_SYSTEM_DECLARATIONS
     }
     return unexpected(BAD_VALUE);
 }
@@ -3092,9 +3154,17 @@ aidl2legacy_TimestretchFallbackMode_audio_timestretch_fallback_mode_t(
         AudioPlaybackRate::TimestretchFallbackMode aidl) {
     switch (aidl) {
         case AudioPlaybackRate::TimestretchFallbackMode::SYS_RESERVED_CUT_REPEAT:
+#ifndef AUDIO_NO_SYSTEM_DECLARATIONS
             return AUDIO_TIMESTRETCH_FALLBACK_CUT_REPEAT;
+#else
+            break;
+#endif  // AUDIO_NO_SYSTEM_DECLARATIONS
         case AudioPlaybackRate::TimestretchFallbackMode::SYS_RESERVED_DEFAULT:
+#ifndef AUDIO_NO_SYSTEM_DECLARATIONS
             return AUDIO_TIMESTRETCH_FALLBACK_DEFAULT;
+#else
+            break;
+#endif  // AUDIO_NO_SYSTEM_DECLARATIONS
         case AudioPlaybackRate::TimestretchFallbackMode::MUTE:
             return AUDIO_TIMESTRETCH_FALLBACK_MUTE;
         case AudioPlaybackRate::TimestretchFallbackMode::FAIL:
@@ -3107,10 +3177,12 @@ ConversionResult<AudioPlaybackRate::TimestretchFallbackMode>
 legacy2aidl_audio_timestretch_fallback_mode_t_TimestretchFallbackMode(
         audio_timestretch_fallback_mode_t legacy) {
     switch (legacy) {
+#ifndef AUDIO_NO_SYSTEM_DECLARATIONS
         case AUDIO_TIMESTRETCH_FALLBACK_CUT_REPEAT:
             return AudioPlaybackRate::TimestretchFallbackMode::SYS_RESERVED_CUT_REPEAT;
         case AUDIO_TIMESTRETCH_FALLBACK_DEFAULT:
             return AudioPlaybackRate::TimestretchFallbackMode::SYS_RESERVED_DEFAULT;
+#endif  // AUDIO_NO_SYSTEM_DECLARATIONS
         case AUDIO_TIMESTRETCH_FALLBACK_MUTE:
             return AudioPlaybackRate::TimestretchFallbackMode::MUTE;
         case AUDIO_TIMESTRETCH_FALLBACK_FAIL:

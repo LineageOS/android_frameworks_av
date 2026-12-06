@@ -24,7 +24,6 @@
 #include <utils/Condition.h>
 #include <gui/BufferItem.h>
 #include <gui/BufferItemConsumer.h>
-#include <gui/Flags.h>
 #include <gui/IProducerListener.h>
 #include <gui/RingBufferConsumer.h>
 #include <camera/CameraMetadata.h>
@@ -88,8 +87,8 @@ class ZslProcessor :
     public:
         InputProducerListener(wp<ZslProcessor> parent) : mParent(parent) {}
         virtual void onBufferReleased() override;
-        virtual void onBuffersDiscarded(const std::vector<sp<GraphicBuffer>>& /* buffers */)
-            override {}
+        virtual void onBuffersDiscarded(const std::vector<sp<GraphicBuffer>>& /* buffers */,
+                                        const std::vector<uint64_t>& /* bufferIds */) override {}
         virtual void onBufferDetached(uint64_t /* bufferId */) override {}
         virtual bool needsReleaseNotify() override { return true; }
 

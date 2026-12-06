@@ -21,6 +21,7 @@ import android.media.TimerQueueHandle;
 import android.media.audio.common.AudioAttributes;
 import android.media.audio.common.AudioPlaybackRate;
 import android.media.MmapBufferInfo;
+import android.media.SharedFileRegion;
 
 /**
  * The IMmapStream interface is the binder interface to control a stream in MMAP mode.
@@ -73,6 +74,11 @@ interface IMmapStream {
         int portId;
         /** IO handle of the thread. */
         int ioHandle;
+        /**
+         * Optional shared memory for the read/write counter control block.
+         * It is currently only allocated for offload stream.
+         */
+        @nullable SharedFileRegion sharedFileRegion;
     }
 
     /**

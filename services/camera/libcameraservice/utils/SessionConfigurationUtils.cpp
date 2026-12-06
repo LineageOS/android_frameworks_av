@@ -19,7 +19,6 @@
 #include "SessionConfigurationUtils.h"
 #include <android/data_space.h>
 #include <camera/StringUtils.h>
-#include <gui/Flags.h>  // remove with WB_LIBCAMERASERVICE_WITH_DEPENDENCIES
 #include <ui/PublicFormat.h>
 #include "../CameraService.h"
 #include "../api2/DepthCompositeStream.h"
@@ -525,7 +524,7 @@ bool isStreamUseCaseSupported(int64_t streamUseCase,
 binder::Status createConfiguredSurface(
         OutputStreamInfo& streamInfo, bool isStreamInfoValid,
         const OutputConfiguration &outputConfiguration,
-        sp<Surface> &out_surface, const sp<SurfaceType>& surface,
+        sp<Surface> &out_surface, const sp<Surface>& surface,
         const std::string &logicalCameraId, const CameraMetadata &deviceInfo,
         const CameraMetadata &physicalCameraMetadata,
         const std::vector<int32_t> &sensorPixelModesUsed, int64_t dynamicRangeProfile,
@@ -533,7 +532,7 @@ binder::Status createConfiguredSurface(
         int32_t colorSpace, bool respectSurfaceSize, int32_t multiResMode,
         bool isPriviledgedClient) {
     // bufferProducer must be non-null
-    if ( flagtools::isSurfaceTypeValid(surface) == false ) {
+    if ( surface == nullptr ) {
         std::string msg = fmt::sprintf("Camera %s: Surface is NULL", logicalCameraId.c_str());
         ALOGW("%s: %s", __FUNCTION__, msg.c_str());
         return STATUS_ERROR(CameraService::ERROR_ILLEGAL_ARGUMENT, msg.c_str());
@@ -550,7 +549,7 @@ binder::Status createConfiguredSurface(
         ALOGE("%s: %s", __FUNCTION__, msg.c_str());
         return STATUS_ERROR(CameraService::ERROR_INVALID_OPERATION, msg.c_str());
     }
-    if (consumerUsage & GraphicBuffer::USAGE_HW_TEXTURE) {
+    if (isComposerOrTextureView(consumerUsage)) {
         ALOGV("%s: Camera %s with consumer usage flag: %" PRIu64 ": Forcing asynchronous mode for"
                 "stream", __FUNCTION__, logicalCameraId.c_str(), consumerUsage);
         useAsync = true;
@@ -564,7 +563,7 @@ binder::Status createConfiguredSurface(
     bool flexibleConsumer = (consumerUsage & disallowedFlags) == 0 &&
             (consumerUsage & allowedFlags) != 0;
 
-    out_surface = new Surface(flagtools::surfaceTypeToIGBP(surface), useAsync);
+    out_surface = Surface::create(surface->getIGraphicBufferProducer(), useAsync);
 
     ANativeWindow *anw = out_surface.get();
 
@@ -675,11 +674,9 @@ binder::Status createConfiguredSurface(
         return STATUS_ERROR(CameraService::ERROR_ILLEGAL_ARGUMENT, msg.c_str());
     }
 
-    if (flags::multi_resolution_concurrent_readers()) {
-        binder::Status res = checkMultiResMode(format, multiResMode, deviceInfo);
-        if (!res.isOk()) {
-            return res;
-        }
+    binder::Status res = checkMultiResMode(format, multiResMode, deviceInfo);
+    if (!res.isOk()) {
+        return res;
     }
 
     if (!isStreamInfoValid) {
@@ -905,7 +902,7 @@ binder::Status convertToHALStreamCombination(
     }
 
     for (const auto &it : outputConfigs) {
-        const std::vector<ParcelableSurfaceType>& surfaces = it.getSurfaces();
+        const std::vector<view::Surface>& surfaces = it.getSurfaces();
         bool deferredConsumer = it.isDeferred();
         bool isConfigurationComplete = it.isComplete();
         const std::string &physicalCameraId = it.getPhysicalCameraId();
@@ -1001,7 +998,7 @@ binder::Status convertToHALStreamCombination(
             int mirrorMode = it.getMirrorMode(surface_type);
             sp<Surface> surface;
             res = createConfiguredSurface(streamInfo, isStreamInfoValid, it, surface,
-                                    flagtools::convertParcelableSurfaceTypeToSurface(surface_type),
+                                    surface_type.toSurface(),
                                     logicalCameraId,  deviceInfo, metadataChosen,
                                     sensorPixelModesUsed, dynamicRangeProfile, streamUseCase,
                                     timestampBase, mirrorMode, colorSpace,

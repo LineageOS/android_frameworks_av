@@ -237,7 +237,8 @@ aaudio_result_t AudioStreamInternal::open(const AAudioStreamOpenRequest& openReq
 
     // Configure endpoint based on descriptor.
     mAudioEndpoint = std::make_unique<AudioEndpoint>();
-    result = mAudioEndpoint->configure(&mEndpointDescriptor, getDirection());
+    result = mAudioEndpoint->configure(&mEndpointDescriptor, getDirection(),
+            (getPerformanceMode() == AAUDIO_PERFORMANCE_MODE_POWER_SAVING_OFFLOADED));
     if (result != AAUDIO_OK) {
         goto error;
     }
@@ -457,7 +458,8 @@ aaudio_result_t AudioStreamInternal::exitStandby_l() {
     }
     // Reconfigure audio endpoint with new data queue descriptor.
     mAudioEndpoint->configureDataQueue(
-            mEndpointDescriptor.dataQueueDescriptor, getDirection());
+            mEndpointDescriptor.dataQueueDescriptor, getDirection(),
+            (getPerformanceMode() == AAUDIO_PERFORMANCE_MODE_POWER_SAVING_OFFLOADED));
     result = configureDataInformation(mCallbackFrames);
     if (result != AAUDIO_OK) {
         ALOGE("Failed to configure data information after exiting standby, error=%d", result);
@@ -677,20 +679,21 @@ aaudio_result_t AudioStreamInternal::unregisterThread() {
 }
 
 aaudio_result_t AudioStreamInternal::createClient(const android::AudioClient& client,
-                                                  const audio_attributes_t& attr,
-                                                  audio_port_handle_t* portHandle,
-                                                  audio_io_handle_t* ioHandle) {
+                                                   const audio_attributes_t& attr,
+                                                   audio_port_handle_t* portHandle,
+                                                   audio_io_handle_t* ioHandle,
+                                                   android::media::SharedFileRegion*
+                                                           sharedFileRegion) {
     ALOGV("%s() called", __func__);
     if (getServiceHandle() == AAUDIO_HANDLE_INVALID) {
         ALOGE("%s() getServiceHandle() is invalid", __func__);
         return AAUDIO_ERROR_INVALID_STATE;
     }
     aaudio_result_t result = mServiceInterface.createClient(
-            mServiceStreamHandleInfo, client, attr, portHandle, ioHandle);
+            mServiceStreamHandleInfo, client, attr, portHandle, ioHandle, sharedFileRegion);
     ALOGV("%s(), got port %d, io %d, returning %d", __func__, *portHandle, *ioHandle, result);
     return result;
 }
-
 aaudio_result_t AudioStreamInternal::startClient(audio_port_handle_t portHandle) {
     ALOGV("%s() called", __func__);
     if (getServiceHandle() == AAUDIO_HANDLE_INVALID) {
@@ -1016,7 +1019,7 @@ aaudio_result_t AudioStreamInternal::setBufferSize(int32_t requestedFrames) {
         getFramesPerBurst();
 
     // Use at least one burst
-    if (numBursts == 0) {
+    if (numBursts <= 0) {
         numBursts = 1;
     }
 

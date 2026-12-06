@@ -21,6 +21,7 @@
 
 #include "MtpDebug.h"
 #include "MtpTypes.h"
+#include "MtpCursor.h"
 
 struct usb_device;
 struct usb_request;
@@ -37,6 +38,8 @@ protected:
     size_t              mAllocationIncrement;
     // size of the data in the packet
     size_t              mPacketSize;
+
+    bool                mEnableHardenProtocolParsing;
 
 public:
     explicit            MtpPacket(int bufferSize);
@@ -59,6 +62,16 @@ public:
 
     uint32_t            getParameter(int index) const;
     void                setParameter(int index, uint32_t value);
+
+    inline size_t       getPacketSize() const { return mPacketSize; }
+    inline void         setPacketSize(size_t size) { mPacketSize = size; }
+
+    inline MtpCursor    getCursor(size_t offset = 0) const {
+        return MtpCursor(mBuffer, mPacketSize, offset);
+    }
+    inline MtpCursor    getWritableCursor(size_t offset = 0) {
+        return MtpCursor(mBuffer, mBufferSize, offset);
+    }
 
 #ifdef MTP_HOST
     int                 transfer(struct usb_request* request);

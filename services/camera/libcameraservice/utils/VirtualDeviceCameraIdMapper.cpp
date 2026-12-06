@@ -39,11 +39,12 @@ void VirtualDeviceCameraIdMapper::addCamera(const std::string& cameraId,
 }
 
 void VirtualDeviceCameraIdMapper::removeCamera(const std::string& cameraId) {
-    auto deviceIdAndMappedCameraIdPair = getDeviceIdAndMappedCameraIdPair(cameraId);
-
     std::scoped_lock lock(mLock);
-    mCameraIdToDeviceIdMappedCameraIdPairMap.erase(cameraId);
-    mDeviceIdMappedCameraIdPairToCameraIdMap.erase(deviceIdAndMappedCameraIdPair);
+    auto iterator = mCameraIdToDeviceIdMappedCameraIdPairMap.find(cameraId);
+    if (iterator != mCameraIdToDeviceIdMappedCameraIdPairMap.end()) {
+        mDeviceIdMappedCameraIdPairToCameraIdMap.erase(iterator->second);
+        mCameraIdToDeviceIdMappedCameraIdPairMap.erase(iterator);
+    }
 }
 
 std::optional<std::string> VirtualDeviceCameraIdMapper::getActualCameraId(

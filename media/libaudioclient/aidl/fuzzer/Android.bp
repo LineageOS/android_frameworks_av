@@ -37,7 +37,7 @@ cc_defaults {
         "libaudiopolicyservice",
         "libdl",
         "libvndksupport",
-        "mediametricsservice-aidl-V1-cpp",
+        "mediametricsservice-aidl-V1-ndk",
     ],
     header_libs: [
         "libaudiopolicymanager_interface_headers",
@@ -61,9 +61,9 @@ cc_fuzz {
     name: "audioflinger_aidl_fuzzer",
     srcs: ["audioflinger_aidl_fuzzer.cpp"],
     defaults: [
-        "latest_android_hardware_audio_core_ndk_shared",
-        "latest_android_hardware_audio_core_sounddose_ndk_shared",
-        "latest_android_hardware_audio_effect_ndk_shared",
+        "system_android_hardware_audio_core_ndk_shared",
+        "system_android_hardware_audio_core_sounddose_ndk_shared",
+        "system_android_hardware_audio_effect_ndk_shared",
         "libaudioclient_aidl_fuzzer_defaults",
         "libaudioflinger_dependencies",
         "libaudiopolicyservice_dependencies",

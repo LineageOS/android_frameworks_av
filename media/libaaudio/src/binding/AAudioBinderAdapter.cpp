@@ -202,7 +202,7 @@ aaudio_result_t AAudioBinderAdapter::drainStream(const aaudio::AAudioHandleInfo 
         return AAudioConvert_androidToAAudioResult(statusTFromBinderStatus(status));
     }
     auto legacy = android::aidl2legacy_TimerQueueHandle_timer_queue_handle_t(aidlHandle);
-    if (!legacy.ok()) {
+    if (!legacy.has_value()) {
         return AAudioConvert_androidToAAudioResult(legacy.error());
     }
     *handle = legacy.value();
@@ -216,7 +216,7 @@ aaudio_result_t AAudioBinderAdapter::activateStream(
     }
     aaudio_result_t result;
     auto aidl = android::legacy2aidl_timer_queue_handle_t_TimerQueueHandle(handle);
-    if (!aidl.ok()) {
+    if (!aidl.has_value()) {
         return AAudioConvert_androidToAAudioResult(aidl.error());
     }
     Status status = mDelegate->activateStream(streamHandleInfo.getHandle(), aidl.value(), &result);
@@ -232,7 +232,7 @@ aaudio_result_t AAudioBinderAdapter::setPlaybackParameters(
         return AAUDIO_ERROR_DISCONNECTED;
     }
     auto aidl = android::legacy2aidl_audio_playback_rate_t_AudioPlaybackRate(rate);
-    if (!aidl.ok()) {
+    if (!aidl.has_value()) {
         return AAudioConvert_androidToAAudioResult(aidl.error());
     }
     aaudio_result_t result;
@@ -260,7 +260,7 @@ aaudio_result_t AAudioBinderAdapter::getPlaybackParameters(
         return result;
     }
     auto legacy = android::aidl2legacy_AudioPlaybackRate_audio_playback_rate_t(aidlRate);
-    if (!legacy.ok()) {
+    if (!legacy.has_value()) {
         return AAudioConvert_androidToAAudioResult(legacy.error());
     }
     *rate = legacy.value();

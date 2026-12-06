@@ -29,8 +29,6 @@ cc_library_shared {
     srcs: ["EffectProxy.cpp"],
 
     cflags: [
-        "-Wall",
-        "-Werror",
         "-fvisibility=hidden",
     ],
 

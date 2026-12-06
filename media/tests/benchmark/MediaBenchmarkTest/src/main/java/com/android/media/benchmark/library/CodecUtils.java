@@ -37,23 +37,38 @@ public class CodecUtils {
         }
         return supportedCodecs;
     }
+
     /**
      * Returns a decoder that supports the given MediaFormat along with the "features".
      *
-     * @param format  MediaFormat that the codec should support
+     * @param format MediaFormat that the codec should support
      * @param isSoftware Specifies if this is a software / hardware decoder
      * @param isEncoder Specifies if the request is for encoders or not.
      * @param features is the feature that should be supported.
      * @return name of the codec.
      */
-    public static String getMediaCodec(MediaFormat format, boolean isSoftware,
-                                  String[] features, boolean isEncoder) {
+    public static String getMediaCodec(
+            MediaFormat format,
+            boolean isSoftware,
+            String[] features,
+            boolean isEncoder,
+            int securityModel) {
         MediaCodecList mcl = new MediaCodecList(MediaCodecList.ALL_CODECS);
         MediaCodecInfo[] codecInfos = mcl.getCodecInfos();
         String mime = format.getString(MediaFormat.KEY_MIME);
         for (MediaCodecInfo codecInfo : codecInfos) {
             if (codecInfo.isEncoder() != isEncoder) continue;
             if (isSoftware != codecInfo.isSoftwareOnly()) continue;
+            if (securityModel != -1) {
+                // Security model filtering is only supported on BAKLAVA and above.
+                // On older SDK versions, we ignore this filter and match any codec that meets
+                // other requirements.
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) {
+                    if (codecInfo.getSecurityModel() != securityModel) {
+                        continue;
+                    }
+                }
+            }
             String[] types = codecInfo.getSupportedTypes();
             for (String type : types) {
                 if (type.equalsIgnoreCase(mime)) {
@@ -78,6 +93,11 @@ public class CodecUtils {
             }
         }
         return null;
+    }
+
+    public static String getMediaCodec(
+            MediaFormat format, boolean isSoftware, String[] features, boolean isEncoder) {
+        return getMediaCodec(format, isSoftware, features, isEncoder, -1);
     }
 
     /**

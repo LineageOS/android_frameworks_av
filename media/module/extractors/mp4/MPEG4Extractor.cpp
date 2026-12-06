@@ -37,8 +37,6 @@
 #include "MPEG4Extractor.h"
 #include "SampleTable.h"
 #include "ItemTable.h"
-
-#include <com_android_media_extractor_flags.h>
 #include <media/esds/ESDS.h>
 #include <ID3.h>
 #include <media/stagefright/DataSourceBase.h>
@@ -46,7 +44,6 @@
 #include <media/stagefright/foundation/ABitReader.h>
 #include <media/stagefright/foundation/ABuffer.h>
 #include <media/stagefright/foundation/ADebug.h>
-#include <media/stagefright/foundation/AMessage.h>
 #include <media/stagefright/foundation/AudioPresentationInfo.h>
 #include <media/stagefright/foundation/AUtils.h>
 #include <media/stagefright/foundation/ByteUtils.h>
@@ -395,8 +392,7 @@ static const char *FourCC2MIME(uint32_t fourcc) {
 
         case FOURCC("apv1"):
             // Enable APV codec support from Android Baklava
-            if (!(isAtLeastRelease(36, "Baklava") &&
-                  com::android::media::extractor::flags::extractor_mp4_enable_apv())) {
+            if (!isAtLeastRelease(36, "Baklava")) {
                 ALOGV("APV support not enabled");
                 return "application/octet-stream";
             }
@@ -405,8 +401,7 @@ static const char *FourCC2MIME(uint32_t fourcc) {
         case FOURCC("vvc1"):
         case FOURCC("vvi1"):
             // Enable VVC codec support from Android C
-            if (!(isAtLeastRelease(37, "CinnamonBun") &&
-                  com::android::media::extractor::flags::extractor_mp4_enable_vvc())) {
+            if (!isAtLeastRelease(37, "CinnamonBun")) {
                 ALOGV("VVC support not enabled");
                 return "application/octet-stream";
             }
@@ -453,8 +448,7 @@ static const char *FourCC2MIME(uint32_t fourcc) {
             return MEDIA_MIMETYPE_AUDIO_DTS_UHD_P2;
         case FOURCC("iamf"):
             // Enable IAMF codec support from Android Baklava
-            if (!(isAtLeastRelease(36, "Baklava") &&
-                  com::android::media::extractor::flags::extractor_mp4_enable_iamf())) {
+            if (!isAtLeastRelease(36, "Baklava")) {
                 ALOGV("IAMF support not enabled");
                 return "application/octet-stream";
             }
@@ -678,7 +672,7 @@ media_status_t MPEG4Extractor::getTrackMetaData(
 
         const char *mime;
         CHECK(AMediaFormat_getString(track->meta, AMEDIAFORMAT_KEY_MIME, &mime));
-        if (!strncasecmp("video/", mime, 6)) {
+        if (!strncasecmp("video/", mime, 6) && track->sampleTable != nullptr) {
             // MPEG2 tracks do not provide CSD, so read the stream header
             if (!strcmp(mime, MEDIA_MIMETYPE_VIDEO_MPEG2)) {
                 off64_t offset;
@@ -1129,21 +1123,25 @@ status_t MPEG4Extractor::parseChunk(off64_t *offset, int depth) {
             }
 
             if (*offset != stop_offset) {
-                return ERROR_MALFORMED;
+                if (!(isTrack && mLastTrack->skipTrack)) {
+                    return ERROR_MALFORMED;
+                }
             }
 
             if (isTrack) {
-                int32_t trackId;
-                // There must be exactly one track header per track.
+                if (!mLastTrack->skipTrack) {
+                    int32_t trackId;
+                    // There must be exactly one track header per track.
 
-                if (!AMediaFormat_getInt32(mLastTrack->meta,
-                        AMEDIAFORMAT_KEY_TRACK_ID, &trackId)) {
-                    mLastTrack->skipTrack = true;
-                }
+                    if (!AMediaFormat_getInt32(mLastTrack->meta,
+                            AMEDIAFORMAT_KEY_TRACK_ID, &trackId)) {
+                        mLastTrack->skipTrack = true;
+                    }
 
-                status_t err = verifyTrack(mLastTrack);
-                if (err != OK) {
-                    mLastTrack->skipTrack = true;
+                    status_t err = verifyTrack(mLastTrack);
+                    if (err != OK) {
+                        mLastTrack->skipTrack = true;
+                    }
                 }
 
 
@@ -2045,8 +2043,7 @@ status_t MPEG4Extractor::parseChunk(off64_t *offset, int depth) {
 
             if (chunk_type == FOURCC("iamf")) {
                 // Enable IAMF codec support from Android Baklava
-                if (!(isAtLeastRelease(36, "Baklava") &&
-                      com::android::media::extractor::flags::extractor_mp4_enable_iamf())) {
+                if (!isAtLeastRelease(36, "Baklava")) {
                     ALOGV("IAMF support not enabled");
                     *offset += chunk_size;
                     break;
@@ -2755,8 +2752,7 @@ status_t MPEG4Extractor::parseChunk(off64_t *offset, int depth) {
 
         case FOURCC("apvC"): {
             // Enable APV codec support from Android Baklava
-            if (!(isAtLeastRelease(36, "Baklava") &&
-                  com::android::media::extractor::flags::extractor_mp4_enable_apv())) {
+            if (!isAtLeastRelease(36, "Baklava")) {
                 ALOGV("APV support not enabled");
                 *offset += chunk_size;
                 break;
@@ -2797,8 +2793,7 @@ status_t MPEG4Extractor::parseChunk(off64_t *offset, int depth) {
 
         case FOURCC("vvcC"): {
             // Enable VVC codec support from Android C
-            if (!(isAtLeastRelease(37, "CinnamonBun") &&
-                  com::android::media::extractor::flags::extractor_mp4_enable_vvc())) {
+            if (!isAtLeastRelease(37, "CinnamonBun")) {
                 ALOGV("VVC support not enabled");
                 *offset += chunk_size;
                 break;
@@ -3928,13 +3923,12 @@ status_t MPEG4Extractor::parseEAC3SpecificBox(off64_t offset) {
 
     unsigned num_ind_sub = br.getBits(3) + 1;
     ALOGV("EAC3 independant substreams = %d", num_ind_sub);
-    if (br.numBitsLeft() < (num_ind_sub * 23)) {
-        delete[] chunk;
-        return ERROR_MALFORMED;
-    }
-
     unsigned channelCount = 0;
     for (unsigned i = 0; i < num_ind_sub; i++) {
+        if (br.numBitsLeft() < 23) {
+            delete[] chunk;
+            return ERROR_MALFORMED;
+        }
         unsigned fscod = br.getBits(2);
         if (fscod == 3) {
             ALOGE("Incorrect fscod (3) in EAC3 header");
@@ -4106,6 +4100,10 @@ status_t MPEG4Extractor::parseAC3SpecificBox(off64_t offset) {
 }
 
 status_t MPEG4Extractor::parseALACSampleEntry(off64_t *offset) {
+    if (mLastTrack == NULL) {
+        return ERROR_MALFORMED;
+    }
+
     // See 'external/alac/ALACMagicCookieDescription.txt for the detail'.
     // Store ALAC magic cookie (decoder needs it).
     uint8_t alacInfo[12];
@@ -4250,11 +4248,21 @@ status_t MPEG4Extractor::parseSegmentIndex(off64_t offset, size_t size) {
         ALOGV(" item %d, %08x %08x %08x", i, d1, d2, d3);
         SidxEntry se;
         se.mSize = d1 & 0x7fffffff;
-        se.mDurationUs = 1000000LL * d2 / timeScale;
+        uint64_t entryDurationUs = 1000000ULL * d2 / timeScale;
+        if (entryDurationUs > UINT32_MAX) {
+            ALOGE("sidx entry duration overflow");
+            return ERROR_MALFORMED;
+        }
+        se.mDurationUs = (uint32_t)entryDurationUs;
         mSidxEntries.add(se);
     }
 
-    uint64_t sidxDuration = total_duration * 1000000 / timeScale;
+    uint64_t product;
+    if (__builtin_mul_overflow(total_duration, (uint64_t)1000000, &product)) {
+        ALOGE("sidx total_duration overflow");
+        return ERROR_MALFORMED;
+    }
+    uint64_t sidxDuration = product / timeScale;
 
     if (mLastTrack == NULL)
         return ERROR_MALFORMED;
@@ -5717,15 +5725,13 @@ MPEG4Source::MPEG4Source(
     // Enable APV codec support from Android Baklava
     mIsAPV = false;
     if (isAtLeastRelease(36, "Baklava")) {
-        mIsAPV = com::android::media::extractor::flags::extractor_mp4_enable_apv() &&
-                 !strcasecmp(mime, MEDIA_MIMETYPE_VIDEO_APV);
+        mIsAPV = !strcasecmp(mime, MEDIA_MIMETYPE_VIDEO_APV);
     }
     mIsAC4 = !strcasecmp(mime, MEDIA_MIMETYPE_AUDIO_AC4);
     mIsDolbyVision = !strcasecmp(mime, MEDIA_MIMETYPE_VIDEO_DOLBY_VISION);
     mIsVVC = false;
     if (isAtLeastRelease(37, "CinnamonBun")) {
-        mIsVVC = com::android::media::extractor::flags::extractor_mp4_enable_vvc() &&
-                 !strcasecmp(mime, MEDIA_MIMETYPE_VIDEO_VVC);
+        mIsVVC = !strcasecmp(mime, MEDIA_MIMETYPE_VIDEO_VVC);
     }
     mIsHeif = !strcasecmp(mime, MEDIA_MIMETYPE_IMAGE_ANDROID_HEIC) && mItemTable != NULL;
     mIsAvif = !strcasecmp(mime, MEDIA_MIMETYPE_IMAGE_AVIF) && mItemTable != NULL;
@@ -5825,8 +5831,9 @@ MPEG4Source::MPEG4Source(
         int32_t bytesPerSample = bitsPerSample >> 3;
         int32_t pcmSampleSize = bytesPerSample * numChannels;
 
-        size_t maxSampleSize;
-        status_t err = mSampleTable->getMaxSampleSize(&maxSampleSize);
+        size_t maxSampleSize = 0;
+        status_t err = (mSampleTable != nullptr)
+                ? mSampleTable->getMaxSampleSize(&maxSampleSize) : NO_INIT;
         if (err != OK || maxSampleSize != static_cast<size_t>(pcmSampleSize)
                || bitsPerSample != 16) {
             // Not supported
@@ -5946,7 +5953,10 @@ status_t MPEG4Source::parseChunk(off64_t *offset, int depth) {
     MakeFourCCString(chunk_type, chunk);
     ALOGV("MPEG4Source chunk %s @ %#llx", chunk, (long long)*offset);
 
-    off64_t chunk_data_size = *offset + chunk_size - data_offset;
+    off64_t chunk_data_size = chunk_size - (data_offset - *offset);
+    if (chunk_data_size < 0) {
+        return ERROR_MALFORMED;
+    }
 
     switch(chunk_type) {
 
@@ -6003,6 +6013,9 @@ status_t MPEG4Source::parseChunk(off64_t *offset, int depth) {
                         continue;
                     } else if (chunk_size == 0) {
                         break;
+                    }
+                    if (chunk_size > INT64_MAX - *offset) {
+                        return ERROR_MALFORMED;
                     }
                     *offset += chunk_size;
                 }
@@ -6248,6 +6261,10 @@ status_t MPEG4Source::parseSampleAuxiliaryInformationOffsets(
             if (!mDataSource->getUInt64(offset, &tmp)) {
                 return ERROR_IO;
             }
+            if (tmp > INT64_MAX) {
+                ALOGW("saio offset too large: %" PRIu64, tmp);
+                return ERROR_MALFORMED;
+            }
             mCurrentSampleInfoOffsets[i] = tmp;
             offset += 8;
             size -= 8;
@@ -6258,7 +6275,10 @@ status_t MPEG4Source::parseSampleAuxiliaryInformationOffsets(
 
     off64_t drmoffset = mCurrentSampleInfoOffsets[0]; // from moof
 
-    drmoffset += mCurrentMoofOffset;
+    if (__builtin_add_overflow(drmoffset, mCurrentMoofOffset, &drmoffset)) {
+        ALOGW("drmoffset += mCurrentMoofOffset overflows");
+        return ERROR_MALFORMED;
+    }
     mDrmOffsets[drmoffset] = flags;
     ALOGV("saio drmoffset %" PRId64 " flags %u", drmoffset, flags);
 
@@ -7699,6 +7719,10 @@ static bool isCompatibleBrand(uint32_t fourcc) {
     static const uint32_t kCompatibleBrands[] = {
         FOURCC("isom"),
         FOURCC("iso2"),
+        FOURCC("iso3"),
+        FOURCC("iso4"),
+        FOURCC("iso5"),
+        FOURCC("iso6"),
         FOURCC("avc1"),
         FOURCC("hvc1"),
         FOURCC("hev1"),

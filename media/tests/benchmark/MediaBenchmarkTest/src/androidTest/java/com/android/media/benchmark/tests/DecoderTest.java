@@ -16,6 +16,9 @@
 
 package com.android.media.benchmark.tests;
 
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertTrue;
+
 import android.content.Context;
 import android.media.MediaCodec;
 import android.media.MediaFormat;
@@ -47,9 +50,6 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.List;
-
-import static org.junit.Assert.assertTrue;
-import static org.junit.Assert.assertEquals;
 
 @RunWith(Parameterized.class)
 public class DecoderTest {
@@ -125,7 +125,7 @@ public class DecoderTest {
                 inputFile.exists());
         FileInputStream fileInput = new FileInputStream(inputFile);
         FileDescriptor fileDescriptor = fileInput.getFD();
-        Extractor extractor = new Extractor();
+        Extractor extractor = Extractor.create(Extractor.Type.MEDIA_EXTRACTOR);
         int trackCount = extractor.setUpExtractor(fileDescriptor);
         assertTrue("Extraction failed. No tracks for file: " + mInputFile, (trackCount > 0));
         ArrayList<ByteBuffer> inputBuffer = new ArrayList<>();
@@ -199,7 +199,7 @@ public class DecoderTest {
                 inputFile.exists());
         FileInputStream fileInput = new FileInputStream(inputFile);
         FileDescriptor fileDescriptor = fileInput.getFD();
-        Extractor extractor = new Extractor();
+        Extractor extractor = Extractor.create(Extractor.Type.MEDIA_EXTRACTOR);
         int trackCount = extractor.setUpExtractor(fileDescriptor);
         assertTrue("Extraction failed. No tracks for file: ", trackCount > 0);
         for (int currentTrack = 0; currentTrack < trackCount; currentTrack++) {

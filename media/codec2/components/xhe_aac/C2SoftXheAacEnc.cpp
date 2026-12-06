@@ -22,6 +22,7 @@
 
 #include <android_media_swcodec_flags.h>
 #include <android/api-level.h>
+#include <android-base/parseint.h>
 #include <android-base/properties.h>
 
 #include <array>
@@ -378,7 +379,7 @@ IIS_XHEAACENC_CONFIG_INSTANCE_HANDLE C2SoftXheAacEnc::setAudioParams() {
     ALOGV("setting IIS_XHEAACENC_PARAMETER_LIVE_MODE");
     // Use the general live mode.
     if (IIS_XHEAACENC_NO_ERROR != IIS_xHEAACEnc_Config_AddParamValueInt(
-            config, IIS_XHEAACENC_PARAMETER_LIVE_MODE, 0)) {
+            config, IIS_XHEAACENC_PARAMETER_LIVE_MODE, IIS_XHEAACENC_LIVE_LOUDNESS_GENERAL)) {
         ALOGE("Failed to set xHE-AAC encoder config parameters");
         return nullptr;
     }
@@ -529,21 +530,18 @@ void C2SoftXheAacEnc::process(
         ALOGV("put csd: %u bytes", ascSizeBytes);
         work->worklets.front()->output.configUpdate.push_back(std::move(csd));
 
-        // Send update in sample format, if it differs
-        if (mOutSampleRate != mIntf->getSampleRate()) {
-            C2StreamSampleRateInfo::output sampleRateInfo(0u, mOutSampleRate);
+        C2StreamSampleRateInfo::output sampleRateInfo(0u, mOutSampleRate);
 
-            std::vector<std::unique_ptr<C2SettingResult>> failures;
-            c2_status_t err = mIntf->config({ &sampleRateInfo }, C2_MAY_BLOCK, &failures);
-            if (err == C2_OK) {
-                work->worklets.front()->output.configUpdate.push_back(
-                        C2Param::Copy(sampleRateInfo));
-            } else {
-                ALOGE("Config Update failed");
-                mSignalledError = true;
-                work->result = C2_CORRUPTED;
-                return;
-            }
+        std::vector<std::unique_ptr<C2SettingResult>> failures;
+        c2_status_t err = mIntf->config({ &sampleRateInfo }, C2_MAY_BLOCK, &failures);
+        if (err == C2_OK) {
+            work->worklets.front()->output.configUpdate.push_back(
+                    C2Param::Copy(sampleRateInfo));
+        } else {
+            ALOGE("Config Update failed");
+            mSignalledError = true;
+            work->result = C2_CORRUPTED;
+            return;
         }
 
         mSentCodecSpecificData = true;
@@ -659,7 +657,7 @@ void C2SoftXheAacEnc::process(
             wView.reset(new C2WriteView(block->map().get()));
         }
 
-        IIS_XHEAACENC_AUINFO auInfo;
+        IIS_XHEAACENC_AUINFO auInfo{};
         int outBytes = 0;
         // in case of eos, allow feeding fewer samples, but ensure all channels are fed the same
         // amount
@@ -674,6 +672,9 @@ void C2SoftXheAacEnc::process(
 
         if (encoderErr < IIS_XHEAACENC_ERROR_FIRST) {
             if (outBytes > 0) {
+                ALOGV("Frame index = %llu: outBytes = %d, auSamplesValid = %u, "
+                        "isSyncFrame = %d", (unsigned long long)mOutIndex, outBytes,
+                        auInfo.auSamplesValid, (int)auInfo.isSyncFrame);
                 c2_cntr64_t currentFrameTimestampOutputTicks = *mNextFrameTimestampOutputTicks;
                 mNextFrameTimestampOutputTicks = currentFrameTimestampOutputTicks
                                                  + auInfo.auSamplesValid;
@@ -681,7 +682,8 @@ void C2SoftXheAacEnc::process(
                                            currentFrameTimestampOutputTicks);
 
                 if (auInfo.isSyncFrame == IIS_XHEAACENC_SYNCFRAME_IMMEDIATE_PLAY_OUT_FRAME) {
-                    ALOGV("Sync frame produced");
+                    ALOGV("Marking frame %llu as C2Config::SYNC_FRAME",
+                            (unsigned long long)mOutIndex);
                     outputBuffers.back().buffer->setInfo(
                             std::make_shared<C2StreamPictureTypeMaskInfo::output>(
                                     0u /* stream id */, C2Config::SYNC_FRAME));
@@ -809,6 +811,30 @@ class C2SoftXheAacEncFactory : public C2ComponentFactory {
 
 }  // namespace android
 
+static int GetApiLevelFull() {
+    std::string sdkFull = android::base::GetProperty("ro.build.version.sdk_full", "");
+    if (!sdkFull.empty()) {
+        int major = 0, minor = 0;
+        size_t dot = sdkFull.find('.');
+        if (dot == std::string::npos) {
+            if (android::base::ParseInt(sdkFull, &major)) {
+                return major * 100000;
+            }
+        } else {
+            if (android::base::ParseInt(sdkFull.substr(0, dot), &major) &&
+                android::base::ParseInt(sdkFull.substr(dot + 1), &minor)) {
+                return major * 100000 + minor;  // e.g., "37.1" -> 3700001
+            }
+        }
+    }
+    int apiLevel = android_get_device_api_level();
+    bool isPreview = (android::base::GetIntProperty("ro.build.version.preview_sdk", 0) != 0);
+    if (isPreview) {
+        apiLevel++;
+    }
+    return apiLevel * 100000;
+}
+
 __attribute__((cfi_canonical_jump_table))
 extern "C" ::C2ComponentFactory* CreateCodec2Factory() {
     ALOGV("in %s", __func__);
@@ -817,13 +843,9 @@ extern "C" ::C2ComponentFactory* CreateCodec2Factory() {
         return nullptr;
     }
 
-    int apiLevel = android_get_device_api_level();
-    bool isPreview = (android::base::GetIntProperty("ro.build.version.preview_sdk", 0) != 0);
-    if (isPreview) {
-        apiLevel++;
-    }
-    if (apiLevel < 37) {
-        ALOGV("xHE-AAC SW Codec is not supported on API level %d", apiLevel);
+    int apiLevelFull = GetApiLevelFull();
+    if (apiLevelFull <= 3700000) {  // <= 37.0
+        ALOGI("xHE-AAC SW Codec not supported on full API level <= 3700000 (got %d)", apiLevelFull);
         return nullptr;
     }
 

@@ -23,6 +23,7 @@ package {
     default_applicable_licenses: [
         "frameworks_av_media_libstagefright_tests_license",
     ],
+    default_team: "trendy_team_media_codec_framework",
 }
 
 cc_test {
@@ -42,11 +43,6 @@ cc_test {
     static_libs: [
         "libstagefright",
         "libstagefright_foundation",
-    ],
-
-    cflags: [
-        "-Werror",
-        "-Wall",
     ],
 
     sanitize: {

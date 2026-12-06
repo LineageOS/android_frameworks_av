@@ -20,12 +20,14 @@
 
 #include <media/stagefright/foundation/AString.h>
 #include <utils/StrongPointer.h>
+#include <utils/Timers.h>
 
 namespace android {
 
 struct ALooper;
 struct CodecBase;
 struct MediaCodec;
+class MediaCodecBuffer;
 struct MediaCodecInfo;
 struct MediaCodecListWriter;
 
@@ -38,12 +40,22 @@ public:
             std::function<sp<CodecBase>(const AString &, const char *)> getCodecBase,
             std::function<status_t(const AString &, sp<MediaCodecInfo> *)> getCodecInfo);
     static void Reclaim(const sp<MediaCodec> &codec, bool force);
+    static sp<ALooper> GetCryptoLooper(const sp<MediaCodec> &codec);
 
     // MediaCodecListWriter
     static std::shared_ptr<MediaCodecListWriter> CreateCodecListWriter();
     static void WriteCodecInfos(
             const std::shared_ptr<MediaCodecListWriter> &writer,
             std::vector<sp<MediaCodecInfo>> *codecInfos);
+    static void SetLifetimeStartNs(const sp<MediaCodec> &codec, nsecs_t startNs);
+    static void SetEncodedPtsUs(
+            const sp<MediaCodec> &codec, int64_t earliestUs, int64_t latestUs);
+    static void PushInputBuffer(const sp<MediaCodec> &codec, size_t index,
+                                const sp<MediaCodecBuffer> &buffer);
+    static void PushOutputBuffer(const sp<MediaCodec> &codec, size_t index,
+                                 const sp<MediaCodecBuffer> &buffer);
+    static void OnInputBufferAvailable(const sp<MediaCodec> &codec);
+    static void OnOutputBufferAvailable(const sp<MediaCodec> &codec);
 };
 
 }  // namespace android

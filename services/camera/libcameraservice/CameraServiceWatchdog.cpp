@@ -55,19 +55,19 @@ bool CameraServiceWatchdog::threadLoop()
             if (mTidMap[currentThreadId].cycles == mMaxCycles * 3 / 4) {
                 ALOGW("CameraServiceWatchdog pre-watchdog for pid: %d tid: %d, clientPid %d",
                         getpid(), currentThreadId, mClientPid);
-                mCameraServiceProxyWrapper->notifyWatchdog(mClientPid, mIsNativePid);
-            } else if (mTidMap[currentThreadId].cycles >= mMaxCycles) {
                 // Activate a remote Perfetto trace
                 time_t now = time(nullptr);
                 int64_t since_last_trigger = getPerfettoTriggerElapsedTimeMs(now);
                 if (since_last_trigger >= kSecondsToTriggerAgain) {
                     if (perfetto::Tracing::IsInitialized()) {
                         std::vector<std::string> labels{
-                            "android.cameraservice.watchdog-time-out"};
+                                "android.cameraservice.watchdog-time-out"};
                         perfetto::Tracing::ActivateTriggers(labels, /*ttl_ms=*/0);
                         setPerfettoTriggerTimeMs(now);
                     }
                 }
+                mCameraServiceProxyWrapper->notifyWatchdog(mClientPid, mIsNativePid);
+            } else if (mTidMap[currentThreadId].cycles >= mMaxCycles) {
                 std::string abortMessage = getAbortMessage(mTidMap[currentThreadId].functionName);
                 android_set_abort_message(abortMessage.c_str());
                 ALOGW("CameraServiceWatchdog triggering abort for pid: %d tid: %d", getpid(),
@@ -75,7 +75,9 @@ bool CameraServiceWatchdog::threadLoop()
                 mCameraServiceProxyWrapper->logClose(mCameraId, 0 /*latencyMs*/,
                         true /*deviceError*/,
                         android::framework::stats
-                            ::CAMERA_ACTION_EVENT__ERROR_STATE__CAMERA_WATCHDOG_ERROR);
+                            ::CAMERA_ACTION_EVENT__ERROR_STATE__CAMERA_WATCHDOG_ERROR,
+                        0 /*nightModeIndicator*/,
+                        -1 /*aeMode*/);
                 // We use abort here so we can get a tombstone for better
                 // debugging.
                 for (pid_t pid : mProviderPids) {

@@ -17,7 +17,6 @@
 
 #include <android-base/unique_fd.h>
 #include <android-base/test_utils.h>
-#include <android_hardware_usb_flags.h>
 #include <atomic>
 #include <fcntl.h>
 #include <gtest/gtest.h>
@@ -32,7 +31,6 @@
 
 #include "MtpDescriptors.h"
 #include "MtpFfsHandle.h"
-#include "MtpFfsCompatHandle.h"
 
 namespace android {
 
@@ -104,14 +102,11 @@ protected:
 
     size_t getChildThreadsCount() {
         std::lock_guard<std::mutex> lock(handle->mChildThreadsLock);
-        if (android::hardware::usb::flags::mtp_ffs_handle_close_concurrency_fix()) {
-            return handle->mChildFutures.size();
-        }
-        return handle->mChildThreads.size();
+        return handle->mChildFutures.size();
     }
 };
 
-typedef ::testing::Types<MtpFfsHandle, MtpFfsCompatHandle> mtpHandles;
+typedef ::testing::Types<MtpFfsHandle> mtpHandles;
 TYPED_TEST_CASE(MtpFfsHandleTest, mtpHandles);
 
 TYPED_TEST(MtpFfsHandleTest, testMtpControl) {
@@ -405,10 +400,6 @@ TYPED_TEST(MtpFfsHandleTest, testSendEvent) {
 }
 
 TYPED_TEST(MtpFfsHandleTest, testSendEventConcurrency) {
-    if (!android::hardware::usb::flags::mtp_ffs_handle_close_concurrency_fix()) {
-        GTEST_SKIP() << "Skipping test because mtp_ffs_handle_close_concurrency_fix is disabled";
-    }
-
     std::atomic<bool> stop{false};
     std::vector<std::thread> threads;
 
@@ -442,10 +433,6 @@ TYPED_TEST(MtpFfsHandleTest, testSendEventConcurrency) {
 }
 
 TYPED_TEST(MtpFfsHandleTest, testSendEventReaping) {
-    if (!android::hardware::usb::flags::mtp_ffs_handle_close_concurrency_fix()) {
-        GTEST_SKIP() << "Skipping test because mtp_ffs_handle_close_concurrency_fix is disabled";
-    }
-
     struct mtp_event event;
     event.length = TEST_PACKET_SIZE;
     event.data = const_cast<char*>(dummyDataStr.c_str());

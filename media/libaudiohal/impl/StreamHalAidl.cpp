@@ -22,7 +22,6 @@
 #include <thread>
 
 #include <audio_utils/clock.h>
-#include <media/AidlConversion.h>
 #include <media/AidlConversionCore.h>
 #include <media/AidlConversionCppNdk.h>
 #include <media/AidlConversionNdk.h>
@@ -51,6 +50,13 @@ using ::aidl::android::hardware::audio::core::VendorParameter;
 using ::aidl::android::media::audio::common::MicrophoneDynamicInfo;
 using ::aidl::android::hardware::audio::core::VendorParameter;
 using ::aidl::android::media::audio::IHalAdapterVendorExtension;
+
+#define RETURN_STATUS_IF_ERROR_EXCLUDE(exp, exclude) \
+    do {                                             \
+        auto _status_tmp = (exp);                           \
+        if (_status_tmp == (exclude)) return _status_tmp;          \
+        RETURN_STATUS_IF_ERROR(_status_tmp);                \
+    } while (0)
 
 /**
  * Notes on the position handling implementation. First, please consult
@@ -123,8 +129,10 @@ StreamHalAidl::StreamHalAidl(std::string_view className, bool isInput, const aud
                              int32_t nominalLatency, StreamContextAidl&& context,
                              const std::shared_ptr<IStreamCommon>& stream,
                              const std::shared_ptr<IHalAdapterVendorExtension>& vext,
+                             const std::string& moduleName,
                              const sp<StreamCloseHandler>& streamCloseHandler)
-    : ConversionHelperAidl(className, std::string(isInput ? "in" : "out") + "|ioHandle:" +
+    : ConversionHelperAidl(className, (moduleName.empty() ? std::string() : moduleName + "|") +
+            std::string(isInput ? "in" : "out") + "|ioHandle:" +
             std::to_string(context.getIoHandle())),
           mIsInput(isInput),
           mConfig(configToBase(config)),
@@ -174,6 +182,11 @@ StreamHalAidl::StreamHalAidl(std::string_view className, bool isInput, const aud
     } else {
         AUGMENT_LOG(E, "failed to retrieve stream interface version: %s", status.getMessage());
     }
+    if (mContext.isMmapped() && mSupportsCreateMmapBuffer) {
+       // with createMmapBuffer support enabled, the initial mmap buffer descriptor
+       // is never used.
+        mContext.resetMmapBufferDescriptor();
+    }
 }
 
 StreamHalAidl::~StreamHalAidl() {
@@ -182,13 +195,18 @@ StreamHalAidl::~StreamHalAidl() {
 status_t StreamHalAidl::close() {
     AUGMENT_LOG(D);
     if (!mStream) return NO_INIT;
+    {
+        std::lock_guard l(mCommandReplyLock);
+        std::lock_guard l2(mLock);
+        mLifecycleState = LifecycleState::CLOSING;
+    }
     ndk::ScopedAStatus status = serializeCall(mStream, &Stream::close);
     if (status.isOk()) {
         if (auto handler = mStreamCloseHandler.promote(); handler != nullptr) {
             handler->streamClosed(sp<StreamHalInterface>::fromExisting(this));
         }
         std::lock_guard l(mLock);
-        mIsClosed = true;
+        mLifecycleState = LifecycleState::CLOSED;
     }
     AUGMENT_LOG_IF(E, !status.isOk(), "status %s", status.getDescription().c_str());
     return statusTFromBinderStatus(status);
@@ -493,7 +511,17 @@ status_t StreamHalAidl::getLatency(uint32_t *latency) {
     AUGMENT_LOG(V);
     if (!mStream) return NO_INIT;
     StreamDescriptor::Reply reply;
-    RETURN_STATUS_IF_ERROR(updateCountersIfNeeded(&reply));
+    audio_utils::unique_lock ul(mLock);
+    // mLastReply.latencyMs is initialized to the default reported latency
+    // from the audio HAL (AudioPatch) in the StreamHalAidl ctor.
+    // LATENCY_UNKNOWN or zero latency forces a counter update.
+    if (mLastReply.latencyMs <= 0) {
+        ul.unlock();
+        RETURN_STATUS_IF_ERROR(updateCountersIfNeeded(&reply));
+    } else {
+        reply = mLastReply;
+        ul.unlock();
+    }
     *latency = std::clamp(std::max<int32_t>(0, reply.latencyMs), 1, 5000);
     AUGMENT_LOG_IF(W, reply.latencyMs != static_cast<int32_t>(*latency),
                    "Suspicious latency value reported by HAL: %d, clamped to %u", reply.latencyMs,
@@ -509,8 +537,14 @@ status_t StreamHalAidl::getObservablePosition(int64_t* frames, int64_t* timestam
     RETURN_STATUS_IF_ERROR(updateCountersIfNeeded(&reply, statePositions));
     if (reply.observable.frames == StreamDescriptor::Position::UNKNOWN ||
         reply.observable.timeNs == StreamDescriptor::Position::UNKNOWN) {
+        int64_t const last = mLastObservableFrames.exchange(
+                StreamDescriptor::Position::UNKNOWN, std::memory_order_relaxed);
+        if (last != StreamDescriptor::Position::UNKNOWN) {
+            AUGMENT_LOG(W, "Observable position has become UNKNOWN (was %jd)", last);
+        }
         return NOT_ENOUGH_DATA;
     }
+    mLastObservableFrames.store(reply.observable.frames, std::memory_order_relaxed);
     *frames = reply.observable.frames;
     *timestamp = reply.observable.timeNs;
     return OK;
@@ -802,10 +836,10 @@ bool StreamHalAidl::onAsyncDrainReady() {
             if (mContext.hasClipTransitionSupport() &&
                     mStatePositions.drainState == StatePositions::DrainState::EN_RECEIVED) {
                 // The second 'onDrainReady' for 'drain(early_notify)' is not propagated
-                // for compatibility with HIDL.
+                // for compatibility with HIDL. Any scheduled drains will now be dispatched
+                // in the TRANSFERRING or IDLE states to support gapless clip transitions.
                 propagateToFramework = false;
-                if (mLastReply.state == StreamDescriptor::State::IDLE &&
-                        mStatePositions.continueDrainRequests > 0) {
+                if (mStatePositions.continueDrainRequests > 0) {
                     continueDrainRequests = mStatePositions.continueDrainRequests--;
                 }
             }
@@ -836,6 +870,16 @@ status_t StreamHalAidl::createMmapBuffer(int32_t minSizeFrames __unused,
     if (!mStream) return NO_INIT;
     if (!mContext.isMmapped()) {
         return BAD_VALUE;
+    }
+    StreamDescriptor::Reply reply;
+    RETURN_STATUS_IF_ERROR(updateCountersIfNeeded(&reply));
+    if (reply.state == StreamDescriptor::State::STANDBY) {
+        RETURN_STATUS_IF_ERROR(sendCommand(makeHalCommand<HalCommand::Tag::start>(), &reply, true));
+        if (reply.state != StreamDescriptor::State::IDLE) {
+            AUGMENT_LOG(E, "unexpected stream state: %s (expected IDLE)",
+                    toString(reply.state).c_str());
+            return INVALID_OPERATION;
+        }
     }
     if (mSupportsCreateMmapBuffer && (mAidlInterfaceVersion <= kAidlVersion3)) {
         std::vector<VendorParameter> parameters;
@@ -937,7 +981,7 @@ status_t StreamHalAidl::sendCommand(
         bool safeFromNonWorkerThread, StatePositions* statePositions) {
     {
         std::lock_guard l(mLock);
-        if (mIsClosed) return DEAD_OBJECT;
+        if (mLifecycleState != LifecycleState::OPEN) return DEAD_OBJECT;
     }
 
     // Add timeCheck only for start command (pause, flush checked at caller).
@@ -956,6 +1000,10 @@ status_t StreamHalAidl::sendCommand(
     StreamDescriptor::Reply localReply{};
     {
         std::lock_guard l(mCommandReplyLock);
+        {
+            std::lock_guard l2(mLock);
+            if (mLifecycleState != LifecycleState::OPEN) return DEAD_OBJECT;
+        }
         if (!mContext.getCommandMQ()->writeBlocking(&command, 1)) {
             AUGMENT_LOG(E, "failed to write command %s to MQ", command.toString().c_str());
             return NOT_ENOUGH_DATA;
@@ -976,6 +1024,19 @@ status_t StreamHalAidl::sendCommand(
             }
             mLastReply = *reply;
             mLastReplyExpirationNs = uptimeNanos() + mLastReplyLifeTimeNs;
+            if (auto error = mPositionTracker.update(*reply);
+                error.observable || error.hardware) {
+                if (error.observable) {
+                    AUGMENT_LOG(E, "retrograde observable position: %lld -> %lld",
+                                (long long)error.observable->first,
+                                (long long)error.observable->second);
+                }
+                if (error.hardware) {
+                    AUGMENT_LOG(E, "retrograde hardware position: %lld -> %lld",
+                                (long long)error.hardware->first,
+                                (long long)error.hardware->second);
+                }
+            }
             if (!mIsInput && reply->status == STATUS_OK) {
                 if (reply->observable.frames != StreamDescriptor::Position::UNKNOWN) {
                     if (command.getTag() == StreamDescriptor::Command::standby &&
@@ -1065,9 +1126,10 @@ StreamOutHalAidl::StreamOutHalAidl(
         const audio_config& config, StreamContextAidl&& context, int32_t nominalLatency,
         const std::shared_ptr<IStreamOut>& stream,
         const std::shared_ptr<IHalAdapterVendorExtension>& vext,
+        const std::string& moduleName,
         const sp<CallbackBroker>& callbackBroker)
         : StreamHalAidl("StreamOutHalAidl", false /*isInput*/, config, nominalLatency,
-                std::move(context), getStreamCommon(stream), vext, callbackBroker),
+                std::move(context), getStreamCommon(stream), vext, moduleName, callbackBroker),
           mStream(stream), mCallbackBroker(callbackBroker) {
     // Initialize the offload metadata
     mOffloadMetadata.sampleRate = static_cast<int32_t>(config.sample_rate);
@@ -1149,8 +1211,8 @@ status_t StreamOutHalAidl::getRenderPosition(uint64_t *dspFrames) {
     }
     int64_t aidlFrames = 0, aidlTimestamp = 0;
     StatePositions statePositions{};
-    RETURN_STATUS_IF_ERROR(
-            getObservablePosition(&aidlFrames, &aidlTimestamp, &statePositions));
+    RETURN_STATUS_IF_ERROR_EXCLUDE(
+            getObservablePosition(&aidlFrames, &aidlTimestamp, &statePositions), NOT_ENOUGH_DATA);
     // Number of audio frames since the stream has exited standby.
     // See the table at the start of 'StreamHalInterface' on when it needs to reset.
     int64_t mostRecentResetPoint;
@@ -1228,7 +1290,8 @@ status_t StreamOutHalAidl::getPresentationPosition(uint64_t *frames, struct time
     }
     int64_t aidlFrames = 0, aidlTimestamp = 0;
     StatePositions statePositions{};
-    RETURN_STATUS_IF_ERROR(getObservablePosition(&aidlFrames, &aidlTimestamp, &statePositions));
+    RETURN_STATUS_IF_ERROR_EXCLUDE(
+            getObservablePosition(&aidlFrames, &aidlTimestamp, &statePositions), NOT_ENOUGH_DATA);
     // See the table at the start of 'StreamHalInterface'.
     if (!mContext.isAsynchronous() &&
         !mContext.isDirect() &&
@@ -1480,9 +1543,10 @@ StreamInHalAidl::StreamInHalAidl(
         const audio_config& config, StreamContextAidl&& context, int32_t nominalLatency,
         const std::shared_ptr<IStreamIn>& stream,
         const std::shared_ptr<IHalAdapterVendorExtension>& vext,
+        const std::string& moduleName,
         const sp<MicrophoneInfoProvider>& micInfoProvider)
         : StreamHalAidl("StreamInHalAidl", true /*isInput*/, config, nominalLatency,
-                std::move(context), getStreamCommon(stream), vext, micInfoProvider),
+                std::move(context), getStreamCommon(stream), vext, moduleName, micInfoProvider),
           mStream(stream), mMicInfoProvider(micInfoProvider) {}
 
 status_t StreamInHalAidl::setGain(float gain) {
@@ -1517,7 +1581,7 @@ status_t StreamInHalAidl::getCapturePosition(int64_t *frames, int64_t *time) {
     return getObservablePosition(frames, time);
 }
 
-status_t StreamInHalAidl::getActiveMicrophones(std::vector<media::MicrophoneInfoFw> *microphones) {
+status_t StreamInHalAidl::getActiveMicrophones(std::vector<MicrophoneInfoHal> *microphones) {
     if (!microphones) {
         return BAD_VALUE;
     }
@@ -1530,7 +1594,7 @@ status_t StreamInHalAidl::getActiveMicrophones(std::vector<media::MicrophoneInfo
     std::vector<MicrophoneDynamicInfo> dynamicInfo;
     RETURN_STATUS_IF_ERROR(statusTFromBinderStatus(
             serializeCall(mStream, &Stream::getActiveMicrophones, &dynamicInfo)));
-    std::vector<media::MicrophoneInfoFw> result;
+    std::vector<MicrophoneInfoHal> result;
     result.reserve(dynamicInfo.size());
     for (const auto& d : dynamicInfo) {
         const auto staticInfoIt = std::find_if(staticInfo->begin(), staticInfo->end(),
@@ -1540,10 +1604,10 @@ status_t StreamInHalAidl::getActiveMicrophones(std::vector<media::MicrophoneInfo
             audio_microphone_characteristic_t legacy = VALUE_OR_RETURN_STATUS(
                     ::aidl::android::aidl2legacy_MicrophoneInfos_audio_microphone_characteristic_t(
                             *staticInfoIt, d));
-            media::MicrophoneInfoFw info = VALUE_OR_RETURN_STATUS(
-                    ::android::legacy2aidl_audio_microphone_characteristic_t_MicrophoneInfoFw(
-                            legacy));
-            // Note: info.portId is not filled because it's a bit of framework info.
+            MicrophoneInfoHal info;
+            RETURN_STATUS_IF_ERROR(
+                    ::android::legacy2aidl_audio_microphone_characteristic_t_MicrophoneInfos(
+                            legacy, &info.info, &info.dynamic));
             result.push_back(std::move(info));
         } else {
             AUGMENT_LOG(E, "no static info for active microphone with id '%s'", d.id.c_str());
@@ -1585,6 +1649,33 @@ status_t StreamInHalAidl::dump(int fd, const Vector<String16>& args) {
     AUGMENT_LOG(D);
     TIME_CHECK();
     return dumpImpl(fd, args, mStream.get());
+}
+
+PositionTracker::PositionError PositionTracker::update(const StreamDescriptor::Reply& reply) {
+    PositionError error;
+
+    if (reply.status != STATUS_OK) {
+        return error;
+    }
+
+    if (reply.observable.frames != StreamDescriptor::Position::UNKNOWN) {
+        if (mLastReportedObservableFrames != StreamDescriptor::Position::UNKNOWN &&
+            reply.observable.frames < mLastReportedObservableFrames) {
+            error.observable = std::make_pair(
+                mLastReportedObservableFrames, reply.observable.frames);
+        }
+        mLastReportedObservableFrames = reply.observable.frames;
+    }
+
+    if (reply.hardware.frames != StreamDescriptor::Position::UNKNOWN) {
+        if (mLastReportedHardwareFrames != StreamDescriptor::Position::UNKNOWN &&
+            reply.hardware.frames < mLastReportedHardwareFrames) {
+            error.hardware = std::make_pair(mLastReportedHardwareFrames, reply.hardware.frames);
+        }
+        mLastReportedHardwareFrames = reply.hardware.frames;
+    }
+
+    return error;
 }
 
 } // namespace android

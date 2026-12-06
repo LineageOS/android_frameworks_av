@@ -79,12 +79,6 @@ drmserver_cc_binary {
         "libstagefright_foundation",
     ],
 
-    cflags: [
-        "-Wall",
-        "-Wextra",
-        "-Werror",
-    ],
-
     compile_multilib: "prefer32",
 
     soong_config_variables: {
@@ -131,16 +125,16 @@ cc_fuzz {
         "libstagefright_foundation",
     ],
 
-     shared_libs: [
-         "libmediametrics",
-     ],
+    shared_libs: [
+        "libmediametrics",
+    ],
 
-     fuzz_config: {
-         libfuzzer_options: [
-             "max_len=50000",
-         ],
-         cc: [
-             "android-drm-team@google.com",
-         ],
-     },
+    fuzz_config: {
+        libfuzzer_options: [
+            "max_len=50000",
+        ],
+        cc: [
+            "android-drm-team@google.com",
+        ],
+    },
 }

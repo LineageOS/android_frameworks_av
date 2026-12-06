@@ -884,7 +884,7 @@ void NuPlayer::Decoder::handleOutputFormatChange(const sp<AMessage> &format) {
         if (getAudioDeepBufferSetting() // override regardless of source duration
                 || ((mSource->getDuration(&durationUs) == OK)
                         && (durationUs > AUDIO_SINK_MIN_DEEP_BUFFER_DURATION_US)
-                        && (numChannels == 2)
+                        && (numChannels <= 2)
                         && (sampleRate <= SAMPLE_RATE_HZ_MAX))) {
             flags = AUDIO_OUTPUT_FLAG_DEEP_BUFFER;
         } else {

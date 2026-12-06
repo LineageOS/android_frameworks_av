@@ -18,8 +18,6 @@
 #define LOG_TAG "C2SoftApvDec"
 #include <log/log.h>
 
-#include <android_media_swcodec_flags.h>
-
 #include <media/stagefright/foundation/AUtils.h>
 #include <media/stagefright/foundation/MediaDefs.h>
 
@@ -986,6 +984,7 @@ void C2SoftApvDec::process(const std::unique_ptr<C2Work>& work,
                 return;
             }
         }
+
         /* create decoding frame buffers */
         mOutFrames.num_frms = aui.num_frms;
         if (mOutFrames.num_frms <= 0) {
@@ -1628,11 +1627,6 @@ class C2SoftApvDecFactory : public C2ComponentFactory {
 }  // namespace android
 
 __attribute__((cfi_canonical_jump_table)) extern "C" ::C2ComponentFactory* CreateCodec2Factory() {
-    if (!android::media::swcodec::flags::apv_software_codec()) {
-        ALOGV("APV SW Codec is not enabled");
-        return nullptr;
-    }
-
     bool enabled = isAtLeastRelease(36, "Baklava");
     ALOGD("isAtLeastRelease(36, Baklava) says enable: %s", enabled ? "yes" : "no");
     if (!enabled) {

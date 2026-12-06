@@ -3,3 +3,6 @@
 
 # NB: full specification, even though it is local to this directory
 include platform/frameworks/av:/media/janitors/media_reliability_OWNERS #{LAST_RESORT_SUGGESTION}
+
+# and the wider media leads group. This ensures pretty good coverage, aka not orphaned.
+include platform/frameworks/av:/media/janitors/media_leads_OWNERS #{LAST_RESORT_SUGGESTION}

@@ -15,7 +15,7 @@ cc_library_headers {
     name: "libmediadrm_headers",
 
     export_include_dirs: [
-        "interface"
+        "interface",
     ],
 
 }
@@ -41,11 +41,11 @@ cc_library {
 
     local_include_dirs: [
         "include",
-        "interface"
+        "interface",
     ],
 
     export_include_dirs: [
-        "include"
+        "include",
     ],
 
     header_libs: [
@@ -60,7 +60,7 @@ cc_library {
         "liblog",
         "libmedia",
         "libmediadrmmetrics_lite",
-        "libmediametrics#1",
+        "libmediametrics",
         "libmediautils",
         "libstagefright_foundation",
         "libutils",
@@ -85,11 +85,6 @@ cc_library {
         "android.hardware.drm@1.2",
         "android.hardware.drm@1.4",
     ],
-
-    cflags: [
-        "-Werror",
-        "-Wall",
-    ],
 }
 
 // This is the version of the drm metrics configured for protobuf lite.
@@ -102,7 +97,7 @@ cc_library_shared {
     ],
 
     local_include_dirs: [
-        "include"
+        "include",
     ],
 
     proto: {
@@ -138,7 +133,7 @@ cc_library_shared {
     ],
 
     local_include_dirs: [
-        "include"
+        "include",
     ],
 
     proto: {
@@ -180,9 +175,15 @@ cc_library_shared {
         "libhidlbase",
         "liblog",
         "libmediadrm",
-        "libmediadrmmetrics_full",
         "libutils",
-    ],
+    ] + select(release_flag("RELEASE_ZYGOTE_AWARE_PAGE_TABLE_SHARING"), {
+        true: [
+            "libmediadrmmetrics_lite",
+        ],
+        default: [
+            "libmediadrmmetrics_full",
+        ],
+    }),
 
     header_libs: [
         "libmediametrics_headers",

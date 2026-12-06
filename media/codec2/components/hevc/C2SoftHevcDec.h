@@ -24,6 +24,7 @@
 #include <SimpleC2Component.h>
 #include <util/C2InterfaceHelper.h>
 
+#include "ihevc_defs.h"
 #include "ihevc_typedefs.h"
 #include "ihevcd_cxa.h"
 

@@ -25,6 +25,7 @@ package {
 
 cc_test {
     name: "XMLParserTest",
+    team: "trendy_team_media_codec_framework",
     test_suites: ["device-tests"],
     gtest: true,
 
@@ -37,12 +38,7 @@ cc_test {
         "libstagefright_xmlparser",
     ],
 
-    cflags: [
-        "-Werror",
-        "-Wall",
-    ],
-
-    data: [":xmlparsertest_test_files",],
+    data: [":xmlparsertest_test_files"],
 
     sanitize: {
         misc_undefined: [

@@ -681,7 +681,7 @@ void SampleTable::buildSampleEntriesTable() {
 
                 if ((compTimeDelta < 0 && sampleTime <
                         (compTimeDelta == INT32_MIN ?
-                                INT32_MAX : uint32_t(-compTimeDelta)))
+                                (uint64_t)INT32_MAX + 1 : uint32_t(-compTimeDelta)))
                         || (compTimeDelta > 0 &&
                                 sampleTime > UINT64_MAX - compTimeDelta)) {
                     ALOGE("%llu + %d would overflow, clamping",
@@ -696,7 +696,8 @@ void SampleTable::buildSampleEntriesTable() {
 
                 mSampleTimeEntries[sampleIndex].mCompositionTime =
                         compTimeDelta > 0 ? sampleTime + compTimeDelta:
-                                sampleTime - (-compTimeDelta);
+                                sampleTime - (compTimeDelta == INT32_MIN ?
+                                        (uint64_t)INT32_MAX + 1 : (uint32_t)(-compTimeDelta));
             }
 
             ++sampleIndex;

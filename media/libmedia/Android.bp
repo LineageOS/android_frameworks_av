@@ -138,12 +138,6 @@ cc_library_shared {
         "include",
     ],
 
-    cflags: [
-        "-Wall",
-        "-Werror",
-        "-Wno-error=deprecated-declarations",
-    ],
-
     sanitize: {
         misc_undefined: [
             "signed-integer-overflow",
@@ -197,12 +191,6 @@ cc_library_shared {
         "include",
     ],
 
-    cflags: [
-        "-Wall",
-        "-Werror",
-        "-Wno-error=deprecated-declarations",
-    ],
-
     sanitize: {
         misc_undefined: [
             "signed-integer-overflow",
@@ -230,12 +218,6 @@ cc_library_static {
     header_libs: [
         "libmedia_datasource_headers",
         "media_ndk_headers",
-    ],
-
-    cflags: [
-        "-Wall",
-        "-Werror",
-        "-Wno-error=deprecated-declarations",
     ],
 
     sanitize: {
@@ -286,12 +268,6 @@ cc_library_shared {
         "include",
     ],
 
-    cflags: [
-        "-Wall",
-        "-Werror",
-        "-Wno-error=deprecated-declarations",
-    ],
-
     sanitize: {
         misc_undefined: [
             "signed-integer-overflow",
@@ -331,12 +307,6 @@ cc_library_shared {
         "include",
     ],
 
-    cflags: [
-        "-Wall",
-        "-Werror",
-        "-Wno-error=deprecated-declarations",
-    ],
-
     sanitize: {
         misc_undefined: [
             "signed-integer-overflow",
@@ -350,7 +320,7 @@ cc_library {
     name: "libmedia",
 
     defaults: [
-        "latest_android_media_audio_common_types_cpp_shared",
+        "system_android_media_audio_common_types_cpp_shared",
         "libaudioclient_client",
     ],
 
@@ -414,7 +384,7 @@ cc_library {
         //"libsonivox",
         "libaconfig_storage_read_api_cc",
         "libandroidicu",
-        "libaudiofoundation",
+        "libaudiofoundation_system",
         "libcamera_client",
         "libcutils",
         "libdl",
@@ -431,7 +401,7 @@ cc_library {
 
     export_shared_lib_headers: [
         "libaudioclient",
-        "libaudiofoundation",
+        "libaudiofoundation_system",
         "libbinder",
         //"libsonivox",
         "framework-permission-aidl-cpp",
@@ -454,12 +424,6 @@ cc_library {
 
     export_include_dirs: [
         "include",
-    ],
-
-    cflags: [
-        "-Wall",
-        "-Werror",
-        "-Wno-error=deprecated-declarations",
     ],
 
     version_script: "exports.lds",
@@ -491,8 +455,6 @@ cc_library_static {
 
     cflags: [
         "-DEXPORT=__attribute__((visibility(\"default\")))",
-        "-Wall",
-        "-Werror",
     ],
 
     export_include_dirs: ["include"],

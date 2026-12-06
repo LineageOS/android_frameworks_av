@@ -325,6 +325,16 @@ bool IAfThreadBase::isValidPcmSinkChannelMask(audio_channel_mask_t channelMask) 
             }
         }
         return false;
+    case AUDIO_CHANNEL_REPRESENTATION_ACN:
+        if (com::android::media::audioserver::ambisonics_updownmix()) {
+            if (audio_acn_channel_mask_is_supported(channelMask)) {
+                const uint32_t channelCount = audio_channel_count_from_out_mask(channelMask);
+                if (channelCount >= FCC_1 && channelCount <= FCC_LIMIT) {
+                    return true;
+                }
+            }
+        }
+        return false;
     default:
         return false;
     }
@@ -630,6 +640,29 @@ const char* IAfThreadBase::threadTypeToString(ThreadBase::type_t type)
     }
 }
 
+/* static */
+bool IAfThreadBase::invalidateOnDirectFreeze() {
+    static const bool invalidate =
+            property_get_bool("persist.audio.direct_freeze_invalidate", false);
+    return invalidate;
+}
+
+/* static */
+bool IAfThreadBase::invalidateOnOffloadFreeze() {
+    static const bool invalidate =
+            property_get_bool("persist.audio.offload_freeze_invalidate", true);
+    return invalidate;
+}
+
+/* static */
+bool IAfThreadBase::shouldInvalidateOnFreeze(audio_output_flags_t flags) {
+    // Direct Threads set only AUDIO_OUTPUT_FLAG_DIRECT and not AUDIO_OUTPUT_FLAG_COMPRESS_OFFLOAD
+    // Offload Threads set both AUDIO_OUTPUT_FLAG_DIRECT and AUDIO_OUTPUT_FLAG_COMPRESS_OFFLOAD
+    return ((flags & (AUDIO_OUTPUT_FLAG_DIRECT | AUDIO_OUTPUT_FLAG_COMPRESS_OFFLOAD)) ==
+                AUDIO_OUTPUT_FLAG_DIRECT && invalidateOnDirectFreeze()) ||
+           ((flags & AUDIO_OUTPUT_FLAG_COMPRESS_OFFLOAD) != 0 && invalidateOnOffloadFreeze());
+}
+
 ThreadBase::ThreadBase(const sp<IAfThreadCallback>& afThreadCallback, audio_io_handle_t id,
         type_t type, bool systemReady, bool isOut, AudioStreamIn* input, AudioStreamOut* output)
     :   Thread(false /*canCallJava*/),
@@ -924,6 +957,18 @@ void ThreadBase::processConfigEvents_l()
 
         case CFG_EVENT_HAL_LATENCY_MODES_CHANGED: {
             onHalLatencyModesChanged_l();
+        } break;
+
+        case CFG_EVENT_FLUSH_FROM_FRAME: {
+            FlushFromFrameConfigEventData *data =
+                    (FlushFromFrameConfigEventData *)event->mData.get();
+            if (const sp<IAfTrack> track = data->mTrack.promote()) {
+                event->mStatus = track->doFlushFromFrame(
+                        data->mAccuracy, data->mRequestedPosition,
+                        &data->mActualFlushedPosition);
+            } else {
+                event->mStatus = INVALID_OPERATION;
+            }
         } break;
 
         default:
@@ -1783,6 +1828,16 @@ std::vector<audio_port_handle_t> ThreadBase::invalidateTracksForPid_l(pid_t pid)
     return portIds;
 }
 
+std::vector<sp<IAfTrackBase>> ThreadBase::getTracksForPid_l(pid_t pid) const {
+    std::vector<sp<IAfTrackBase>> tracks;
+    for (const auto& t : mTracks) {
+        if (t->creatorPid() == pid && t->isExternalTrack()) {
+            tracks.push_back(t);
+        }
+    }
+    return tracks;
+}
+
 void ThreadBase::onEffectEnable(const sp<IAfEffectModule>& effect) {
     if (isOffloadOrMmap()) {
         audio_utils::lock_guard _l(mutex());
@@ -2553,6 +2608,12 @@ void PlaybackThread::dumpInternals_l(int fd, const Vector<String16>& args)
     if (mPipeSink.get() != nullptr) {
         dprintf(fd, "  PipeSink frames written: %lld\n", (long long)mPipeSink->framesWritten());
     }
+    if (const auto outputSink = mOutputSink) {
+        if (const auto processor = outputSink->getMelProcessor()) {
+            dprintf(fd, "  MelProcessor: Patch PortId: %d  RS2: %0.2f\n",
+                    processor->getDeviceId(), processor->getOutputRs2UpperBound());
+        }
+    }
     if (output != nullptr) {
         dprintf(fd, "  Hal stream dump:\n");
         (void)output->stream->dump(fd, args);
@@ -2583,7 +2644,8 @@ sp<IAfTrack> PlaybackThread::createTrack_l(
         bool isSpatialized,
         bool isBitPerfect,
         audio_output_flags_t *afTrackFlags,
-        const std::string& codecProvenance)
+        const std::string& codecProvenance,
+        int32_t sampleRateScale)
 {
     size_t frameCount = *pFrameCount;
     size_t notificationFrameCount = *pNotificationFrameCount;
@@ -2913,7 +2975,7 @@ sp<IAfTrack> PlaybackThread::createTrack_l(
                           nullptr /* buffer */, (size_t)0 /* bufferSize */, sharedBuffer,
                           sessionId, creatorPid, attributionSource, trackFlags,
                           IAfTrackBase::TYPE_DEFAULT, portId, SIZE_MAX /*frameCountToBeReady*/,
-                          speed, isSpatialized, isBitPerfect, codecProvenance);
+                          speed, isSpatialized, isBitPerfect, codecProvenance, sampleRateScale);
 
         lStatus = track != 0 ? track->initCheck() : (status_t) NO_MEMORY;
         if (lStatus != NO_ERROR) {
@@ -3579,6 +3641,34 @@ status_t PlaybackThread::getRenderPosition(
     }
 }
 
+status_t PlaybackThread::flushFromFrame(
+        const wp<IAfTrack>& track,
+        media::audio::common::FlushFromFrameAccuracy accuracy,
+        int64_t requestedPosition, int64_t* actualFlushedPosition)
+{
+    if (track == nullptr || actualFlushedPosition == nullptr) {
+        return BAD_VALUE;
+    }
+    if (!audio_is_linear_pcm(mFormat)) {
+        return INVALID_OPERATION;
+    }
+    auto event = sp<FlushFromFrameConfigEvent>::make(
+            track, accuracy, requestedPosition);
+    status_t status;
+    {
+        audio_utils::lock_guard _l(mutex());
+        status = sendConfigEvent_l(event);
+    }
+    if (status == NO_ERROR) {
+        status = event->mStatus;
+        if (status == NO_ERROR && actualFlushedPosition != nullptr) {
+            auto *data = (FlushFromFrameConfigEventData *)event->mData.get();
+            *actualFlushedPosition = data->mActualFlushedPosition;
+        }
+    }
+    return status;
+}
+
 product_strategy_t PlaybackThread::getStrategyForSession_l(audio_session_t sessionId) const {
     // session AUDIO_SESSION_OUTPUT_MIX is placed in same strategy as MUSIC stream so that
     // it is moved to correct output by audio policy manager when A2DP is connected or disconnected
@@ -3730,16 +3820,14 @@ ssize_t PlaybackThread::threadLoop_write()
 void PlaybackThread::startMelComputation(
         const sp<audio_utils::MelProcessor>& processor)
 {
-    auto outputSink = static_cast<AudioStreamOutSink*>(mOutputSink.get());
-    if (outputSink != nullptr) {
+    if (const auto outputSink = mOutputSink) {
         outputSink->startMelComputation(processor);
     }
 }
 
 void PlaybackThread::stopMelComputation()
 {
-    auto outputSink = static_cast<AudioStreamOutSink*>(mOutputSink.get());
-    if (outputSink != nullptr) {
+    if (const auto outputSink = mOutputSink) {
         outputSink->stopMelComputation();
     }
 }
@@ -5344,7 +5432,7 @@ MixerThread::MixerThread(const sp<IAfThreadCallback>& afThreadCallback, AudioStr
         mNormalSink = mPipeSink;
         break;
     case FastMixer_Static:
-        mNormalSink = initFastMixer ? mPipeSink : mOutputSink;
+        mNormalSink = initFastMixer ? mPipeSink : sp<NBAIO_Sink>::cast(mOutputSink);
         break;
     }
     // setMasterBalance needs to be called after the FastMixer
@@ -5519,7 +5607,6 @@ bool PlaybackThread::waitingAsyncCallback()
     return waitingAsyncCallback_l();
 }
 
-// shared by MIXER and DIRECT, overridden by DUPLICATING
 void PlaybackThread::threadLoop_standby()
 {
     mLocalLog.log("threadLoop_standby");
@@ -5964,6 +6051,7 @@ PlaybackThread::mixer_state MixerThread::prepareTracks_l(
             }
             if (fastTrack->mHapticPlaybackEnabled != track->getHapticPlaybackEnabled()) {
                 fastTrack->mHapticPlaybackEnabled = track->getHapticPlaybackEnabled();
+                fastTrack->mGeneration++;
                 didModify = true;
             }
             continue;
@@ -6351,9 +6439,13 @@ PlaybackThread::mixer_state MixerThread::prepareTracks_l(
                 // Remove it from the list of active tracks.
                 // TODO: use actual buffer filling status instead of latency when available from
                 // audio HAL
-                size_t audioHALFrames = (latency_l() * mSampleRate) / 1000;
+                // For duplicating threads, data rendering and HAL latency are handled
+                // downstream by the destination playback threads.
+                size_t audioHALFrames = mType == DUPLICATING ? 0
+                                                             : (latency_l() * mSampleRate) / 1000;
                 int64_t framesWritten = mBytesWritten / mFrameSize;
-                if (mStandby || track->presentationComplete(framesWritten, audioHALFrames)) {
+                if (mStandby || track->isTerminated() ||
+                        track->presentationComplete(framesWritten, audioHALFrames)) {
                     if (track->isStopped()) {
                         track->reset();
                     }
@@ -6391,6 +6483,7 @@ PlaybackThread::mixer_state MixerThread::prepareTracks_l(
         FastTrack *fastTrack = &state->mFastTracks[0];
         if (fastTrack->mHapticPlaybackEnabled != noFastHapticTrack) {
             fastTrack->mHapticPlaybackEnabled = noFastHapticTrack;
+            fastTrack->mGeneration++;
             didModify = true;
         }
     }
@@ -7260,6 +7353,12 @@ void DirectOutputThread::threadLoop_exit()
     PlaybackThread::threadLoop_exit();
 }
 
+void DirectOutputThread::threadLoop_standby()
+{
+    PlaybackThread::threadLoop_standby();
+    mMonotonicFrameCounter.onFlush();  // reset monotonic counter
+}
+
 // must be called with thread mutex locked
 bool DirectOutputThread::shouldStandby_l()
 {
@@ -7716,7 +7815,12 @@ PlaybackThread::mixer_state OffloadThread::prepareTracks_l(
                             if ((mDrainSequence & 1) == 0) {
                                 mSleepTimeUs = 0;
                                 mStandbyTimeNs = systemTime() + mStandbyDelayNs;
-                                mixerStatus = MIXER_DRAIN_TRACK;
+                                if (!mUseAsyncWrite) {
+                                    // Sync mode has no callbacks, so no early notify.
+                                    mixerStatus = MIXER_DRAIN_ALL;
+                                } else {
+                                    mixerStatus = MIXER_DRAIN_TRACK;
+                                }
                                 mDrainSequence += 2;
                             }
                             if (mHwPaused) {
@@ -8495,9 +8599,12 @@ void RecordThread::onClientFrozen(pid_t pid)
 bool RecordThread::threadLoop()
 {
     nsecs_t lastWarning = 0;
+    static const bool kDesktopRecordRealtimePriority =
+            property_get_bool("ro.audio.dras.audioflinger_input_realtime_priority", false);
 
-    if (mType == RECORD && mSampleRate > 0 &&
-            mFrameCount * MILLIS_PER_SECOND / mSampleRate < kNormalPriorityCapturePeriodMs) {
+    if (mType == RECORD && (kDesktopRecordRealtimePriority ||
+            (mSampleRate > 0 && mFrameCount * MILLIS_PER_SECOND / mSampleRate <
+             kNormalPriorityCapturePeriodMs))) {
         boostThreadPriority(kPriorityMinRT);
     }
 
@@ -9181,7 +9288,7 @@ sp<IAfRecordTrack> RecordThread::createRecordTrack_l(
         const auto res = mAfThreadCallback->getPermissionProvider().checkPermission(
                 CAPTURE_AUDIO_HOTWORD,
                 attributionSource.uid);
-        if (!res.ok()) {
+        if (!res.has_value()) {
             lStatus = aidl_utils::statusTFromBinderStatus(res.error());
         }
         if (!res.value()) {
@@ -9526,11 +9633,23 @@ status_t RecordThread::getActiveMicrophones(
         std::vector<media::MicrophoneInfoFw>* activeMicrophones) const
 {
     ALOGV("RecordThread::getActiveMicrophones");
-     audio_utils::lock_guard _l(mutex());
-    if (!isStreamInitialized_l()) {
+    const sp<StreamInHalInterface> stream = getStreamIfInitialized();
+    if (stream == nullptr) {
         return NO_INIT;
     }
-    status_t status = mInput->stream->getActiveMicrophones(activeMicrophones);
+    std::vector<MicrophoneInfoHal> halMicrophones;
+    status_t status = stream->getActiveMicrophones(&halMicrophones);
+    if (status == NO_ERROR) {
+        activeMicrophones->clear();
+        activeMicrophones->reserve(halMicrophones.size());
+        for (const auto& halMic : halMicrophones) {
+            media::MicrophoneInfoFw frameworkMic;
+            frameworkMic.info = halMic.info;
+            frameworkMic.dynamic = halMic.dynamic;
+            frameworkMic.portId = 0;
+            activeMicrophones->push_back(std::move(frameworkMic));
+        }
+    }
     return status;
 }
 
@@ -9538,21 +9657,15 @@ status_t RecordThread::setPreferredMicrophoneDirection(
             audio_microphone_direction_t direction)
 {
     ALOGV("setPreferredMicrophoneDirection(%d)", direction);
-     audio_utils::lock_guard _l(mutex());
-    if (!isStreamInitialized_l()) {
-        return NO_INIT;
-    }
-    return mInput->stream->setPreferredMicrophoneDirection(direction);
+    const sp<StreamInHalInterface> stream = getStreamIfInitialized();
+    return stream != nullptr ? stream->setPreferredMicrophoneDirection(direction) : NO_INIT;
 }
 
 status_t RecordThread::setPreferredMicrophoneFieldDimension(float zoom)
 {
     ALOGV("setPreferredMicrophoneFieldDimension(%f)", zoom);
-     audio_utils::lock_guard _l(mutex());
-    if (!isStreamInitialized_l()) {
-        return NO_INIT;
-    }
-    return mInput->stream->setPreferredMicrophoneFieldDimension(zoom);
+    const sp<StreamInHalInterface> stream = getStreamIfInitialized();
+    return stream != nullptr ? stream->setPreferredMicrophoneFieldDimension(zoom) : NO_INIT;
 }
 
 status_t RecordThread::shareAudioHistory(
@@ -10415,6 +10528,8 @@ MmapThreadHandle::MmapThreadHandle(const sp<IAfMmapThread>& thread)
     : mThread(thread)
 {
     assert(thread != 0); // thread must start non-null and stay non-null
+    setMinSchedulerPolicy(SCHED_NORMAL, ANDROID_PRIORITY_URGENT_AUDIO);
+    setInheritRt(true);
 }
 
 // MmapStreamInterface could be directly implemented by MmapThread excepting this
@@ -10477,12 +10592,17 @@ binder::Status MmapThreadHandle::createTrack(
             VALUE_OR_RETURN_BINDER_STATUS(aidl2legacy_AudioAttributes_audio_attributes_t(attr));
     audio_port_handle_t portId = AUDIO_PORT_HANDLE_NONE;
     audio_io_handle_t ioHandle = AUDIO_IO_HANDLE_NONE;
-    const status_t status = mThread->createTrack(legacyClient, legacyAttr, &portId, &ioHandle);
+    android::media::SharedFileRegion sharedFileRegion;
+    const status_t status = mThread->createTrack(legacyClient, legacyAttr, &portId, &ioHandle,
+            &sharedFileRegion);
     if (status == NO_ERROR) {
         _aidl_return->portId = VALUE_OR_RETURN_BINDER_STATUS(
                 legacy2aidl_audio_port_handle_t_int32_t(portId));
         _aidl_return->ioHandle = VALUE_OR_RETURN_BINDER_STATUS(
                 legacy2aidl_audio_io_handle_t_int32_t(ioHandle));
+        if (sharedFileRegion.fd.get() != -1) {
+            _aidl_return->sharedFileRegion = std::move(sharedFileRegion);
+        }
     }
     return aidl_utils::binderStatusFromStatusT(status);
 }
@@ -10663,7 +10783,8 @@ status_t MmapThread::exitStandby_l()
 status_t MmapThread::createTrack(const AudioClient& client,
                                  const audio_attributes_t& attr,
                                  audio_port_handle_t* portId,
-                                 audio_io_handle_t* ioHandle)
+                                 audio_io_handle_t* ioHandle,
+                                 android::media::SharedFileRegion* sharedFileRegion)
 {
     audio_utils::lock_guard l(mutex());
     if (mHalStream == 0) {
@@ -10759,6 +10880,9 @@ status_t MmapThread::createTrack(const AudioClient& client,
     mTracks.add(track);
     *portId = localPortId;
     *ioHandle = mId;
+
+    track->populateControlBlock(sharedFileRegion);
+
     ALOGD("%s, created track, handle=%d", __func__, localPortId);
     return NO_ERROR;
 }
@@ -11698,7 +11822,11 @@ void MmapPlaybackThread::toAudioPortConfig(struct audio_port_config* config)
 status_t MmapPlaybackThread::getObservablePosition(uint64_t* position,
         int64_t* timeNanos) const
 {
-    if (mOutput == nullptr) {
+    if (position == nullptr || timeNanos == nullptr) {
+        return BAD_VALUE;
+    }
+    audio_utils::lock_guard l(mutex());
+    if (!isStreamInitialized_l()) {
         return NO_INIT;
     }
     struct timespec timestamp;
@@ -11727,7 +11855,7 @@ void MmapPlaybackThread::onWakeUp() {
         callback = mCallback.promote();
         auto aidl = legacy2aidl_timer_queue_handle_t_TimerQueueHandle(mWakeUpHandle);
         mWakeUpHandle = audio_utils::TimerQueue::INVALID_HANDLE;
-        if (!aidl.ok()) {
+        if (!aidl.has_value()) {
             return;
         }
         handle = aidl.value();
@@ -11802,6 +11930,9 @@ status_t MmapPlaybackThread::setPlaybackParameters(
     const audio_playback_rate_t legacy = VALUE_OR_RETURN_STATUS(
             aidl2legacy_AudioPlaybackRate_audio_playback_rate_t(rate));
     audio_utils::lock_guard lock(mutex());
+    if (!isStreamInitialized_l()) {
+        return NO_INIT;
+    }
     return mOutput->stream->setPlaybackRateParameters(legacy);
 }
 
@@ -11809,6 +11940,9 @@ status_t MmapPlaybackThread::getPlaybackParameters(media::audio::common::AudioPl
     audio_playback_rate_t legacy;
     {
         audio_utils::lock_guard lock(mutex());
+        if (!isStreamInitialized_l()) {
+            return NO_INIT;
+        }
         if (status_t status = mOutput->stream->getPlaybackRateParameters(&legacy);
             status != NO_ERROR) {
             ALOGE("%s failed, result=%d", __func__, status);
@@ -11865,6 +11999,10 @@ void MmapPlaybackThread::dumpInternals_l(int fd, const Vector<String16>& args)
     dprintf(fd, "  Master volume: %f Master mute %d\n", mMasterVolume, mMasterMute);
     dprintf(fd, "  TimerQueueCallbacks: %d\n", mTimerQueueCallbacks.load());
     dprintf(fd, "  TimerQueueCallback Ms: %lf\n", mTimerQueueCallbackNs.load() * 1e-6);
+    if (const auto processor = mMelProcessor.load()) {
+        dprintf(fd, "  MelProcessor: Patch PortId: %d  RS2: %0.2f\n",
+                processor->getDeviceId(), processor->getOutputRs2UpperBound());
+    }
 }
 
 /* static */
@@ -11959,7 +12097,11 @@ void MmapCaptureThread::toAudioPortConfig(struct audio_port_config* config)
 status_t MmapCaptureThread::getObservablePosition(
         uint64_t* position, int64_t* timeNanos) const
 {
-    if (mInput == nullptr) {
+    if (position == nullptr || timeNanos == nullptr) {
+        return BAD_VALUE;
+    }
+    audio_utils::lock_guard l(mutex());
+    if (!isStreamInitialized_l()) {
         return NO_INIT;
     }
     return mInput->getCapturePosition((int64_t*)position, timeNanos);

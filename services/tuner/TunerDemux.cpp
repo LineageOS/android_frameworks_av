@@ -18,6 +18,7 @@
 
 #include "TunerDemux.h"
 
+#include <aidl/android/hardware/tv/tuner/Constant.h>
 #include <aidl/android/hardware/tv/tuner/IDvr.h>
 #include <aidl/android/hardware/tv/tuner/IDvrCallback.h>
 #include <aidl/android/hardware/tv/tuner/IFilter.h>
@@ -29,6 +30,7 @@
 #include "TunerService.h"
 #include "TunerTimeFilter.h"
 
+using ::aidl::android::hardware::tv::tuner::Constant;
 using ::aidl::android::hardware::tv::tuner::IDvr;
 using ::aidl::android::hardware::tv::tuner::IDvrCallback;
 using ::aidl::android::hardware::tv::tuner::IFilter;
@@ -59,8 +61,10 @@ TunerDemux::~TunerDemux() {
 
 ::ndk::ScopedAStatus TunerDemux::setFrontendDataSource(
         const shared_ptr<ITunerFrontend>& in_frontend) {
-    int frontendId;
-    in_frontend->getFrontendId(&frontendId);
+    int frontendId = static_cast<int>(Constant::INVALID_FRONTEND_ID);
+    if (in_frontend) {
+        in_frontend->getFrontendId(&frontendId);
+    }
 
     return mDemux->setFrontendDataSource(frontendId);
 }

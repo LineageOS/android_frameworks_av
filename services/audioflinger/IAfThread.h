@@ -16,15 +16,18 @@
 
 #pragma once
 
+// go/keep-sorted start
 #include <android/media/IAudioPolicyService.h>
 #include <android/media/IAudioTrackCallback.h>
 #include <android/media/IEffectClient.h>
+#include <android/media/SharedFileRegion.h>
 #include <android/media/audio/common/AudioPlaybackRate.h>
-#include <audiomanager/IAudioManager.h>
+#include <android/media/audio/common/FlushFromFrameAccuracy.h>
 #include <audio_utils/DeferredExecutor.h>
 #include <audio_utils/MelProcessor.h>
 #include <audio_utils/TimerQueue.h>
 #include <audio_utils/mutex.h>
+#include <audiomanager/IAudioManager.h>
 #include <binder/MemoryDealer.h>
 #include <datapath/AudioStreamIn.h>
 #include <datapath/AudioStreamOut.h>
@@ -37,6 +40,7 @@
 #include <timing/SyncEvent.h>
 #include <utils/RefBase.h>
 #include <vibrator/ExternalVibration.h>
+// go/keep-sorted end
 
 #include <chrono>
 #include <optional>
@@ -147,18 +151,27 @@ public:
         SPATIALIZER,    //
         BIT_PERFECT,    // Thread class for BitPerfectThread
         DIRECT_RECORD,  // Thread class for DirectRecordThread
-        // When adding a value, also update IAfThreadBase::threadTypeToString()
+        // When adding a value, also update IAfThreadBase::threadTypeToString() and hasMixer()
     };
+
+    static constexpr bool hasMixer(type_t type) {
+        return type == MIXER || type == DUPLICATING || type == SPATIALIZER || type == BIT_PERFECT;
+    }
 
     static const char* threadTypeToString(type_t type);
     static std::string formatToString(audio_format_t format);  // compliant for MediaMetrics
+    __attribute__((visibility("default")))
     static bool isValidPcmSinkChannelMask(audio_channel_mask_t channelMask);
     static bool isValidPcmSinkFormat(audio_format_t format);
+    static bool invalidateOnDirectFreeze();
+    static bool invalidateOnOffloadFreeze();
+    static bool shouldInvalidateOnFreeze(audio_output_flags_t flags);
 
     virtual status_t readyToRun() = 0;
     virtual void clearPowerManager() EXCLUDES_ThreadBase_Mutex = 0;
     virtual status_t initCheck_l() const REQUIRES(mutex()) = 0;
     virtual status_t initCheck() const EXCLUDES_ThreadBase_Mutex = 0;
+    virtual bool shouldInvalidateOnFreeze() const = 0;
     virtual type_t type() const = 0;
     virtual bool isDuplicating() const = 0;
     virtual audio_io_handle_t id() const = 0;
@@ -382,6 +395,9 @@ public:
     virtual void onClientUnfrozen(pid_t pid) EXCLUDES_ThreadBase_Mutex = 0;
     virtual void onClientFrozen(pid_t pid) EXCLUDES_ThreadBase_Mutex = 0;
 
+    virtual std::vector<sp<IAfTrackBase>> getTracksForPid_l(pid_t pid) const
+            REQUIRES(mutex()) = 0;
+
     virtual void onEffectEnable(const sp<IAfEffectModule>& effect) EXCLUDES_ThreadBase_Mutex = 0;
     virtual void onEffectDisable(const sp<IAfEffectModule>& effect) EXCLUDES_ThreadBase_Mutex = 0;
 
@@ -522,7 +538,8 @@ public:
             bool isSpatialized,
             bool isBitPerfect,
             audio_output_flags_t* afTrackFlags,
-            const std::string& codecProvenance)
+            const std::string& codecProvenance,
+            int32_t sampleRateScale)
             REQUIRES(audio_utils::AudioFlinger_Mutex) = 0;
 
     virtual status_t addTrack_l(const sp<IAfTrack>& track) REQUIRES(mutex()) = 0;
@@ -574,6 +591,12 @@ public:
 
     virtual void setStandby() EXCLUDES_ThreadBase_Mutex = 0;
     virtual void setStandby_l() REQUIRES(mutex()) = 0;
+
+    virtual status_t flushFromFrame(
+            const wp<IAfTrack>& track,
+            media::audio::common::FlushFromFrameAccuracy accuracy,
+            int64_t requestedPosition, int64_t* actualFlushedPosition)
+            EXCLUDES_ThreadBase_Mutex = 0;
 
     static constexpr uint32_t kWaitHalTimeoutMs = 2'000;
     virtual bool waitForHalStart(uint32_t timeoutMs = kWaitHalTimeoutMs)
@@ -710,7 +733,8 @@ public:
             EXCLUDES_ThreadBase_Mutex = 0;
     virtual status_t createTrack(
             const AudioClient& client, const audio_attributes_t& attr,
-            audio_port_handle_t* portId, audio_io_handle_t* ioHandle)
+            audio_port_handle_t* portId, audio_io_handle_t* ioHandle,
+            android::media::SharedFileRegion* sharedFileRegion)
             EXCLUDES_ThreadBase_Mutex = 0;
     virtual status_t startTrack(audio_port_handle_t portId) EXCLUDES_ThreadBase_Mutex = 0;
     virtual status_t stopTrack(audio_port_handle_t portId) EXCLUDES_ThreadBase_Mutex = 0;

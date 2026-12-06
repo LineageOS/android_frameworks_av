@@ -14,6 +14,8 @@
  * limitations under the License.
  */
 
+// #define LOG_NDEBUG 0
+#define LOG_TAG "CCodecResources"
 #include <C2Config.h>
 #include <media/stagefright/CCodecResources.h>
 
@@ -170,7 +172,7 @@ status_t CCodecResources::queryRequiredResources(
             C2_MAY_BLOCK,
             &heapParams);
     if (c2err != C2_OK || heapParams.size() != 1u) {
-        ALOGE("Failed to query component interface for required system resources: %d", c2err);
+        ALOGW("Failed to query component interface for required system resources: %d", c2err);
         return UNKNOWN_ERROR;
     }
 

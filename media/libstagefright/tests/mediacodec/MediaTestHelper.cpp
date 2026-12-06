@@ -14,10 +14,11 @@
  * limitations under the License.
  */
 
+#include "MediaTestHelper.h"
+
+#include <media/MediaCodecBuffer.h>
 #include <media/stagefright/MediaCodec.h>
 #include <media/stagefright/MediaCodecListWriter.h>
-
-#include "MediaTestHelper.h"
 
 namespace android {
 
@@ -41,6 +42,11 @@ void MediaTestHelper::Reclaim(const sp<MediaCodec> &codec, bool force) {
 }
 
 // static
+sp<ALooper> MediaTestHelper::GetCryptoLooper(const sp<MediaCodec> &codec) {
+    return codec->mCryptoLooper;
+}
+
+// static
 std::shared_ptr<MediaCodecListWriter> MediaTestHelper::CreateCodecListWriter() {
     return std::shared_ptr<MediaCodecListWriter>(new MediaCodecListWriter);
 }
@@ -50,6 +56,55 @@ void MediaTestHelper::WriteCodecInfos(
         const std::shared_ptr<MediaCodecListWriter> &writer,
         std::vector<sp<MediaCodecInfo>> *codecInfos) {
     writer->writeCodecInfos(codecInfos);
+}
+
+// static
+void MediaTestHelper::SetLifetimeStartNs(const sp<MediaCodec> &codec, nsecs_t startNs) {
+    codec->mLifetimeStartNs = startNs;
+}
+
+// static
+void MediaTestHelper::SetEncodedPtsUs(
+        const sp<MediaCodec> &codec, int64_t earliestUs, int64_t latestUs) {
+    codec->mEarliestEncodedPtsUs = earliestUs;
+    codec->mLatestEncodedPtsUs = latestUs;
+    // Setting mBytesEncoded to a non-zero value is required to trigger the
+    // video encode metric calculations inside updateMediametrics().
+    codec->mBytesEncoded = 100;
+}
+
+// static
+void MediaTestHelper::PushInputBuffer(const sp<MediaCodec> &codec, size_t index,
+                                      const sp<MediaCodecBuffer> &buffer) {
+    Mutex::Autolock al(codec->mBufferLock);
+    if (codec->mPortBuffers[MediaCodec::kPortIndexInput].size() <= index) {
+        codec->mPortBuffers[MediaCodec::kPortIndexInput].resize(index + 1);
+    }
+    codec->mPortBuffers[MediaCodec::kPortIndexInput][index].mData = buffer;
+    codec->mPortBuffers[MediaCodec::kPortIndexInput][index].mOwnedByClient = false;
+    codec->mAvailPortBuffers[MediaCodec::kPortIndexInput].push_back(index);
+}
+
+// static
+void MediaTestHelper::PushOutputBuffer(const sp<MediaCodec> &codec, size_t index,
+                                       const sp<MediaCodecBuffer> &buffer) {
+    Mutex::Autolock al(codec->mBufferLock);
+    if (codec->mPortBuffers[MediaCodec::kPortIndexOutput].size() <= index) {
+        codec->mPortBuffers[MediaCodec::kPortIndexOutput].resize(index + 1);
+    }
+    codec->mPortBuffers[MediaCodec::kPortIndexOutput][index].mData = buffer;
+    codec->mPortBuffers[MediaCodec::kPortIndexOutput][index].mOwnedByClient = false;
+    codec->mAvailPortBuffers[MediaCodec::kPortIndexOutput].push_back(index);
+}
+
+// static
+void MediaTestHelper::OnInputBufferAvailable(const sp<MediaCodec> &codec) {
+    codec->onInputBufferAvailable();
+}
+
+// static
+void MediaTestHelper::OnOutputBufferAvailable(const sp<MediaCodec> &codec) {
+    codec->onOutputBufferAvailable();
 }
 
 }  // namespace android

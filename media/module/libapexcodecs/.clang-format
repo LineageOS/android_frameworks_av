@@ -1,0 +1,11 @@
+AccessModifierOffset: -4
+AllowShortFunctionsOnASingleLine: Inline
+BasedOnStyle: Google
+ColumnLimit: 100
+CommentPragmas: NOLINT:.*
+ContinuationIndentWidth: 8
+DerivePointerAlignment: true
+IndentWidth: 4
+PointerAlignment: Left
+Standard: Latest
+UseTab: Never

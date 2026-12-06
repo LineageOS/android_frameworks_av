@@ -27,8 +27,6 @@
 #include <variant>
 #include <vector>
 #include <stdio.h>
-#include <stdio.h>
-#include <stdio.h>
 
 #include <android/log.h>
 #include <camera/NdkCameraError.h>
@@ -294,6 +292,14 @@ class CameraHelper {
         return true;
     }
 
+    int getBufferLostCount(ANativeWindow* anw) {
+        std::lock_guard<std::mutex> lock(mMutex);
+        if (mBufferLostCounts.find(anw) == mBufferLostCounts.end()) {
+            return 0;
+        }
+        return mBufferLostCounts[anw];
+    }
+
 
    private:
     static void onPreparedCb(void* obj, ANativeWindow *anw, ACameraCaptureSession *session) {
@@ -366,6 +372,7 @@ class CameraHelper {
     int mCompletedCaptureCallbackCount = 0;
     int mCaptureStartedCallbackCount = 0;
     std::mutex mMutex;
+    std::unordered_map<ANativeWindow*, int> mBufferLostCounts;
     ACameraCaptureSession_captureCallbacks mCaptureCallbacks = {
         // TODO: Add tests for other callbacks
         this, // context
@@ -440,7 +447,12 @@ class CameraHelper {
         },
         nullptr, // onCaptureSequenceCompleted
         nullptr, // onCaptureSequenceAborted
-        nullptr, // onCaptureBufferLost
+        [](void* ctx, ACameraCaptureSession*, ACaptureRequest*,
+                ANativeWindow* window, int64_t) {
+            CameraHelper *ch = static_cast<CameraHelper *>(ctx);
+            std::lock_guard<std::mutex> lock(ch->mMutex);
+            ch->mBufferLostCounts[window]++;
+        },
     };
     ACameraCaptureSession_logicalCamera_captureCallbacksV2 mLogicalCaptureCallbacksV2 = {
         this, // context
@@ -456,7 +468,12 @@ class CameraHelper {
         nullptr, //onLogicalCpatureFailed
         nullptr, // onCaptureSequenceCompleted
         nullptr, // onCaptureSequenceAborted
-        nullptr, // onCaptureBufferLost
+        [](void* ctx, ACameraCaptureSession*, ACaptureRequest*,
+                ANativeWindow* window, int64_t) {
+            CameraHelper *ch = static_cast<CameraHelper *>(ctx);
+            std::lock_guard<std::mutex> lock(ch->mMutex);
+            ch->mBufferLostCounts[window]++;
+        },
     };
 
 };
@@ -521,6 +538,10 @@ class ImageReaderTestCase {
     }
 
     ANativeWindow* getNativeWindow() { return mImgReaderAnw; }
+
+    void setExpectedImageCount(int count) { mExpectedImageCount = count; }
+
+    int getExpectedImageCount() const { return mExpectedImageCount; }
 
     int getAcquiredImageCount() {
         std::lock_guard<std::mutex> lock(mMutex);
@@ -648,6 +669,7 @@ class ImageReaderTestCase {
     uint64_t mUsage;
     int32_t mMaxImages;
     bool mAsync;
+    int mExpectedImageCount{0};
 
     std::mutex mMutex;
     int mAcquiredImageCount{0};
@@ -879,13 +901,14 @@ class AImageReaderVendorTest : public ::testing::Test {
         int32_t readerMaxImages = 8;
         bool readerAsync = false;
         const int pictureCount = 6;
-        std::vector<ImageReaderTestCase*> testCases;
+        std::vector<std::unique_ptr<ImageReaderTestCase>> testCases;
         for (size_t i = 0; i < 3; i++) {
-            ImageReaderTestCase* testCase = new ImageReaderTestCase(
-                    kTestImageWidth, kTestImageHeight, kTestImageFormat, readerUsage,
-                    readerMaxImages, readerAsync);
+            std::unique_ptr<ImageReaderTestCase> testCase =
+                    std::make_unique<ImageReaderTestCase>(
+                            kTestImageWidth, kTestImageHeight, kTestImageFormat, readerUsage,
+                            readerMaxImages, readerAsync);
             ASSERT_EQ(testCase->initImageReader(), 0);
-            testCases.push_back(testCase);
+            testCases.push_back(std::move(testCase));
         }
 
         CameraHelper cameraHelper(cameraId, mCameraManager);
@@ -901,6 +924,12 @@ class AImageReaderVendorTest : public ::testing::Test {
         ConfiguredWindows *configuredWindowsp = std::get_if<ConfiguredWindows>(&retInit);
         ASSERT_NE(configuredWindowsp, nullptr);
         ASSERT_LE(configuredWindowsp->size(), testCases.size());
+        for (auto &testCase : testCases) {
+            if (configuredWindowsp->find(testCase->getNativeWindow()) !=
+                    configuredWindowsp->end()) {
+                testCase->setExpectedImageCount(pictureCount);
+            }
+        }
         int ret = 0;
         if (!cameraHelper.isCameraReady()) {
             ALOGW("Camera is not ready after successful initialization. It's either due to camera "
@@ -922,19 +951,29 @@ class AImageReaderVendorTest : public ::testing::Test {
         // Sleep until all capture finished
         for (int i = 0; i < kCaptureWaitRetry * pictureCount; i++) {
             usleep(kCaptureWaitUs);
-            if (testCases[0]->getAcquiredImageCount() == pictureCount) {
+            bool allFinished = true;
+            for (auto &testCase : testCases) {
+                int totalCount = testCase->getAcquiredImageCount() +
+                        cameraHelper.getBufferLostCount(testCase->getNativeWindow());
+                if (totalCount != testCase->getExpectedImageCount()) {
+                    allFinished = false;
+                    break;
+                }
+            }
+            if (allFinished) {
                 ALOGI("Session take ~%d ms to capture %d images", i * kCaptureWaitUs / 1000,
                       pictureCount);
                 break;
             }
         }
         for(auto &testCase : testCases) {
-            auto it = configuredWindowsp->find(testCase->getNativeWindow());
-            if (it == configuredWindowsp->end()) {
+            if (testCase->getExpectedImageCount() == 0) {
                 continue;
             }
             ALOGI("Testing window %p", testCase->getNativeWindow());
-            ASSERT_EQ(testCase->getAcquiredImageCount(), pictureCount);
+            int totalCount = testCase->getAcquiredImageCount() +
+                    cameraHelper.getBufferLostCount(testCase->getNativeWindow());
+            ASSERT_EQ(totalCount, testCase->getExpectedImageCount());
         }
         if (v2) {
             ASSERT_TRUE(cameraHelper.checkCallbacksV2(pictureCount));

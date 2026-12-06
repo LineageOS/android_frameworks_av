@@ -11,7 +11,13 @@ package {
 cc_test {
     name: "audiopolicy_engineconfig_tests",
 
+    defaults: [
+        "system_android_media_audio_common_types_cpp_shared",
+    ],
+
     shared_libs: [
+        "audiopolicy-aidl-cpp",
+        "libaudio_aidl_conversion_common_cpp_system",
         "libaudiopolicycomponents",
         "libbase",
         "liblog",
@@ -21,16 +27,12 @@ cc_test {
     ],
     static_libs: [
         "libaudiopolicyengine_config",
+        "libaudiopolicy_tests_aidl_helper",
     ],
 
     srcs: ["engineconfig_tests.cpp"],
 
     data: [":audiopolicy_engineconfig_files"],
-
-    cflags: [
-        "-Wall",
-        "-Werror",
-    ],
 
     test_suites: ["device-tests"],
 }

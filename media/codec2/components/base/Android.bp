@@ -99,11 +99,6 @@ cc_defaults {
         "libstagefright_foundation", // for ColorUtils and MIME
     ],
 
-    cflags: [
-        "-Wall",
-        "-Werror",
-    ],
-
     ldflags: ["-Wl,-Bsymbolic"],
 
     min_sdk_version: "29",

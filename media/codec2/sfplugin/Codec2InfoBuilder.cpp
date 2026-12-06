@@ -663,6 +663,13 @@ status_t Codec2InfoBuilder::buildMediaCodecList(MediaCodecListWriter* writer) {
                 } else if (codec.quirkSet.find("attribute::software-codec")
                         == codec.quirkSet.end()) {
                     attrs |= MediaCodecInfo::kFlagIsHardwareAccelerated;
+                } else {
+                    // VENDOR SOFTWARE CODEC (Neither state):
+                    // This codec is software-based but is provided by a vendor HAL.
+                    // We do NOT mark it kFlagIsSoftwareOnly because it does not run in a
+                    // hardened software sandbox (as defined by the API for that flag).
+                    // It is understood as a software codec because it does not have
+                    // kFlagIsHardwareAccelerated applied.
                 }
             }
             codecInfo->setAttributes(attrs);
@@ -799,8 +806,7 @@ status_t Codec2InfoBuilder::buildMediaCodecList(MediaCodecListWriter* writer) {
                     }
                 }
 
-                if (android::media::codec::provider_->null_output_surface_support() &&
-                        android::media::codec::provider_->null_output_surface()) {
+                if (android::media::codec::provider_->null_output_surface()) {
                     // all non-tunneled video decoders support detached surface mode
                     if (trait.kind == C2Component::KIND_DECODER &&
                             trait.domain == C2Component::DOMAIN_VIDEO &&

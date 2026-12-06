@@ -132,6 +132,7 @@ private:
 
     status_t extractInternal();
     status_t extractInternalUsingBlockModel();
+    status_t sendInputFramesUsingBlockModel(bool isInterlaced);
 
     DISALLOW_EVIL_CONSTRUCTORS(FrameDecoder);
 };

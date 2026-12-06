@@ -125,10 +125,9 @@ sp<CaptureStateListenerImpl> AudioSystem::gSoundTriggerCaptureStateListener;
 // Wait timeout for AudioFlinger or AudioPolicy service before returning with null.
 // Such an audioserver failure is considered benign as the ground truth is stored in
 // the Java AudioService and can be restored once audioserver has finished initialization.
-//
-// TODO(b/375691003) We use 5s as a conservative timeout value, and will tune closer to 3s.
-// Too small a value (i.e. less than 1s would churn repeated calls to get the service).
-// The value can be tuned by the property audio.service.client_wait_ms.
+// A 5s conservative timeout is used for service retrieval; values under 1s may
+// cause service churn. This can be tuned via the audio.service.client_wait_ms
+// system property. See b/375691003 for context.
 static constexpr int32_t kServiceClientWaitMs = 5'000;
 
 static constexpr const char kServiceWaitProperty[] = "audio.service.client_wait_ms";
@@ -3106,10 +3105,12 @@ int AudioSystem::AudioPolicyServiceClient::removeAudioPortCallback(
     return mAudioPortCallbacks.erase(callback) > 0 ? mAudioPortCallbacks.size() : -1;
 }
 
-Status AudioSystem::AudioPolicyServiceClient::onAudioPortListUpdate() {
+Status AudioSystem::AudioPolicyServiceClient::onAudioPortListUpdate(media::AudioPortType typeAidl) {
     std::lock_guard _l(mMutex);
+    audio_port_type_t type = VALUE_OR_RETURN_BINDER_STATUS(
+            aidl2legacy_AudioPortType_audio_port_type_t(typeAidl));
     for (const auto& callback : mAudioPortCallbacks) {
-        callback->onAudioPortListUpdate();
+        callback->onAudioPortListUpdate(type);
     }
     return Status::ok();
 }

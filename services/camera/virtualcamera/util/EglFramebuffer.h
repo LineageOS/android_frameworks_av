@@ -33,6 +33,14 @@ namespace virtualcamera {
 // Encapsulates EGL Framebuffer backed by AHardwareBuffer instance.
 //
 // Note that the framebuffer is tied to EGLDisplay connection.
+//
+// EglFrameBuffer is managed via std::shared_ptr and its destructor must run
+// when the associated EGLContext is not actively current on another thread.
+// If the destructor runs on a background or binder thread while the render
+// thread is actively using the context, the context switch in the destructor
+// will fail with EGL_BAD_ACCESS, leading to intentional resource leaks to
+// prevent a GPU driver crash. Ideally, destruction should be dispatched to
+// the dedicated EGL render thread, or happen when the context is globally unbound.
 class EglFrameBuffer {
  public:
   EglFrameBuffer(EGLDisplay display, std::shared_ptr<AHardwareBuffer> hwBuffer);
@@ -55,16 +63,23 @@ class EglFrameBuffer {
 
  private:
   // Keeping shared_ptr to hardware buffer instance here prevents it from being
-  // freed while tied to EGL framebufer / EGL texture.
+  // freed while tied to EGL framebuffer / EGL texture.
   std::shared_ptr<AHardwareBuffer> mHardwareBuffer;
   EGLDisplay mEglDisplay;
   EGLImageKHR mEglImageKhr{EGL_NO_IMAGE_KHR};
-  GLuint mTextureId;
-  GLuint mFramebufferId;
+  GLuint mTextureId{0};
+  GLuint mFramebufferId{0};
+  GLenum mTextureTarget;
+  EGLContext mEglContext{EGL_NO_CONTEXT};
 
   int mWidth;
   int mHeight;
 };
+
+// Allocates a hardware buffer and returns an EglFrameBuffer wrapping it.
+std::shared_ptr<EglFrameBuffer> allocateEglFrameBuffer(
+    EGLDisplay eglDisplay, int width, int height, uint32_t format,
+    uint64_t usage);
 
 }  // namespace virtualcamera
 }  // namespace companion

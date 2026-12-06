@@ -30,9 +30,6 @@ cc_library {
     cflags: [
         "-O2",
         "-fvisibility=hidden",
-
-        "-Wall",
-        "-Werror",
     ],
 
     shared_libs: [
@@ -44,32 +41,4 @@ cc_library {
     relative_install_path: "soundfx",
 
     header_libs: ["libaudioeffects"],
-}
-
-cc_library_shared {
-    name: "libloudnessenhanceraidl",
-    srcs: [
-        "aidl/EffectLoudnessEnhancer.cpp",
-        "aidl/LoudnessEnhancerContext.cpp",
-        "dsp/core/dynamic_range_compression.cpp",
-    ],
-    defaults: [
-        "aidlaudioeffectservice_defaults",
-    ],
-    header_libs: [
-        "libaudioeffects",
-        "libhardware_headers",
-    ],
-    cflags: [
-        "-Wthread-safety",
-    ],
-    shared_libs: [
-        "libaudioutils",
-        "libcutils",
-        "liblog",
-    ],
-    relative_install_path: "soundfx",
-    visibility: [
-        "//hardware/interfaces/audio/aidl/default:__subpackages__",
-    ],
 }

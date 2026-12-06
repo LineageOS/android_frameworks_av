@@ -47,6 +47,7 @@
 #include <android/binder_manager.h>
 #include <android/dlext.h>
 #include <android-base/stringprintf.h>
+#include <binder/IBinder.h>
 #include <binder/IMemory.h>
 #include <binder/IServiceManager.h>
 #include <binder/MemoryDealer.h>
@@ -441,6 +442,7 @@ struct MediaCodec::ResourceManagerServiceProxy :
     void removeClient();
     void markClientForPendingRemoval();
     bool reclaimResource(const std::vector<MediaResourceParcel> &resources);
+    void setClientHandle(const sp<IBinder> &clientHandle);
     void notifyClientCreated();
     void notifyClientStarted(ClientConfigParcel& clientConfig);
     void notifyClientStopped(ClientConfigParcel& clientConfig);
@@ -582,16 +584,12 @@ status_t MediaCodec::ResourceManagerServiceProxy::init() {
     }
 
     // Kill clients pending removal.
-    mService->reclaimResourcesFromClientsPendingRemoval(mPid);
-    return OK;
-}
-
-inline bool IsCodecAvailabilityMetricsFeatureOn() {
-    if (android::media::codec::codec_availability_metrics()) {
-        return true;
+    Status status = mService->reclaimResourcesFromClientsPendingRemoval(mPid);
+    if (!status.isOk()) {
+        ALOGW("%s: reclaimResourcesFromClientsPendingRemoval failed with %s", __func__,
+              status.getMessage());
     }
-
-    return false;
+    return OK;
 }
 
 inline MediaResourceType getResourceType(const std::string& resourceName) {
@@ -640,10 +638,8 @@ std::shared_ptr<IResourceManagerService> MediaCodec::ResourceManagerServiceProxy
     // Register for the callbacks by linking to death notification.
     AIBinder_linkToDeath(mService->asBinder().get(), mDeathRecipient.get(), mCookie);
 
-    if (IsCodecAvailabilityMetricsFeatureOn()) {
-        // Register the globally available system resources with the service.
-        registerGlobalResources_l();
-    }
+    // Register the globally available system resources with the service.
+    registerGlobalResources_l();
 
     // If the RM was restarted, re-register all the resources.
     if (mBinderDied) {
@@ -776,6 +772,17 @@ bool MediaCodec::ResourceManagerServiceProxy::reclaimResource(
     bool success;
     Status status = service->reclaimResource(getClientInfo(), resources, &success);
     return status.isOk() && success;
+}
+
+void MediaCodec::ResourceManagerServiceProxy::setClientHandle(const sp<IBinder> &clientHandle) {
+    std::scoped_lock lock{mLock};
+    std::shared_ptr<IResourceManagerService> service = getService_l();
+    if (service == nullptr) {
+        ALOGW("Service isn't available");
+        return;
+    }
+    ::ndk::SpAIBinder ndkHandle(AIBinder_fromPlatformBinder(clientHandle));
+    service->setClientHandle(getClientInfo(), ndkHandle);
 }
 
 void MediaCodec::ResourceManagerServiceProxy::notifyClientCreated() {
@@ -1011,7 +1018,8 @@ public:
         notifyBufferReleased();
     }
 
-    void onBuffersDiscarded(const std::vector<sp<GraphicBuffer>>& buffers) override {
+    void onBuffersDiscarded(const std::vector<sp<GraphicBuffer>> &buffers,
+                            const std::vector<uint64_t> & /*bufferIds*/) override {
 #if COM_ANDROID_GRAPHICS_LIBGUI_FLAGS(WB_MEDIA_MIGRATION)
         std::vector<uint64_t> bufferIds;
         bufferIds.reserve(buffers.size());
@@ -1035,13 +1043,11 @@ public:
 
     bool needsReleaseNotify() override { return true; }
 
-#if COM_ANDROID_GRAPHICS_LIBGUI_FLAGS(BQ_CONSUMER_ATTACH_CALLBACK)
     void onBufferAttached() override {
         notifyBufferAttached();
     }
 
     bool needsAttachNotify() override { return true; }
-#endif
 };
 
 class BufferCallback : public CodecBase::BufferCallback {
@@ -1089,7 +1095,8 @@ public:
     virtual void onReleaseCompleted() override;
     virtual void onFlushCompleted() override;
     virtual void onError(status_t err, enum ActionCode actionCode) override;
-    virtual void onComponentAllocated(const char *componentName) override;
+    virtual void onComponentAllocated(const char *componentName,
+                                      const sp<IBinder> &componentBinder) override;
     virtual void onComponentConfigured(
             const sp<AMessage> &inputFormat, const sp<AMessage> &outputFormat) override;
 #if COM_ANDROID_GRAPHICS_LIBGUI_FLAGS(WB_MEDIA_MIGRATION)
@@ -1159,10 +1166,16 @@ void CodecCallback::onError(status_t err, enum ActionCode actionCode) {
     notify->post();
 }
 
-void CodecCallback::onComponentAllocated(const char *componentName) {
+void CodecCallback::onComponentAllocated(const char *componentName,
+                                        const sp<IBinder> &componentBinder) {
     sp<AMessage> notify(mNotify->dup());
     notify->setInt32("what", kWhatComponentAllocated);
     notify->setString("componentName", componentName);
+    if (componentBinder != nullptr) {
+        sp<MediaCodec::WrapperObject<sp<IBinder>>> wrappedBinder =
+            new MediaCodec::WrapperObject<sp<IBinder>>(componentBinder);
+        notify->setObject("componentBinder", wrappedBinder);
+    }
     notify->post();
 }
 
@@ -1869,7 +1882,13 @@ void MediaCodec::updateMediametrics() {
         mediametrics_setInt64(mMetricsHandle, kCodecPlaybackDurationSec, playbackDurationSec);
     }
     if (mLifetimeStartNs > 0) {
-        nsecs_t lifetime = systemTime(SYSTEM_TIME_MONOTONIC) - mLifetimeStartNs;
+        nsecs_t lifetime = 0;
+        if (__builtin_sub_overflow(systemTime(SYSTEM_TIME_MONOTONIC),
+                                   mLifetimeStartNs, &lifetime) || lifetime < 0) {
+            ALOGW("kCodecLifetimeMs sub-overflow or negative lifetime: "
+                  "invalid monotonic clock state");
+            lifetime = 0;
+        }
         lifetime = lifetime / (1000 * 1000);    // emitted in ms, truncated not rounded
         mediametrics_setInt64(mMetricsHandle, kCodecLifetimeMs, lifetime);
     }
@@ -1880,7 +1899,11 @@ void MediaCodec::updateMediametrics() {
         mediametrics_setInt64(mMetricsHandle, kCodecVideoEncodedBytes, mBytesEncoded);
         int64_t duration = 0;
         if (mLatestEncodedPtsUs > mEarliestEncodedPtsUs) {
-            duration = mLatestEncodedPtsUs - mEarliestEncodedPtsUs;
+            if (__builtin_sub_overflow(mLatestEncodedPtsUs, mEarliestEncodedPtsUs, &duration)) {
+                ALOGW("kCodecVideoEncodedDurationUs sub-overflow: "
+                      "mLatestEncodedPtsUs - mEarliestEncodedPtsUs > INT64_MAX");
+                duration = INT64_MAX;
+            }
         }
         mediametrics_setInt64(mMetricsHandle, kCodecVideoEncodedDurationUs, duration);
         mediametrics_setInt64(mMetricsHandle, kCodecVideoEncodedFrames, mFramesEncoded);
@@ -2196,6 +2219,10 @@ void MediaCodec::updateCodecImportance(const sp<AMessage>& msg) {
 }
 
 void MediaCodec::updatePictureProfile(const sp<AMessage>& msg, bool applyDefaultProfile) {
+    if (mDomain != DOMAIN_VIDEO && mDomain != DOMAIN_IMAGE && mDomain != DOMAIN_UNKNOWN) {
+        return;
+    }
+
     if (!(msg->contains(KEY_PICTURE_PROFILE_HANDLE) || msg->contains(KEY_PICTURE_PROFILE_ID) ||
           applyDefaultProfile)) {
         return;
@@ -3699,7 +3726,7 @@ status_t MediaCodec::start() {
     // NOTE:
     // - added system resources are used only for logging metrics.
     // - adding these system resources doesn't change the behavior of the reclamation.
-    if (IsCodecAvailabilityMetricsFeatureOn()) {
+    {
         Mutexed<std::vector<InstanceResourceInfo>>::Locked resourcesLocked(mRequiredResourceInfo);
         for (const InstanceResourceInfo& resource : *resourcesLocked) {
             resources.push_back(getMediaResourceParcel(resource));
@@ -4592,7 +4619,7 @@ inline void MediaCodec::initClientConfigParcel(ClientConfigParcel& clientConfig)
     clientConfig.id = mCodecId;
 }
 
-void MediaCodec::stopCryptoAsync() {
+void MediaCodec::stopCryptoAsync(bool keepLooper) {
     if (mCryptoAsync) {
         sp<RefBase> obj;
         sp<MediaCodecBuffer> buffer;
@@ -4603,6 +4630,18 @@ void MediaCodec::stopCryptoAsync() {
                 buffer = decltype(buffer.get())(obj.get());
                 mBufferChannel->discardBuffer(buffer);
             }
+        }
+        // When keepLooper is true (e.g., during flush), we clear queued stale
+        // crypto operations but retain mCryptoLooper and mCryptoAsync for reuse.
+        // When keepLooper is false (e.g., during stop, release, or teardown),
+        // we unregister the handler and stop the looper thread to prevent leaks.
+        if (!keepLooper) {
+            if (mCryptoLooper) {
+                mCryptoLooper->unregisterHandler(mCryptoAsync->id());
+                mCryptoLooper->stop();
+                mCryptoLooper.clear();
+            }
+            mCryptoAsync.clear();
         }
     }
 }
@@ -4843,6 +4882,14 @@ void MediaCodec::onMessageReceived(const sp<AMessage> &msg) {
 
                     CHECK(msg->findString("componentName", &mComponentName));
 
+                    sp<RefBase> obj;
+                    sp<IBinder> codecBinder;
+                    if (msg->findObject("componentBinder", &obj)) {
+                        sp<MediaCodec::WrapperObject<sp<IBinder>>> wrappedBinder =
+                            static_cast<MediaCodec::WrapperObject<sp<IBinder>> *>(obj.get());
+                        codecBinder = wrappedBinder->value;
+                    }
+
                     if (mTracer) {
                         mTracer->setCodecInfo(mComponentName.c_str(), mCodecId);
                     }
@@ -4877,6 +4924,12 @@ void MediaCodec::onMessageReceived(const sp<AMessage> &msg) {
 
                     mResourceManagerProxy->addResource(MediaResource::CodecResource(
                             mFlags & kFlagIsSecure, toMediaResourceSubType(mIsHardware, mDomain)));
+
+                    if (android::media::codec::reclaim_resources_on_process_frozen()) {
+                        if (codecBinder != nullptr) {
+                            mResourceManagerProxy->setClientHandle(codecBinder);
+                        }
+                    }
 
                     if (mTracer) {
                         StateEvent allocateEvent(kCodecTraceStateAllocated);
@@ -5658,18 +5711,16 @@ void MediaCodec::onMessageReceived(const sp<AMessage> &msg) {
             uint32_t flags;
             CHECK(msg->findInt32("flags", (int32_t *)&flags));
 
-            if (android::media::codec::provider_->null_output_surface_support()) {
-                if (obj == nullptr
-                        && (flags & CONFIGURE_FLAG_DETACHED_SURFACE)
-                        && !(flags & CONFIGURE_FLAG_ENCODE)) {
-                    sp<Surface> surface = getOrCreateDetachedSurface();
-                    if (surface == nullptr) {
-                        mErrorLog.log(
-                                LOG_TAG, "Detached surface mode is not supported by this codec");
-                        PostReplyWithError(replyID, INVALID_OPERATION);
-                    }
-                    obj = surface;
+            if (obj == nullptr
+                    && (flags & CONFIGURE_FLAG_DETACHED_SURFACE)
+                    && !(flags & CONFIGURE_FLAG_ENCODE)) {
+                sp<Surface> surface = getOrCreateDetachedSurface();
+                if (surface == nullptr) {
+                    mErrorLog.log(
+                            LOG_TAG, "Detached surface mode is not supported by this codec");
+                    PostReplyWithError(replyID, INVALID_OPERATION);
                 }
+                obj = surface;
             }
 
             if (obj != NULL) {
@@ -5857,35 +5908,8 @@ void MediaCodec::onMessageReceived(const sp<AMessage> &msg) {
                         // do not support unsetting surface
                         mErrorLog.log(LOG_TAG, "Unsetting surface is not supported");
                         err = BAD_VALUE;
-                    } else if (android::media::codec::provider_->null_output_surface_support()) {
-                        err = handleSetSurface(surface, true /* callCodec */);
                     } else {
-                        uint32_t generation;
-                        err = connectToSurface(surface, &generation);
-                        if (err == ALREADY_EXISTS) {
-                            // reconnecting to same surface
-                            err = OK;
-                        } else {
-                            if (err == OK) {
-                                if (mFlags & kFlagUsesSoftwareRenderer) {
-                                    if (mSoftRenderer != NULL
-                                            && (mFlags & kFlagPushBlankBuffersOnShutdown)) {
-                                        pushBlankBuffersToNativeWindow(mSurface.get());
-                                    }
-                                    surface->setDequeueTimeout(-1);
-                                    mSoftRenderer = new SoftwareRenderer(surface);
-                                    // TODO: check if this was successful
-                                } else {
-                                    err = mCodec->setSurface(surface, generation);
-                                }
-                            }
-                            if (err == OK) {
-                                (void)disconnectFromSurface();
-                                mSurface = surface;
-                                mSurfaceGeneration = generation;
-                            }
-                            mReliabilityContextMetrics.setOutputSurfaceCount++;
-                        }
+                        err = handleSetSurface(surface, true /* callCodec */);
                     }
                     break;
                 }
@@ -6116,40 +6140,11 @@ void MediaCodec::onMessageReceived(const sp<AMessage> &msg) {
 
             bool forceSync = false;
             if (asyncNotify != nullptr && mSurface != NULL) {
-                if (android::media::codec::provider_->null_output_surface_support()) {
-                    if (handleSetSurface(getOrCreateDetachedSurface(), true /* callCodec */,
-                                         true /* onShutDown */) != OK) {
-                        // We were not able to detach the surface, so force
-                        // synchronous release.
-                        forceSync = true;
-                    }
-                } else {
-                    if (!mDetachedSurface) {
-                        uint64_t usage = 0;
-                        if (mSurface->getConsumerUsage(&usage) != OK) {
-                            usage = 0;
-                        }
-                        mDetachedSurface.reset(new ReleaseSurface(usage));
-                    }
-                    if (mSurface != mDetachedSurface->getSurface()) {
-                        uint32_t generation;
-                        status_t err =
-                            connectToSurface(mDetachedSurface->getSurface(), &generation);
-                        ALOGW_IF(err != OK, "error connecting to release surface: err = %d", err);
-                        if (err == OK && !(mFlags & kFlagUsesSoftwareRenderer)) {
-                            err = mCodec->setSurface(mDetachedSurface->getSurface(), generation);
-                            ALOGW_IF(err != OK, "error setting release surface: err = %d", err);
-                        }
-                        if (err == OK) {
-                            (void)disconnectFromSurface();
-                            mSurface = mDetachedSurface->getSurface();
-                            mSurfaceGeneration = generation;
-                        } else {
-                            // We were not able to switch the surface, so force
-                            // synchronous release.
-                            forceSync = true;
-                        }
-                    }
+                if (handleSetSurface(getOrCreateDetachedSurface(), true /* callCodec */,
+                                     true /* onShutDown */) != OK) {
+                    // We were not able to detach the surface, so force
+                    // synchronous release.
+                    forceSync = true;
                 }
             }
 
@@ -6517,7 +6512,7 @@ void MediaCodec::onMessageReceived(const sp<AMessage> &msg) {
             mReplyID = replyID;
             // TODO: skip flushing if already FLUSHED
             setState(FLUSHING);
-            stopCryptoAsync();
+            stopCryptoAsync(true);
             mCodec->signalFlush();
             returnBuffersToCodec();
             mInputBufferRetryQueue.clear();
@@ -7118,8 +7113,7 @@ status_t MediaCodec::onQueueInputBuffer(const sp<AMessage> &msg) {
     CryptoPlugin::SubSample ss;
     CryptoPlugin::Pattern pattern;
 
-    if (android::media::codec::provider_->secure_codecs_require_crypto()
-            && (mFlags & kFlagIsSecure) && !hasCryptoOrDescrambler()) {
+    if ((mFlags & kFlagIsSecure) && !hasCryptoOrDescrambler()) {
         mErrorLog.log(LOG_TAG, "Crypto or descrambler must be given for secure codec");
         return INVALID_OPERATION;
     }
@@ -7807,26 +7801,13 @@ status_t MediaCodec::handleSetSurface(const sp<Surface> &surface, bool callCodec
 }
 
 status_t MediaCodec::handleSetSurface(const sp<Surface> &surface) {
-    if (android::media::codec::provider_->null_output_surface_support()) {
-        return handleSetSurface(surface, false /* callCodec */);
-    }
-
-    status_t err = OK;
-    if (mSurface != NULL) {
-        (void)disconnectFromSurface();
-    }
-    if (surface != NULL) {
-        uint32_t generation;
-        err = connectToSurface(surface, &generation);
-        if (err == OK) {
-            mSurface = surface;
-            mSurfaceGeneration = generation;
-        }
-    }
-    return err;
+    return handleSetSurface(surface, false /* callCodec */);
 }
 
 void MediaCodec::onInputBufferAvailable() {
+    if (mCallback == nullptr) {
+        return;
+    }
     int32_t index;
     std::shared_ptr<BufferEvent> event;
     if (mTracer) {
@@ -7844,6 +7825,9 @@ void MediaCodec::onInputBufferAvailable() {
 }
 
 void MediaCodec::onOutputBufferAvailable() {
+    if (mCallback == nullptr) {
+        return;
+    }
     ScopedTrace trace(ATRACE_TAG, "MediaCodec::onOutputBufferAvailable#native");
     int32_t index;
     std::shared_ptr<BufferEvent> event;

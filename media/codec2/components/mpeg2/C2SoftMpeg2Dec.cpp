@@ -18,8 +18,6 @@
 #define LOG_TAG "C2SoftMpeg2Dec"
 #include <log/log.h>
 
-#include <android_media_swcodec_flags.h>
-
 #include <media/stagefright/foundation/MediaDefs.h>
 
 #include <C2Debug.h>
@@ -570,7 +568,6 @@ status_t C2SoftMpeg2Dec::initDecoder() {
     status_t ret = getNumMemRecords();
     if (OK != ret) return ret;
 
-    mKeepThreadsActive = android::media::swcodec::flags::mpeg2_keep_threads_active();
     ret = fillMemRecords();
     if (OK != ret) return ret;
 
@@ -964,6 +961,14 @@ void C2SoftMpeg2Dec::process(
               s_decode_op.u4_num_bytes_consumed);
         if (IMPEG2D_UNSUPPORTED_DIMENSIONS == s_decode_op.u4_error_code) {
             ALOGV("unsupported resolution : %dx%d", s_decode_op.u4_pic_wd, s_decode_op.u4_pic_ht);
+            if (s_decode_op.u4_pic_wd > kMaxDimension || s_decode_op.u4_pic_ht > kMaxDimension) {
+                ALOGE("Unsupported dimensions: %dx%d exceeds max %zu",
+                      s_decode_op.u4_pic_wd, s_decode_op.u4_pic_ht, kMaxDimension);
+                mSignalledError = true;
+                work->workletsProcessed = 1u;
+                work->result = C2_CORRUPTED;
+                return;
+            }
             drainInternal(DRAIN_COMPONENT_NO_EOS, pool, work);
             resetPlugin();
             work->workletsProcessed = 0u;

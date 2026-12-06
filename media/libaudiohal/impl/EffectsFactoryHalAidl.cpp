@@ -283,7 +283,7 @@ std::shared_ptr<const effectsConfig::Processings> EffectsFactoryHalAidl::getProc
         effectsConfig::Effect effect = {.name = desc.common.name, .isProxy = false};
         if (const auto uuid =
                     ::aidl::android::aidl2legacy_AudioUuid_audio_uuid_t(desc.common.id.uuid);
-            uuid.ok()) {
+            uuid.has_value()) {
             static_cast<effectsConfig::EffectImpl&>(effect).uuid = uuid.value();
             return std::make_shared<const effectsConfig::Effect>(effect);
         } else {
@@ -301,7 +301,7 @@ std::shared_ptr<const effectsConfig::Processings> EffectsFactoryHalAidl::getProc
                     const auto type =
                             ::aidl::android::aidl2legacy_AudioStreamType_audio_stream_type_t(
                                     aidlType);
-                    if (!type.ok()) {
+                    if (!type.has_value()) {
                         return;
                     }
 
@@ -316,7 +316,7 @@ std::shared_ptr<const effectsConfig::Processings> EffectsFactoryHalAidl::getProc
                             aidlProcess.type.template get<Processing::Type::source>();
                     const auto type =
                             ::aidl::android::aidl2legacy_AudioSource_audio_source_t(aidlType);
-                    if (!type.ok()) {
+                    if (!type.has_value()) {
                         return;
                     }
 

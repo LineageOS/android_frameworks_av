@@ -68,8 +68,8 @@ aaudio_result_t AudioStreamRecord::open(const AAudioStreamOpenRequest& openReque
     const audio_session_t sessionId = AAudioConvert_aaudioToAndroidSessionId(requestedSessionId);
 
     // TODO Support UNSPECIFIED in AudioRecord. For now, use stereo if unspecified.
-    audio_channel_mask_t channelMask =
-            AAudio_getChannelMaskForOpen(getChannelMask(), getSamplesPerFrame(), true /*isInput*/);
+    audio_channel_mask_t channelMask = AAudio_getChannelMaskForOpen(
+            getAAudioChannelMask(), getSamplesPerFrame(), true /*isInput*/);
 
     size_t frameCount = (openRequest.getBufferCapacity() == AAUDIO_UNSPECIFIED) ? 0
                         : openRequest.getBufferCapacity();
@@ -208,7 +208,7 @@ aaudio_result_t AudioStreamRecord::open(const AAudioStreamOpenRequest& openReque
                  android::toString(requestedFormat).c_str()).record();
 
     // Get the actual values from the AudioRecord.
-    setChannelMask(AAudioConvert_androidToAAudioChannelMask(
+    setAAudioChannelMask(AAudioConvert_androidToAAudioChannelMask(
             mAudioRecord->channelMask(), true /*isInput*/,
             AAudio_isChannelIndexMask(getChannelMask())));
     setSampleRate(mAudioRecord->getSampleRate());

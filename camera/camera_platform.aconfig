@@ -252,41 +252,10 @@ flag {
 
 flag {
     namespace: "camera_platform"
-    name: "gralloc_additional_options"
-    description: "Add additionalOptions gralloc flag for camera buffers"
-    bug: "410091316"
-    metadata {
-        purpose: PURPOSE_FEATURE
-    }
-}
-
-flag {
-    namespace: "camera_platform"
     is_exported: true
     name: "logical_multi_camera_additional_results"
     description: "Add additional metadata info to the logical camera result"
     bug: "447619057"
-}
-
-flag {
-    namespace: "camera_platform"
-    name: "camera_warm_up"
-    description: "Send hint to camera HAL to warm up pipelines"
-    bug: "382543313"
-    metadata {
-        purpose: PURPOSE_FEATURE
-    }
-}
-
-flag {
-     namespace: "camera_platform"
-     name: "camera_device_type_api"
-     is_exported: true
-     description: "Add APIs for camera devices to report their type, such as internal or remote"
-     bug: "447688067"
-     metadata {
-         purpose: PURPOSE_FEATURE
-    }
 }
 
 flag {
@@ -328,6 +297,98 @@ flag {
     is_exported: true
     description: "Unhide the getPhysicalCameraId function in OutputConfiguration"
     bug: "474383302"
+    metadata {
+        purpose: PURPOSE_FEATURE
+    }
+}
+
+flag {
+    namespace: "camera_platform"
+    name: "camera1_disable"
+    description: "Disable camera1 API for apps targeting SDK 37 or higher"
+    bug: "505036448"
+    metadata {
+        purpose: PURPOSE_FEATURE
+    }
+}
+
+flag {
+    namespace: "camera_platform"
+    name: "camera_freeze_aware"
+    description: "aware of IPC calls to camera framework freeze and unfreeze"
+    bug: "465769213"
+    metadata {
+        purpose: PURPOSE_FEATURE
+    }
+}
+
+flag {
+    namespace: "camera_platform"
+    name: "lazy_cameraserver"
+    description: "Enable lazy cameraserver"
+    bug: "501036259"
+    metadata {
+        purpose: PURPOSE_FEATURE
+    }
+}
+
+flag {
+    namespace: "camera_platform"
+    name: "extension_green_screen"
+    is_exported: true
+    description: "Add Green Screen to camera extensions"
+    bug: "517988641"
+    metadata {
+        purpose: PURPOSE_FEATURE
+    }
+}
+
+flag {
+    namespace: "camera_platform"
+    name: "child_safety"
+    description: "Enable child safety measure to blur nude camera feed"
+    bug: "521850599"
+    metadata {
+        purpose: PURPOSE_FEATURE
+    }
+}
+
+flag {
+    namespace: "camera_platform"
+    name: "optional_extension_still_capture"
+    is_exported: true
+    description: "Enable optional camera extension still capture"
+    bug: "537900152"
+    metadata {
+        purpose: PURPOSE_BUGFIX
+    }
+}
+
+flag {
+    namespace: "camera_platform"
+    name: "cache_injected_session_params"
+    description: "Cache injected session parameters"
+    bug: "447634260"
+    metadata {
+        purpose: PURPOSE_FEATURE
+    }
+}
+
+flag {
+    namespace: "camera_platform"
+    name: "remove_single_camera_compat_treatment"
+    description: "Remove single camera compatibility treatment"
+    bug: "524455565"
+    metadata {
+        purpose: PURPOSE_FEATURE
+    }
+}
+
+flag {
+    namespace: "camera_platform"
+    name: "cct_results_for_auto_awb"
+    description: "Populate CCT result keys in AUTO AWB mode"
+    bug: "517327771"
     metadata {
         purpose: PURPOSE_FEATURE
     }

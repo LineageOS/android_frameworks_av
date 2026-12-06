@@ -18,12 +18,14 @@
 
 #include "TunerHidlDemux.h"
 
+#include <aidl/android/hardware/tv/tuner/Constant.h>
 #include <aidl/android/hardware/tv/tuner/Result.h>
 #include "TunerHidlDvr.h"
 #include "TunerHidlFilter.h"
 #include "TunerHidlService.h"
 #include "TunerHidlTimeFilter.h"
 
+using ::aidl::android::hardware::tv::tuner::Constant;
 using ::aidl::android::hardware::tv::tuner::Result;
 using ::aidl::android::hardware::tv::tuner::DemuxFilterSubType;
 
@@ -59,8 +61,10 @@ TunerHidlDemux::~TunerHidlDemux() {
 
 ::ndk::ScopedAStatus TunerHidlDemux::setFrontendDataSource(
         const shared_ptr<ITunerFrontend>& in_frontend) {
-    int frontendId;
-    in_frontend->getFrontendId(&frontendId);
+    int frontendId = static_cast<int>(Constant::INVALID_FRONTEND_ID);
+    if (in_frontend) {
+        in_frontend->getFrontendId(&frontendId);
+    }
     HidlResult res = mDemux->setFrontendDataSource(frontendId);
     if (res != HidlResult::SUCCESS) {
         return ::ndk::ScopedAStatus::fromServiceSpecificError(static_cast<int32_t>(res));

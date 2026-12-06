@@ -614,6 +614,26 @@ public:
      */
             virtual void        flush();
 
+    /* Flush buffer from a written position in the track.
+     *
+     * flushFromFrame is intended for streaming mode, to remove already written data from
+     * the AudioTrack if possible.
+     *
+     * flushFromFrame may be called when the stream is active, paused, or stopped.
+     * Any blocking write operation will return with a short count.
+     *
+     * The internal implementation will only flush PCM streams at this time.
+     *
+     * \param accuracy EXACT means flush exactly from the requested position or fail.
+     *                 BEST_EFFORT means flush from as close as possible to the requested
+     *                 position.
+     * \param requestedPosition the desired position to reset the buffer write position.
+     *                          The position refers to the total frames written since creation,
+     *                          reduced by any frames removed by prior flushFromFrame calls.
+     * \param actualFlushedPosition if successful, the actual buffer position for the
+     *                              next write after flushing the track.
+     * \return NO_ERROR if successful, or a negative status_t error code.
+     */
             virtual status_t flushFromFrame(
                     android::media::audio::common::FlushFromFrameAccuracy accuracy,
                     int64_t requestedPosition,
@@ -626,6 +646,11 @@ public:
      * and then the track is marked as paused.  It can be resumed with ramp up by start().
      */
             virtual void        pause();
+
+    /* Notify the server that the client has written all data and pending a stream end callback
+     * when all data is played.
+     */
+            virtual status_t setOffloadEndOfStream();
 
     /* Pause and wait (with timeout) for the audio track to ramp to silence.
      *
@@ -926,7 +951,12 @@ public:
      *  sequence    IAudioTrack instance sequence number, as of obtainBuffer()
      */
             status_t    obtainBuffer(Buffer* audioBuffer, int32_t waitCount,
-                                size_t *nonContig = NULL);
+            size_t *nonContig = nullptr) /* REQUIRES(mTransferMutex) */;
+
+    /**
+     * Interrupts blocking data transfer through write or callback.
+     */
+    void interrupt();
 
 private:
     /* If nonContig is non-NULL, it is an output parameter that will be set to the number of
@@ -939,7 +969,8 @@ private:
      * FIXME requested and elapsed are both relative times.  Consider changing to absolute time.
      */
             status_t    obtainBuffer(Buffer* audioBuffer, const struct timespec *requested,
-                                     struct timespec *elapsed = NULL, size_t *nonContig = NULL);
+            struct timespec *elapsed = nullptr, size_t *nonContig = nullptr)
+            /* REQUIRES(mTransferMutex) */;
 public:
 
     /* Public API for TRANSFER_OBTAIN mode.
@@ -950,7 +981,7 @@ public:
      *  size        actual number of bytes filled, must be multiple of frameSize
      *  raw         ignored
      */
-            void        releaseBuffer(const Buffer* audioBuffer);
+    void releaseBuffer(const Buffer* audioBuffer) /* REQUIRES(mTransferMutex) */;
 
     /* As a convenience we provide a write() interface to the audio buffer.
      * Input parameter 'size' is in byte units.
@@ -972,7 +1003,8 @@ public:
      * false for the method to return immediately without waiting to try multiple times to write
      * the full content of the buffer.
      */
-            virtual ssize_t     write(const void* buffer, size_t size, bool blocking = true);
+     virtual ssize_t write(const void* buffer, size_t size, bool blocking = true)
+            EXCLUDES(mTransferMutex);
 
     /*
      * Dumps the state of an audio track.
@@ -1218,7 +1250,7 @@ public:
             //      NS_INACTIVE inactive so don't run again until re-started
             //      NS_NEVER    never again
             static const nsecs_t NS_WHENEVER = -1, NS_INACTIVE = -2, NS_NEVER = -3;
-            virtual nsecs_t processAudioBuffer();
+    virtual nsecs_t processAudioBuffer() EXCLUDES(mTransferMutex);
 
             // caller must hold lock on mLock for all _l methods
 
@@ -1448,6 +1480,10 @@ public:
     // See methods getWrittenFramesCount() and flushFromFrame().
     int64_t mStreamingFramesWritten = 0;
 
+    // mStreamingFramesWrittenRestoreOffset is an offset to mStreamingFramesWritten
+    // due to restoring AudioTrack.
+    int64_t mStreamingFramesWrittenRestoreOffset = 0;
+
     audio_output_flags_t    mFlags;                 // same as mOrigFlags, except for bits that may
                                                     // be denied by client or server, such as
                                                     // AUDIO_OUTPUT_FLAG_FAST.  mLock must be
@@ -1476,6 +1512,12 @@ public:
      */
     std::string             mLogSessionId{};
 
+    mutable std::mutex mTransferEntryMutex; // entry exclusion: acquire before mTransferMutex,
+                                            // release after mTransferMutex obtained.
+    mutable std::mutex mTransferMutex;  // acquire before mLock, used to ensure no data transfer
+                                        // related operations are ongoing, such as write(),
+                                        // flushFromFrame() or callback transfer through
+                                        // obtain()/release().
     mutable Mutex           mLock;
 
     int mPreviousPriority = ANDROID_PRIORITY_NORMAL;  // before start()

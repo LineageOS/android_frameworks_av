@@ -52,7 +52,8 @@ class AidlCamera3SharedDevice :
     status_t setSharedStreamingRequest(const PhysicalCameraSettingsList &request,
             const SurfaceMap &surfaceMap, int32_t *sharedReqID, int64_t *lastFrameNumber = NULL)
             override;
-    status_t clearSharedStreamingRequest(int64_t *lastFrameNumber = NULL) override;
+    status_t clearSharedStreamingRequest(
+            int clientPid, int64_t *lastFrameNumber = NULL) override;
     status_t setSharedCaptureRequest(const PhysicalCameraSettingsList &request,
             const SurfaceMap &surfaceMap, int32_t *sharedReqID, int64_t *lastFrameNumber = NULL)
             override;
@@ -67,7 +68,8 @@ class AidlCamera3SharedDevice :
     virtual void notifyIdle(int64_t requestCount, int64_t resultError, bool deviceError,
             std::pair<int32_t, int32_t> mostRequestedFpsRange,
             const std::vector<hardware::CameraStreamStats>& streamStats,
-            int32_t errorState) override;
+            int32_t errorState, int32_t nightModeIndicator,
+            int32_t aeMode) override;
     virtual void notifyShutter(const CaptureResultExtras &resultExtras,
             nsecs_t timestamp) override;
     virtual void notifyRequestQueueEmpty() {};

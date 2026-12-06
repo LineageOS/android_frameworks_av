@@ -32,8 +32,6 @@ cc_library_static {
         "Utils.cpp",
     ],
 
-    cflags: ["-Wall", "-Werror"],
-
     include_dirs: ["frameworks/av/include"],
 
     shared_libs: ["libutils"],
@@ -73,8 +71,6 @@ cc_library_static {
         "SessionLibrary.cpp",
         "Utils.cpp",
     ],
-
-    cflags: ["-Wall", "-Werror"],
 
     include_dirs: ["frameworks/av/include"],
 
@@ -124,8 +120,6 @@ cc_library_static {
         "SessionLibrary.cpp",
         "Utils.cpp",
     ],
-
-    cflags: ["-Wall", "-Werror"],
 
     include_dirs: ["frameworks/av/include"],
 

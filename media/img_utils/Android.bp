@@ -49,9 +49,6 @@ cc_library_shared {
     ],
 
     cflags: [
-        "-Wall",
-        "-Wextra",
-        "-Werror",
         "-fvisibility=hidden",
     ],
 

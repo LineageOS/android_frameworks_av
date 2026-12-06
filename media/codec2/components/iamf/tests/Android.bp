@@ -19,10 +19,6 @@ cc_test {
     include_dirs: [
         "frameworks/av/media/codec2/components/iamf/",
     ],
-    cflags: [
-        "-Wall",
-        "-Werror",
-    ],
     test_suites: [
         "general-tests",
     ],

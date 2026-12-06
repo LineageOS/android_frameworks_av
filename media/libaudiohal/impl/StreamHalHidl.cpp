@@ -27,7 +27,7 @@
 #include <mediautils/TimeCheck.h>
 #include <utils/Log.h>
 #if MAJOR_VERSION >= 4
-#include <media/AidlConversion.h>
+#include <media/AidlConversionCppNdk.h>
 #endif
 
 #include PATH(android/hardware/audio/CORE_TYPES_FILE_VERSION/IStreamOutCallback.h)
@@ -1213,7 +1213,7 @@ status_t StreamInHalHidl::getCapturePosition(int64_t *frames, int64_t *time) {
 
 #if MAJOR_VERSION == 2
 status_t StreamInHalHidl::getActiveMicrophones(
-        std::vector<media::MicrophoneInfoFw> *microphones __unused) {
+        std::vector<MicrophoneInfoHal> *microphones __unused) {
     if (mStream == 0) return NO_INIT;
     return INVALID_OPERATION;
 }
@@ -1226,7 +1226,7 @@ status_t StreamInHalHidl::updateSinkMetadata(
 
 #elif MAJOR_VERSION >= 4
 status_t StreamInHalHidl::getActiveMicrophones(
-        std::vector<media::MicrophoneInfoFw> *microphonesInfo) {
+        std::vector<MicrophoneInfoHal> *microphonesInfo) {
     TIME_CHECK();
     if (!mStream) return NO_INIT;
     Result retval;
@@ -1237,13 +1237,15 @@ status_t StreamInHalHidl::getActiveMicrophones(
             // Convert via legacy.
             audio_microphone_characteristic_t dst;
             (void)CoreUtils::microphoneInfoToHal(micArrayHal[k], &dst);
-            auto conv = legacy2aidl_audio_microphone_characteristic_t_MicrophoneInfoFw(dst);
-            if (conv.ok()) {
-                microphonesInfo->push_back(conv.value());
+            MicrophoneInfoHal info;
+            status_t status = legacy2aidl_audio_microphone_characteristic_t_MicrophoneInfos(
+                    dst, &info.info, &info.dynamic);
+            if (status == OK) {
+                microphonesInfo->push_back(std::move(info));
             } else {
                 ALOGW("getActiveMicrophones: could not convert %s to AIDL: %d",
-                        toString(micArrayHal[k]).c_str(), conv.error());
-                microphonesInfo->push_back(media::MicrophoneInfoFw{});
+                        toString(micArrayHal[k]).c_str(), status);
+                microphonesInfo->push_back(MicrophoneInfoHal{});
             }
         }
     });

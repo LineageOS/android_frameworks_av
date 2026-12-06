@@ -70,7 +70,7 @@ tidy_errors = [
 cc_defaults {
     name: "libaaudio_defaults",
     defaults: [
-        "latest_android_media_audio_common_types_cpp_shared",
+        "system_android_media_audio_common_types_cpp_shared",
     ],
     export_include_dirs: ["."],
     header_libs: [
@@ -82,7 +82,7 @@ cc_defaults {
         "com.android.media.aaudio-aconfig-cc",
         "com.android.media.audioserver-aconfig-cc",
         "libaudiobase",
-        "libaudiofoundation",
+        "libaudiofoundation_system",
         "libmediametrics",
         "libcutils",
         "liblog",
@@ -90,8 +90,6 @@ cc_defaults {
     ],
     export_header_lib_headers: ["libaaudio_headers"],
     cflags: [
-        "-Wall",
-        "-Werror",
         "-Wunused",
         "-Wthread-safety",
     ],
@@ -244,8 +242,8 @@ cc_library {
         "framework-permission-aidl-cpp",
         "libaaudio_internal_core",
         "libaaudio_internal_utils",
-        "libaudio_aidl_conversion_common_cpp",
-        "libaudiofoundation",
+        "libaudio_aidl_conversion_common_cpp_system",
+        "libaudiofoundation_system",
         "libaudioutils",
         "libbinder",
         "libmedia_helper",
@@ -331,7 +329,7 @@ cc_library {
 cc_library {
     name: "libaaudio_internal_utils",
     defaults: [
-        "latest_android_media_audio_common_types_cpp_shared",
+        "system_android_media_audio_common_types_cpp_shared",
     ],
     local_include_dirs: [
         "utility",
@@ -356,8 +354,6 @@ cc_library {
         "libaaudio_headers",
     ],
     cflags: [
-        "-Wall",
-        "-Werror",
         "-Wunused",
         "-Wthread-safety",
     ],
@@ -378,7 +374,7 @@ aidl_interface {
     unstable: true,
     local_include_dir: "binding/aidl",
     defaults: [
-        "latest_android_media_audio_common_types_import_interface",
+        "system_android_media_audio_common_types_import_interface",
     ],
     srcs: [
         "binding/aidl/aaudio/DrainType.aidl",

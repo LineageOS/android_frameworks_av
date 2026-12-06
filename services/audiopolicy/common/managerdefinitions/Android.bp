@@ -8,28 +8,35 @@ package {
     default_applicable_licenses: ["frameworks_av_license"],
 }
 
+filegroup {
+    name: "libaudiopolicycomponents_core",
+    srcs: [
+        "src/AudioCollections.cpp",
+        "src/AudioProfileVectorHelper.cpp",
+        "src/AudioRoute.cpp",
+        "src/DeviceDescriptor.cpp",
+        "src/HwModule.cpp",
+        "src/IOProfile.cpp",
+        "src/PolicyAudioPort.cpp",
+    ],
+}
+
 cc_library {
     name: "libaudiopolicycomponents",
 
     defaults: [
-        "latest_android_media_audio_common_types_cpp_shared",
+        "system_android_media_audio_common_types_cpp_shared",
     ],
 
     srcs: [
-        "src/AudioCollections.cpp",
+        ":libaudiopolicycomponents_core",
         "src/AudioInputDescriptor.cpp",
         "src/AudioOutputDescriptor.cpp",
         "src/AudioPatch.cpp",
         "src/AudioPolicyConfig.cpp",
         "src/AudioPolicyMix.cpp",
-        "src/AudioProfileVectorHelper.cpp",
-        "src/AudioRoute.cpp",
         "src/ClientDescriptor.cpp",
-        "src/DeviceDescriptor.cpp",
         "src/EffectDescriptor.cpp",
-        "src/HwModule.cpp",
-        "src/IOProfile.cpp",
-        "src/PolicyAudioPort.cpp",
         "src/PreferredMixerAttributesInfo.cpp",
         "src/Serializer.cpp",
         "src/SoundTriggerSession.cpp",
@@ -44,7 +51,7 @@ cc_library {
         "com.android.media.audioserver-aconfig-cc",
         "libaconfig_storage_read_api_cc",
         "libaudioclient_aidl_conversion",
-        "libaudiofoundation",
+        "libaudiofoundation_system",
         "libaudiopolicy",
         "libaudioutils",
         "libbase",
@@ -58,27 +65,21 @@ cc_library {
         "server_configurable_flags",
     ],
     export_shared_lib_headers: [
-        "libaudiofoundation",
+        "libaudiofoundation_system",
         "libmedia",
         "libmedia_helper",
     ],
     header_libs: [
-        "libaudiofoundation_headers",
+        "libaudiofoundation_headers_system",
         "libaudiopolicycommon",
         "libaudiopolicymanager_interface_headers",
     ],
     export_header_lib_headers: ["libaudiopolicycommon"],
 
-    include_dirs: [
-        "frameworks/av/services/audiopolicy",
-    ],
-
     export_include_dirs: ["include"],
 
     cflags: [
         "-DENABLE_CAP_AIDL_HYBRID_MODE",
-        "-Wall",
-        "-Werror",
     ] + select(release_flag("RELEASE_HARDWARE_AUDIO_USE_CAP_AIDL"), {
         true: [],
         default: ["-DDISABLE_CAP_AIDL"],

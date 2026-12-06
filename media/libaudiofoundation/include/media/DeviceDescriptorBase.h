@@ -18,7 +18,6 @@
 
 #include <vector>
 
-#include <android/media/AudioPortFw.h>
 #include <binder/Parcel.h>
 #include <binder/Parcelable.h>
 #include <media/AudioContainers.h>
@@ -28,6 +27,10 @@
 #include <cutils/config_utils.h>
 #include <system/audio.h>
 #include <system/audio_policy.h>
+
+#ifndef AUDIO_NO_SYSTEM_DECLARATIONS
+#include <android/media/AudioPortFw.h>
+#endif  // AUDIO_NO_SYSTEM_DECLARATIONS
 
 namespace android {
 
@@ -62,8 +65,6 @@ public:
     virtual void toAudioPort(struct audio_port *port) const;
     virtual void toAudioPort(struct audio_port_v7 *port) const;
 
-    status_t setEncapsulationModes(uint32_t encapsulationModes);
-    status_t setEncapsulationMetadataTypes(uint32_t encapsulationMetadataTypes);
 
     void dump(std::string *dst, int spaces,
               const char* extraInfo = nullptr, bool verbose = true) const;
@@ -79,14 +80,21 @@ public:
 
     bool equals(const sp<DeviceDescriptorBase>& other) const;
 
+#ifndef AUDIO_NO_SYSTEM_DECLARATIONS
+    status_t setEncapsulationModes(uint32_t encapsulationModes);
+    status_t setEncapsulationMetadataTypes(uint32_t encapsulationMetadataTypes);
     virtual status_t writeToParcelable(media::AudioPortFw* parcelable) const;
     virtual status_t readFromParcelable(const media::AudioPortFw& parcelable);
+#endif  // AUDIO_NO_SYSTEM_DECLARATIONS
 
 protected:
     AudioDeviceTypeAddr mDeviceTypeAddr;
-    FormatVector        mEncodedFormats;
+    FormatVector mEncodedFormats;
+    // See `audio_port_device_ext`, corresponding fields are also system-only.
+#ifndef AUDIO_NO_SYSTEM_DECLARATIONS
     uint32_t mEncapsulationModes = 0;
     uint32_t mEncapsulationMetadataTypes = 0;
+#endif  // AUDIO_NO_SYSTEM_DECLARATIONS
 private:
     template <typename T, std::enable_if_t<std::is_same<T, struct audio_port>::value
                                         || std::is_same<T, struct audio_port_v7>::value, int> = 0>
@@ -95,8 +103,10 @@ private:
         toAudioPortConfig(&port->active_config);
         port->id = mId;
         port->ext.device.type = mDeviceTypeAddr.mType;
+#ifndef AUDIO_NO_SYSTEM_DECLARATIONS
         port->ext.device.encapsulation_modes = mEncapsulationModes;
         port->ext.device.encapsulation_metadata_types = mEncapsulationMetadataTypes;
+#endif  // AUDIO_NO_SYSTEM_DECLARATIONS
         (void)audio_utils_strlcpy_zerofill(port->ext.device.address, mDeviceTypeAddr.getAddress());
     }
 };
@@ -114,10 +124,12 @@ std::string toString(const DeviceDescriptorBaseVector& devices);
  */
 AudioDeviceTypeAddrVector deviceTypeAddrsFromDescriptors(const DeviceDescriptorBaseVector& devices);
 
+#ifndef AUDIO_NO_SYSTEM_DECLARATIONS
 // Conversion routines, according to AidlConversion.h conventions.
 ConversionResult<sp<DeviceDescriptorBase>>
 aidl2legacy_DeviceDescriptorBase(const media::AudioPortFw& aidl);
 ConversionResult<media::AudioPortFw>
 legacy2aidl_DeviceDescriptorBase(const sp<DeviceDescriptorBase>& legacy);
+#endif  // AUDIO_NO_SYSTEM_DECLARATIONS
 
 } // namespace android

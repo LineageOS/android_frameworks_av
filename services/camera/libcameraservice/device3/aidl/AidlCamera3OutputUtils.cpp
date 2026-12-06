@@ -116,7 +116,7 @@ void notify(CaptureOutputStates& states,
             uint64_t readout_timestamp =
                     hasReadoutTimestamp ? msg.get<Tag::shutter>().readoutTimestamp : 0LL;
             std::vector<MultiResConcurrentReadersStartInfo> multi_res_concurrent_readers_msg;
-            if (flags::multi_resolution_concurrent_readers() && hasMultiResConcurrentReadersField) {
+            if (hasMultiResConcurrentReadersField) {
                 for (const auto& streamGroupState :
                         msg.get<Tag::shutter>().streamGroupState) {
                     MultiResConcurrentReadersStartInfo si{};

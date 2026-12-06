@@ -20,8 +20,9 @@
 #include <regex>
 #include <set>
 #include <sstream>
+#include <string_view>
 
-#include <media/AidlConversion.h>
+#include <media/AidlConversionCppNdk.h>
 
 namespace android {
 
@@ -30,10 +31,12 @@ using media::audio::common::AudioDeviceAddress;
 
 namespace {
 
-static const std::string SUPPRESSED = "SUPPRESSED";
-static const std::regex MAC_ADDRESS_REGEX("([0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}");
+static constexpr std::string_view SUPPRESSED = "SUPPRESSED";
 
 bool isSenstiveAddress(const std::string &address) {
+    [[clang::no_destroy]] static const std::regex MAC_ADDRESS_REGEX(
+            "([0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}");
+
     if (std::regex_match(address, MAC_ADDRESS_REGEX)) {
         return true;
     }

@@ -27,7 +27,7 @@ package {
 cc_test {
     name: "vts_mediaProfiles_validate_test",
     srcs: [
-        "ValidateMediaProfiles.cpp"
+        "ValidateMediaProfiles.cpp",
     ],
     static_libs: [
         "android.hardware.audio.common.test.utility",
@@ -37,16 +37,12 @@ cc_test {
         "libbase",
         "liblog",
     ],
-    cflags: [
-        "-Wall",
-        "-Werror",
-    ],
     data: [
         ":media_profiles",
     ],
     test_suites: [
         "general-tests",
-        "vts"
+        "vts",
     ],
     test_config: "vts_mediaProfiles_validate_test.xml",
 }

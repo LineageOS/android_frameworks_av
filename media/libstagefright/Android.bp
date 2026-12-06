@@ -46,11 +46,6 @@ cc_library_shared {
         "SkipCutBuffer.cpp",
     ],
 
-    cflags: [
-        "-Wall",
-        "-Werror",
-    ],
-
     header_libs: [
         "libmediadrm_headers",
         "media_ndk_headers",
@@ -109,7 +104,7 @@ cc_library_static {
     ],
 
     header_libs: [
-        "libaudioclient_headers",
+        "libaudioclient_headers_system",
         "libbase_headers",
         "libmedia_datasource_headers",
         "media_ndk_headers",
@@ -117,9 +112,6 @@ cc_library_static {
     ],
 
     cflags: [
-        "-Wall",
-        "-Werror",
-        "-Wno-error=deprecated-declarations",
         "-Wno-multichar",
     ],
 
@@ -177,9 +169,6 @@ cc_library_shared {
     ],
 
     cflags: [
-        "-Wall",
-        "-Werror",
-        "-Wno-error=deprecated-declarations",
         "-Wno-multichar",
     ],
 
@@ -212,8 +201,6 @@ cc_library_shared {
     ],
 
     cflags: [
-        "-Wall",
-        "-Werror",
         "-Wno-multichar",
     ],
 
@@ -240,6 +227,7 @@ cc_library {
     ],
 
     srcs: [
+        // go/keep-sorted start
         ":libstagefright_mediacodeclistgenerator_aidl",
         "AACWriter.cpp",
         "ACodec.cpp",
@@ -271,6 +259,7 @@ cc_library {
         "MediaCodecSource.cpp",
         "MediaExtractor.cpp",
         "MediaExtractorFactory.cpp",
+        "MediaMetricsAParcel.cpp",
         "MediaMuxer.cpp",
         "MediaSource.cpp",
         "MediaSync.cpp",
@@ -285,13 +274,13 @@ cc_library {
         "SimpleDecodingSource.cpp",
         "StagefrightMediaScanner.cpp",
         "SurfaceMediaSource.cpp",
-        "SurfaceUtils.cpp",
         "ThrottledSource.cpp",
         "Utils.cpp",
         "VideoFrameScheduler.cpp",
         "VideoFrameSchedulerBase.cpp",
         "VideoRenderQualityTracker.cpp",
         "VvcUtils.cpp",
+        // go/keep-sorted end
     ],
 
     aidl: {
@@ -307,7 +296,7 @@ cc_library {
         "android.hidl.allocator@1.0",
         "libaconfig_storage_read_api_cc",
         "libaudioclient_aidl_conversion",
-        "libaudiofoundation",
+        "libaudiofoundation_system",
         "libaudioutils",
         "libbase",
         "libbinder",
@@ -338,12 +327,11 @@ cc_library {
         "libstagefright_foundation",
         "libstagefright_framecapture_utils",
         "libstagefright_omx_utils",
+        "libstagefright_surface_utils",
         "libui",
         "libutils",
         "packagemanager_aidl-cpp",
         "server_configurable_flags",
-        "libaconfig_storage_read_api_cc",
-        "aconfig_mediacodec_flags_c_lib",
         "camera_platform_flags_c_lib",
         "media_quality_aidl_interface-cpp",
     ],
@@ -388,9 +376,6 @@ cc_library {
     ],
 
     cflags: [
-        "-Wall",
-        "-Werror",
-        "-Wno-error=deprecated-declarations",
         "-Wno-multichar",
     ] + select(soong_config_variable("stagefright", "target_disable_thumbnail_block_model"), {
         true: ["-DDISABLE_BLOCK_MODEL"],

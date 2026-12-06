@@ -259,11 +259,15 @@ void IsochronousClockModel::update() {
 }
 
 int64_t IsochronousClockModel::convertDeltaPositionToTime(int64_t framesDelta) const {
-    return (AAUDIO_NANOS_PER_SECOND * framesDelta) / mSampleRate / mPlaybackSpeed;
+    return mPlaybackSpeed == 1.f
+            ? (AAUDIO_NANOS_PER_SECOND * framesDelta) / mSampleRate
+            : (AAUDIO_NANOS_PER_SECOND * framesDelta) / mSampleRate / (double) mPlaybackSpeed;
 }
 
 int64_t IsochronousClockModel::convertDeltaTimeToPosition(int64_t nanosDelta) const {
-    return (mSampleRate * nanosDelta) / AAUDIO_NANOS_PER_SECOND * mPlaybackSpeed;
+    return mPlaybackSpeed == 1.f
+            ? (mSampleRate * nanosDelta) / AAUDIO_NANOS_PER_SECOND
+            : (mSampleRate * nanosDelta) / AAUDIO_NANOS_PER_SECOND * (double) mPlaybackSpeed;
 }
 
 int64_t IsochronousClockModel::convertPositionToTime(int64_t framePosition) const {

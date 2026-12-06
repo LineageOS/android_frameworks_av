@@ -26,20 +26,17 @@
 #include <cutils/properties.h>
 #include <utils/Errors.h>
 #include <utils/Log.h>
-#include <utils/SortedVector.h>
 #include <utils/threads.h>
 
 #include <media/MediaMetricsItem.h>
 #include <media/MediaMetricsInternal.h>
 #include <private/android_filesystem_config.h>
 
-#include <android/media/metrics/StructuredItem.h>
-
 namespace android::mediametrics {
 
 // for the 'Value' subtype
-using Value = android::media::metrics::StructuredItem::Value;
-using Rate = android::media::metrics::StructuredItem::Rate;
+using Value = StructuredItem::Value;
+using Rate = StructuredItem::Rate;
 
 // we want these *outside* of the Item class because they would require a bunch
 // of stuff to be included by everyone that #includes the item class.
@@ -60,30 +57,28 @@ std::shared_ptr<StructuredItem> writeItemToStructured(mediametrics::Item& item)
     // std::map<std::string, Prop> mProps;
     // should *this be mProps?
     for (auto &prop : item) {
-        ::android::media::metrics::StructuredItem::Property *lProp =
-            new ::android::media::metrics::StructuredItem::Property();
-
-        lProp->mName = prop.getName();
+        StructuredItem::Property lProp;
+        lProp.mName = prop.getName();
         auto lElem = prop.get();
         switch (lElem.index()) {
             case kTypeInt32:
-                lProp->mValue.set<Value::mInt32>(std::get<int32_t>(prop.get()));
+                lProp.mValue.set<Value::mInt32>(std::get<int32_t>(prop.get()));
                 break;
             case kTypeInt64:
-                lProp->mValue.set<Value::mInt64>(std::get<int64_t>(prop.get()));
+                lProp.mValue.set<Value::mInt64>(std::get<int64_t>(prop.get()));
                 break;
             case kTypeDouble:
-                lProp->mValue.set<Value::mDouble>(std::get<double>(prop.get()));
+                lProp.mValue.set<Value::mDouble>(std::get<double>(prop.get()));
                 break;
             case kTypeCString:
-                lProp->mValue.set<Value::mString>(std::get<std::string>(prop.get()));
+                lProp.mValue.set<Value::mString>(std::get<std::string>(prop.get()));
                 break;
             case kTypeRate:
                 {
                     Rate r;
                     r.numerator = std::get<std::pair<int64_t, int64_t>>(lElem).first;
                     r.denominator = std::get<std::pair<int64_t, int64_t>>(lElem).second;
-                    lProp->mValue.set<Value::mRate>(r);
+                    lProp.mValue.set<Value::mRate>(r);
                     ALOGD("rate item->structured");
                 }
                 break;
@@ -91,9 +86,8 @@ std::shared_ptr<StructuredItem> writeItemToStructured(mediametrics::Item& item)
                 ALOGE("Property '%s' has unknown type %zu", prop.getName(), lElem.index());
                 break;
         }
-        ret->properties.push_back(*lProp);
-        // push_back() makes a copy, we need to clean up the original
-        delete lProp;
+        ret->properties.push_back(lProp);
+        // push_back() makes a copy, make sure we clean up our original.
     }
 
   return ret;

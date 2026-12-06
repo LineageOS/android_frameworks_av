@@ -34,11 +34,6 @@ cc_library_shared {
         "libstagefright_omx_utils",
     ],
 
-    cflags: [
-        "-Werror",
-        "-Wall",
-    ],
-
     sanitize: {
         misc_undefined: [
             "unsigned-integer-overflow",

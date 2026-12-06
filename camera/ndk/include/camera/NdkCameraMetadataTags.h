@@ -645,8 +645,8 @@ typedef enum acamera_metadata_tag {
      * <p>The weights are relative to weights of other exposure metering regions, so if only one
      * region is used, all non-zero weights will have the same effect. A region with 0
      * weight is ignored.</p>
-     * <p>If all regions have 0 weight, then no specific metering area needs to be used by the
-     * camera device.</p>
+     * <p>If all regions have 0 weight, the camera device returns to the default
+     * auto-exposure metering behavior.</p>
      * <p>If the metering region is outside the used ACAMERA_SCALER_CROP_REGION returned in
      * capture result metadata, the camera device will ignore the sections outside the crop
      * region and output only the intersection rectangle as the metering region in the result
@@ -873,8 +873,8 @@ typedef enum acamera_metadata_tag {
      * <p>The weights are relative to weights of other metering regions, so if only one region
      * is used, all non-zero weights will have the same effect. A region with 0 weight is
      * ignored.</p>
-     * <p>If all regions have 0 weight, then no specific metering area needs to be used by the
-     * camera device. The capture result will either be a zero weight region as well, or
+     * <p>If all regions have 0 weight, the camera device returns to the default focus metering
+     * behavior. The capture result will either be a zero weight region as well, or
      * the region selected by the camera device as the focus area of interest.</p>
      * <p>If the metering region is outside the used ACAMERA_SCALER_CROP_REGION returned in
      * capture result metadata, the camera device will ignore the sections outside the crop
@@ -1080,8 +1080,8 @@ typedef enum acamera_metadata_tag {
      * <p>The weights are relative to weights of other white balance metering regions, so if
      * only one region is used, all non-zero weights will have the same effect. A region with
      * 0 weight is ignored.</p>
-     * <p>If all regions have 0 weight, then no specific metering area needs to be used by the
-     * camera device.</p>
+     * <p>If all regions have 0 weight, the camera device returns to the default white balance
+     * metering behavior.</p>
      * <p>If the metering region is outside the used ACAMERA_SCALER_CROP_REGION returned in
      * capture result metadata, the camera device will ignore the sections outside the crop
      * region and output only the intersection rectangle as the metering region in the result
@@ -4356,6 +4356,7 @@ typedef enum acamera_metadata_tag {
      * YUV_420_888    | 1280x720 (720)                               | FULL           | if 720p &lt;= activeArraySize
      * YUV_420_888    | 640x480 (480p)                               | FULL           | if 480p &lt;= activeArraySize
      * YUV_420_888    | 320x240 (240p)                               | FULL           | if 240p &lt;= activeArraySize
+     * YUV_420_888    | all output sizes available for JPEG          | FULL           |
      * YUV_420_888    | all output sizes available for FULL hardware level, up to the maximum video size | LIMITED        |
      * IMPLEMENTATION_DEFINED | same as YUV_420_888                  | Any            |</p>
      * <p>For applications targeting SDK version 31 or newer, if the mobile device doesn't declare

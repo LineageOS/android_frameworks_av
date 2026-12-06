@@ -54,7 +54,7 @@ cc_defaults {
         "libactivitymanager_aidl",
         "libandroid_net",
         "libaudioclient_aidl_conversion",
-        "libaudiofoundation",
+        "libaudiofoundation_system",
         "libbase",
         "libbinder",
         "libbinder_ndk",
@@ -81,6 +81,7 @@ cc_defaults {
         "libstagefright_wfd",
         "libstagefright_foundation",
         "libstagefright_httplive",
+        "libstagefright_surface_utils",
         "libutils",
         "packagemanager_aidl-cpp",
         "server_configurable_flags",
@@ -102,12 +103,6 @@ cc_defaults {
         "libstagefright_nuplayer",
         "libstagefright_rtsp",
         "libstagefright_timedtext",
-    ],
-
-    cflags: [
-        "-Wall",
-        "-Werror",
-        "-Wno-error=deprecated-declarations",
     ],
 
     sanitize: {

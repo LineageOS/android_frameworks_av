@@ -94,14 +94,26 @@ void GraphicBufferAllocator::onBufferAttached(uint32_t generation) {
     mGraphicsTracker->onAttached(generation);
 }
 
+void GraphicBufferAllocator::onBufferDetached(uint32_t generation, uint64_t bufferId) {
+    mGraphicsTracker->onBufferDetached(generation, bufferId);
+}
+
 void GraphicBufferAllocator::onBuffersRemoved(uint32_t generation,
                                               const std::vector<uint64_t>& bufferIds) {
     mGraphicsTracker->onBuffersRemoved(generation, bufferIds);
 }
 
+#if COM_ANDROID_GRAPHICS_LIBGUI_FLAGS(WB_MEDIA_MIGRATION)
+::android::status_t GraphicBufferAllocator::getFrameTimestamps(uint64_t frameNumber,
+                                                               nsecs_t* outLatchTime,
+                                                               nsecs_t* outDisplayPresentTime) {
+    return mGraphicsTracker->getFrameTimestamps(frameNumber, outLatchTime, outDisplayPresentTime);
+}
+#else
 void GraphicBufferAllocator::pollForRenderedFrames(FrameEventHistoryDelta* delta) {
     mGraphicsTracker->pollForRenderedFrames(delta);
 }
+#endif
 
 c2_status_t GraphicBufferAllocator::allocate(
         uint32_t width, uint32_t height, ::android::PixelFormat format, uint64_t usage,

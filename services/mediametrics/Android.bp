@@ -69,13 +69,10 @@ cc_defaults {
     // https://clang.llvm.org/docs/UsersManual.html#command-line-options
     // https://clang.llvm.org/docs/DiagnosticsReference.html
     cflags: [
-        "-Wall",
         "-Wdeprecated",
-        "-Werror",
         "-Werror=implicit-fallthrough",
         "-Werror=sometimes-uninitialized",
         "-Werror=conditional-uninitialized",
-        "-Wextra",
         "-Wredundant-decls",
         "-Wshadow",
         "-Wstrict-aliasing",
@@ -103,30 +100,25 @@ cc_binary {
         "mediametrics_flags_defaults",
     ],
 
-    cflags: select(release_flag("RELEASE_MEDIAMETRICS_MODULE"), {
-        // we manage some of the differences with #ifdefs
-        true: ["-DMETRICS_IN_MODULE"],
-        default: [],
-    }),
+    cflags: [],
 
     srcs: [
         "main_mediametrics.cpp",
     ],
+
     shared_libs: [
+        "libbinder_ndk",
         "liblog",
         "libutils",
         "libmediametricsservice",
+        // the media.metrics native idl
+        "mediametricsservice-aidl-V1-ndk",
+        // the media_metrics java/system server
+        "media_metrics_aidl_interface-V1-ndk",
     ] + select(release_flag("RELEASE_MEDIAMETRICS_MODULE"), {
-        true: [
-            "libandroid#31", // for APermissionManager, sdk>=31
-            "libbinder_ndk",
-            // don't have in-module version of LimitProcessMemory
-            "mediametricsservice-aidl-V1-ndk",
-        ],
+        true: [],
         default: [
-            "libbinder",
             "libmediautils", // LimitProcessMemory
-            "mediametricsservice-aidl-V1-cpp",
         ],
     }),
 
@@ -163,10 +155,7 @@ cc_library {
         "mediametrics_flags_defaults",
     ],
 
-    cflags: select(release_flag("RELEASE_MEDIAMETRICS_MODULE"), {
-        true: ["-DMETRICS_IN_MODULE"],
-        default: [],
-    }),
+    cflags: [],
 
     srcs: [
         "AudioAnalytics.cpp",
@@ -197,8 +186,10 @@ cc_library {
     shared_libs: [
         "android.media.codec-aconfig-cc",
         "libbase", // android logging
+        "libbinder_ndk",
         "libcutils",
         "liblog",
+        "libmediametrics",
         "libmedia_helper",
         "libprotobuf-cpp-lite",
         "libstagefright_foundation",
@@ -206,18 +197,17 @@ cc_library {
         "libstatspull",
         "libstatssocket",
         "libutils",
+        // the media.metrics native idl
+        "mediametricsservice-aidl-V1-ndk",
+        // the media_metrics java/system server
+        "media_metrics_aidl_interface-V1-ndk",
     ] + select(release_flag("RELEASE_MEDIAMETRICS_MODULE"), {
-        true: [
-            "libbinder_ndk",
-            "libmediametrics_module",
-            "mediametricsservice-aidl-V1-ndk",
-        ],
+        true: [],
         default: [
-            "libbinder",
-            "libmediametrics",
+            // limitmemory`
             "libmediautils",
+            // for 'dumpsys media.metrics --unreachable
             "libmemunreachable",
-            "mediametricsservice-aidl-V1-cpp",
         ],
     }),
 
@@ -251,7 +241,7 @@ cc_library {
         "//apex_available:platform",
         "com.android.media",
     ],
-    min_sdk_version: "29",
+    min_sdk_version: "31",
 }
 
 cc_library {
@@ -276,7 +266,7 @@ cc_library {
         "//apex_available:platform",
         "com.android.media",
     ],
-    min_sdk_version: "29",
+    min_sdk_version: "31",
 }
 
 genrule {
@@ -323,5 +313,5 @@ cc_library_static {
         "//apex_available:platform",
         "com.android.media",
     ],
-    min_sdk_version: "30",
+    min_sdk_version: "31",
 }

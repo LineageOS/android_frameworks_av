@@ -30,11 +30,7 @@ namespace android {
 using android::hardware::camera2::ICameraDeviceCallbacks;
 using camera3::CompositeStream;
 
-#if WB_LIBCAMERASERVICE_WITH_DEPENDENCIES
 typedef uint64_t SurfaceKey;
-#else
-typedef sp<IBinder> SurfaceKey;
-#endif
 
 // Client for offline session. Note that offline session client does not affect camera service's
 // client arbitration logic. It is camera HAL's decision to decide whether a normal camera
@@ -119,7 +115,8 @@ public:
     void notifyIdle(int64_t requestCount, int64_t resultErrorCount, bool deviceError,
             std::pair<int32_t, int32_t> mostRequestedFpsRange,
             const std::vector<hardware::CameraStreamStats>& streamStats,
-            int32_t errorState) override;
+            int32_t errorState, int32_t nightModeIndicator,
+            int32_t aeMode) override;
     void notifyAutoFocus(uint8_t newState, int triggerId) override;
     void notifyAutoExposure(uint8_t newState, int triggerId) override;
     void notifyAutoWhitebalance(uint8_t newState, int triggerId) override;

@@ -237,35 +237,25 @@ binder::Status CameraDeviceClient::submitRequest(
     return submitRequestList(requestList, streaming, submitInfo);
 }
 
-status_t CameraDeviceClient::getSurfaceKey(ParcelableSurfaceType surface, SurfaceKey* out) const {
-#if WB_LIBCAMERASERVICE_WITH_DEPENDENCIES
+status_t CameraDeviceClient::getSurfaceKey(view::Surface surface, SurfaceKey* out) const {
     auto ret = surface.getUniqueId(out);
     if (ret != OK) {
         ALOGE("%s: Camera %s: Could not getUniqueId.", __FUNCTION__, mCameraIdStr.c_str());
         return ret;
     }
     return OK;
-#else
-    *out = IInterface::asBinder(surface);
-    return OK;
-#endif
 }
 
 status_t CameraDeviceClient::getSurfaceKey(sp<Surface> surface, SurfaceKey* out) const {
-#if WB_LIBCAMERASERVICE_WITH_DEPENDENCIES
     auto ret = surface->getUniqueId(out);
     if (ret != OK) {
         ALOGE("%s: Camera %s: Could not getUniqueId.", __FUNCTION__, mCameraIdStr.c_str());
         return ret;
     }
     return OK;
-#else
-    *out = IInterface::asBinder(surface->getIGraphicBufferProducer());
-    return OK;
-#endif
 }
 
-binder::Status CameraDeviceClient::insertSurfaceLocked(const ParcelableSurfaceType& surface,
+binder::Status CameraDeviceClient::insertSurfaceLocked(const view::Surface& surface,
         SurfaceMap* outSurfaceMap, Vector<int32_t>* outputStreamIds, int32_t *currentStreamId) {
     int compositeIdx;
     SurfaceKey surfaceKey;
@@ -403,6 +393,7 @@ binder::Status CameraDeviceClient::startStreaming(const std::vector<int>& stream
     } else {
         Mutex::Autolock idLock(mStreamingRequestIdLock);
         mStreamingRequestId = submitInfo->mRequestId;
+        std::lock_guard<std::mutex> lock(mSharedModeLock);
         mSharedStreamingRequest = {sharedReqID, submitInfo->mRequestId};
     }
 
@@ -506,11 +497,7 @@ binder::Status CameraDeviceClient::submitRequestList(
                 if (surface == 0) continue;
 
                 int32_t streamId;
-#if WB_LIBCAMERASERVICE_WITH_DEPENDENCIES
-                ParcelableSurfaceType surface_type = view::Surface::fromSurface(surface);
-#else
-                ParcelableSurfaceType surface_type = surface->getIGraphicBufferProducer();
-#endif
+                view::Surface surface_type = view::Surface::fromSurface(surface);
                 res = insertSurfaceLocked(surface_type, &surfaceMap, &outputStreamIds, &streamId);
                 if (!res.isOk()) {
                     return res;
@@ -754,6 +741,7 @@ binder::Status CameraDeviceClient::submitRequestList(
             Mutex::Autolock idLock(mStreamingRequestIdLock);
             mStreamingRequestId = submitInfo->mRequestId;
             if (mSharedMode) {
+                std::lock_guard<std::mutex> lock(mSharedModeLock);
                 mSharedStreamingRequest = {sharedReqID, submitInfo->mRequestId};
                 markClientActive();
             }
@@ -775,6 +763,7 @@ binder::Status CameraDeviceClient::submitRequestList(
                     msg.c_str());
         }
         if (mSharedMode) {
+            std::lock_guard<std::mutex> lock(mSharedModeLock);
             mSharedRequestMap[sharedReqID] = submitInfo->mRequestId;
             markClientActive();
         }
@@ -812,7 +801,7 @@ binder::Status CameraDeviceClient::cancelRequest(
     }
 
     if (mSharedMode) {
-        err = mDevice->clearSharedStreamingRequest(lastFrameNumber);
+        err = mDevice->clearSharedStreamingRequest(mInitialClientPid, lastFrameNumber);
     } else {
         err = mDevice->clearStreamingRequest(lastFrameNumber);
     }
@@ -1243,7 +1232,7 @@ binder::Status CameraDeviceClient::createStreamLocked(
         }
     }
 
-    const std::vector<ParcelableSurfaceType>& surfaces = outputConfiguration.getSurfaces();
+    const std::vector<view::Surface>& surfaces = outputConfiguration.getSurfaces();
     size_t numSurfaces = surfaces.size();
     bool deferredConsumer = outputConfiguration.isDeferred();
     bool isShared = outputConfiguration.isShared();
@@ -1301,7 +1290,7 @@ binder::Status CameraDeviceClient::createStreamLocked(
         if (index != NAME_NOT_FOUND) {
             std::string msg = std::string("Camera ") + mCameraIdStr
                     + ": Surface already has a stream created for it (ID "
-                    + std::to_string(index) + ")";
+                    + std::to_string(mStreamMap.valueAt(index).streamId()) + ")";
             ALOGW("%s: %s", __FUNCTION__, msg.c_str());
             return STATUS_ERROR(CameraService::ERROR_ALREADY_EXISTS, msg.c_str());
         }
@@ -1310,7 +1299,7 @@ binder::Status CameraDeviceClient::createStreamLocked(
         sp<Surface> outSurface;
         res = SessionConfigurationUtils::createConfiguredSurface(streamInfo,
                 isStreamInfoValid, outputConfiguration, outSurface,
-                flagtools::convertParcelableSurfaceTypeToSurface(surface), mCameraIdStr,
+                surface.toSurface(), mCameraIdStr,
                 mDevice->info(), mDevice->infoPhysical(physicalCameraId), sensorPixelModesUsed,
                 dynamicRangeProfile, streamUseCase, timestampBase, mirrorMode, colorSpace,
                 /*respectSurfaceSize*/false, multiResMode, mPrivilegedClient);
@@ -1412,13 +1401,8 @@ binder::Status CameraDeviceClient::createStreamLocked(
     } else {
         int i = 0;
         for (auto& surfaceKey : surfaceKeys) {
-#if WB_LIBCAMERASERVICE_WITH_DEPENDENCIES
             ALOGV("%s: mStreamMap add surfaceKey %" PRIu64 " streamId %d, surfaceId %d",
-                  __FUNCTION__, surfaceKey, streamId, i);
-#else
-            ALOGV("%s: mStreamMap add surfaceKey %p streamId %d, surfaceId %d",
-                    __FUNCTION__, surfaceKey.get(), streamId, i);
-#endif
+                  __FUNCTION__, surfaceKey, streamId, surfaceIds[i]);
             mStreamMap.add(surfaceKey, StreamSurfaceId(streamId, surfaceIds[i]));
             i++;
         }
@@ -1692,7 +1676,7 @@ binder::Status CameraDeviceClient::updateOutputConfigurationLocked(int streamId,
     }
 
     bool replaceEnabled = replaceSurface && flags::seamless_transitions();
-    const std::vector<ParcelableSurfaceType>& surfaces = outputConfiguration.getSurfaces();
+    const std::vector<view::Surface>& surfaces = outputConfiguration.getSurfaces();
     const std::string& physicalCameraId = outputConfiguration.getPhysicalCameraId();
 
     if (!replaceEnabled) {
@@ -1733,7 +1717,7 @@ binder::Status CameraDeviceClient::updateOutputConfigurationLocked(int streamId,
     std::vector<SurfaceKey> removedOutputs;
     std::vector<SurfaceHolder> newOutputs;
     std::vector<OutputStreamInfo> streamInfos;
-    KeyedVector<SurfaceKey, ParcelableSurfaceType> newOutputsMap;
+    KeyedVector<SurfaceKey, view::Surface> newOutputsMap;
     for (auto& surface : surfaces) {
         SurfaceKey surfaceKey;
         status_t ret = getSurfaceKey(surface, &surfaceKey);
@@ -1777,7 +1761,7 @@ binder::Status CameraDeviceClient::updateOutputConfigurationLocked(int streamId,
         int mirrorMode = outputConfiguration.getMirrorMode(newOutputsMap.valueAt(i));
         res = SessionConfigurationUtils::createConfiguredSurface(
                 outInfo, /*isStreamInfoValid*/ false, outputConfiguration, outSurface,
-                flagtools::convertParcelableSurfaceTypeToSurface(newOutputsMap.valueAt(i)),
+                newOutputsMap.valueAt(i).toSurface(),
                 mCameraIdStr, mDevice->info(), mDevice->infoPhysical(physicalCameraId),
                 sensorPixelModesUsed, dynamicRangeProfile, streamUseCase, timestampBase,
                 mirrorMode, colorSpace, /*respectSurfaceSize*/ false, multiResMode,
@@ -2029,6 +2013,7 @@ binder::Status CameraDeviceClient::flush(
                 err);
     }
     if (mSharedMode) {
+        std::lock_guard<std::mutex> lock(mSharedModeLock);
         mSharedRequestMap.clear();
         mStreamingRequestLastFrameNumber = *lastFrameNumber;
     }
@@ -2178,7 +2163,7 @@ binder::Status CameraDeviceClient::finalizeOutputConfigurations(int32_t streamId
                 "OutputConfiguration isn't valid!");
     }
 
-    const std::vector<ParcelableSurfaceType>& surfaces = outputConfiguration.getSurfaces();
+    const std::vector<view::Surface>& surfaces = outputConfiguration.getSurfaces();
     const std::string& physicalId = outputConfiguration.getPhysicalCameraId();
 
     if (surfaces.size() == 0) {
@@ -2243,8 +2228,8 @@ binder::Status CameraDeviceClient::finalizeOutputConfigurations(int32_t streamId
         ssize_t index = mStreamMap.indexOfKey(surfaceKey);
         if (index != NAME_NOT_FOUND) {
             ALOGV("Camera %s: Surface already has a stream created "
-                  " for it (ID %zd)",
-                  mCameraIdStr.c_str(), index);
+                  " for it (ID %d)",
+                  mCameraIdStr.c_str(), mStreamMap.valueAt(index).streamId());
             continue;
         }
 
@@ -2252,7 +2237,7 @@ binder::Status CameraDeviceClient::finalizeOutputConfigurations(int32_t streamId
         int mirrorMode = outputConfiguration.getMirrorMode(surface);
         res = SessionConfigurationUtils::createConfiguredSurface(
                 mStreamInfoMap[streamId], true /*isStreamInfoValid*/, outputConfiguration,
-                outSurface, flagtools::convertParcelableSurfaceTypeToSurface(surface),
+                outSurface, surface.toSurface(),
                 mCameraIdStr, mDevice->info(), mDevice->infoPhysical(physicalId),
                 sensorPixelModesUsed, dynamicRangeProfile, streamUseCase, timestampBase,
                 mirrorMode, colorSpace, /*respectSurfaceSize*/ false, multiResMode,
@@ -2296,13 +2281,8 @@ binder::Status CameraDeviceClient::finalizeOutputConfigurations(int32_t streamId
                 return STATUS_ERROR(CameraService::ERROR_INVALID_OPERATION,
                                     "Could not get the SurfaceKey");
             }
-#if WB_LIBCAMERASERVICE_WITH_DEPENDENCIES
             ALOGV("%s: mStreamMap add surface_key %" PRIu64 " streamId %d, surfaceId %d",
                   __FUNCTION__, surfaceKey, streamId, consumerSurfaceIds[i]);
-#else
-            ALOGV("%s: mStreamMap add surface_key %p streamId %d, surfaceId %d", __FUNCTION__,
-                    surfaceKey.get(), streamId, consumerSurfaceIds[i]);
-#endif
             mStreamMap.add(surfaceKey, StreamSurfaceId(streamId, consumerSurfaceIds[i]));
         }
         if (deferredStreamIndex != NAME_NOT_FOUND) {
@@ -2488,11 +2468,7 @@ binder::Status CameraDeviceClient::switchToOffline(
         bool isCompositeStream = false;
 
         for (const auto& surface : mConfiguredOutputs.valueAt(index).getSurfaces()) {
-#if WB_LIBCAMERASERVICE_WITH_DEPENDENCIES
             sp<Surface> s = surface.toSurface();
-#else
-            sp<Surface> s = new Surface(surface, false /*controlledByApp*/);
-#endif
             isCompositeStream = camera3::DepthCompositeStream::isDepthCompositeStream(s) ||
                                 camera3::HeicCompositeStream::isHeicCompositeStream(
                                         s, mDevice->isCompositeHeicDisabled(),
@@ -2655,9 +2631,10 @@ void CameraDeviceClient::notifyError(int32_t errorCode,
     sp<hardware::camera2::ICameraDeviceCallbacks> remoteCb = getRemoteCallback();
     bool skipClientNotification = false;
     if (mSharedMode && (resultExtras.requestId != -1)) {
+        std::lock_guard<std::mutex> lock(mSharedModeLock);
         int clientReqId;
-        bool matchStreamingRequest = matchSharedStreamingRequest(resultExtras.requestId);
-        bool matchCaptureRequest = matchSharedCaptureRequest(resultExtras.requestId);
+        bool matchStreamingRequest = matchSharedStreamingRequestLocked(resultExtras.requestId);
+        bool matchCaptureRequest = matchSharedCaptureRequestLocked(resultExtras.requestId);
         if (matchStreamingRequest) {
             clientReqId = mSharedStreamingRequest.second;
         } else if (matchCaptureRequest) {
@@ -2704,7 +2681,8 @@ void CameraDeviceClient::notifyIdle(
         int64_t requestCount, int64_t resultErrorCount, bool deviceError,
         std::pair<int32_t, int32_t> mostRequestedFpsRange,
         const std::vector<hardware::CameraStreamStats>& streamStats,
-        int32_t errorState) {
+        int32_t errorState, int32_t nightModeIndicator,
+        int32_t aeMode) {
     // Thread safe. Don't bother locking.
     sp<hardware::camera2::ICameraDeviceCallbacks> remoteCb = getRemoteCallback();
 
@@ -2729,7 +2707,10 @@ void CameraDeviceClient::notifyIdle(
             mRunningSessionStats.mUserTag,
             mRunningSessionStats.mVideoStabilizationMode,
             mRunningSessionStats.mUsedUltraWide,
-            mRunningSessionStats.mUsedSettingsOverrideZoom, errorState);
+            mRunningSessionStats.mUsedSettingsOverrideZoom,
+            errorState,
+            nightModeIndicator,
+            aeMode);
 }
 
 void CameraDeviceClient::notifyShutter(const CaptureResultExtras& resultExtras,
@@ -2738,9 +2719,10 @@ void CameraDeviceClient::notifyShutter(const CaptureResultExtras& resultExtras,
     sp<hardware::camera2::ICameraDeviceCallbacks> remoteCb = getRemoteCallback();
     CaptureResultExtras mutableResultExtras = resultExtras;
     if (mSharedMode) {
+        std::lock_guard<std::mutex> lock(mSharedModeLock);
         int clientReqId;
-        bool matchStreamingRequest = matchSharedStreamingRequest(resultExtras.requestId);
-        bool matchCaptureRequest = matchSharedCaptureRequest(resultExtras.requestId);
+        bool matchStreamingRequest = matchSharedStreamingRequestLocked(resultExtras.requestId);
+        bool matchCaptureRequest = matchSharedCaptureRequestLocked(resultExtras.requestId);
         if (matchStreamingRequest) {
             clientReqId = mSharedStreamingRequest.second;
         } else if (matchCaptureRequest) {
@@ -2842,6 +2824,8 @@ void CameraDeviceClient::detachDevice() {
     }
 
     if (mSharedMode) {
+        int64_t lastFrameNumber;
+        mDevice->clearSharedStreamingRequest(mInitialClientPid, &lastFrameNumber);
         for (auto streamInfo : mStreamInfoMap) {
             int streamToDelete = streamInfo.first;
             std::vector<size_t> removedSurfaceIds;
@@ -2862,11 +2846,15 @@ void CameraDeviceClient::detachDevice() {
 
     bool hasDeviceError = mDevice->hasDeviceError();
     int32_t deviceErrorState = mDevice->getErrorState();
+    int32_t nightModeIndicator = mDevice->getNightModeIndicator();
+    int32_t aeMode = mDevice->getAeMode();
     Camera2ClientBase::detachDevice();
 
     int32_t closeLatencyMs = ns2ms(systemTime() - startTime);
     mCameraServiceProxyWrapper->logClose(mCameraIdStr, closeLatencyMs, hasDeviceError,
-        deviceErrorState);
+        deviceErrorState,
+        nightModeIndicator,
+        aeMode);
 }
 
 size_t CameraDeviceClient::writeResultMetadataIntoResultQueue(
@@ -2912,7 +2900,7 @@ std::vector<PhysicalCaptureResultInfo> CameraDeviceClient::convertToFMQ(
     return retVal;
 }
 
-bool CameraDeviceClient::matchSharedStreamingRequest(int reqId) {
+bool CameraDeviceClient::matchSharedStreamingRequestLocked(int reqId) {
     if (!mSharedMode) {
         return false;
     }
@@ -2921,10 +2909,23 @@ bool CameraDeviceClient::matchSharedStreamingRequest(int reqId) {
     if (reqId == mSharedStreamingRequest.first) {
         return true;
     }
+    // If this client is currently active in repeating streaming mode, match
+    // any request ID from the shared session.
+    if (mSharedStreamingRequest.first != REQUEST_ID_NONE) {
+        // Exception: If this is the primary client, do not match if it is one
+        // of its own single capture requests (let matchSharedCaptureRequest handle it).
+        if (mIsPrimaryClient) {
+            auto iter = mSharedRequestMap.find(reqId);
+            if (iter != mSharedRequestMap.end()) {
+                return false;
+            }
+        }
+        return true;
+    }
     return false;
 }
 
-bool CameraDeviceClient::matchSharedCaptureRequest(int reqId) {
+bool CameraDeviceClient::matchSharedCaptureRequestLocked(int reqId) {
     if (!mSharedMode) {
         return false;
     }
@@ -2946,9 +2947,10 @@ void CameraDeviceClient::onResultAvailable(const CaptureResult& result) {
     CaptureResult mutableResult = result;
     bool matchStreamingRequest, matchCaptureRequest, sharedStreamingLastFrame;
     if (mSharedMode) {
+        std::lock_guard<std::mutex> lock(mSharedModeLock);
         int clientReqId;
-        matchStreamingRequest = matchSharedStreamingRequest(result.mResultExtras.requestId);
-        matchCaptureRequest = matchSharedCaptureRequest(result.mResultExtras.requestId);
+        matchStreamingRequest = matchSharedStreamingRequestLocked(result.mResultExtras.requestId);
+        matchCaptureRequest = matchSharedCaptureRequestLocked(result.mResultExtras.requestId);
         if (matchStreamingRequest) {
             clientReqId = mSharedStreamingRequest.second;
             // When a client stops streaming using cancelRequest, we still need to deliver couple
@@ -3000,6 +3002,7 @@ void CameraDeviceClient::onResultAvailable(const CaptureResult& result) {
         remoteCb->onResultReceived(resultInfo, mutableResult.mResultExtras,
                 physicalMetadatas);
         if (mSharedMode) {
+            std::lock_guard<std::mutex> lock(mSharedModeLock);
             // If all the capture requests for this client has been processed,
             // send onDeviceidle callback.
             if ((mSharedStreamingRequest.first == REQUEST_ID_NONE) && mSharedRequestMap.empty() ) {

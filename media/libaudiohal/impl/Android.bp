@@ -48,16 +48,13 @@ cc_defaults {
     name: "libaudiohal_default",
 
     cflags: [
-        "-Wall",
-        "-Werror",
-        "-Wextra",
         "-fvisibility=hidden",
     ],
     shared_libs: [
         "audioclient-types-aidl-cpp",
         "av-types-aidl-cpp",
         "libaudioclient_aidl_conversion",
-        "libaudiofoundation",
+        "libaudiofoundation_system",
         "libaudioutils",
         "libbase",
         "libbinder",
@@ -70,11 +67,11 @@ cc_defaults {
         "libutils",
     ],
     header_libs: [
-        "libaudioclient_headers",
-        "libaudiohal_headers",
+        "libaudioclient_headers_system",
+        "libaudiohal_headers_system",
     ],
     defaults: [
-        "latest_android_media_audio_common_types_cpp_export_shared",
+        "system_android_media_audio_common_types_cpp_export_shared",
     ],
 
     export_shared_lib_headers: [
@@ -160,8 +157,8 @@ cc_library_shared {
 cc_library_shared {
     name: "libaudiohal@7.1",
     defaults: [
-        "latest_android_hardware_audio_core_sounddose_ndk_shared",
-        "latest_android_hardware_audio_sounddose_ndk_shared",
+        "system_android_hardware_audio_core_sounddose_ndk_shared",
+        "system_android_hardware_audio_sounddose_ndk_shared",
         "libaudiohal_default",
         "libaudiohal_hidl_default",
     ],
@@ -196,23 +193,24 @@ cc_library_shared {
 cc_defaults {
     name: "libaudiohal_aidl_default",
     defaults: [
-        "latest_android_hardware_audio_common_ndk_shared",
-        "latest_android_hardware_audio_core_ndk_shared",
-        "latest_android_hardware_audio_core_sounddose_ndk_shared",
-        "latest_android_hardware_audio_effect_ndk_shared",
-        "latest_android_media_audio_common_types_ndk_shared",
+        "system_android_hardware_audio_common_ndk_shared",
+        "system_android_hardware_audio_core_ndk_shared",
+        "system_android_hardware_audio_core_sounddose_ndk_shared",
+        "system_android_hardware_audio_effect_ndk_shared",
+        "system_android_media_audio_common_types_ndk_shared",
     ],
     shared_libs: [
         "android.hardware.common-V2-ndk",
         "android.hardware.common.fmq-V1-ndk",
         "av-audio-types-aidl-ndk",
         "com.android.media.audio-aconfig-cc",
-        "libaudio_aidl_conversion_common_cpp",
-        "libaudio_aidl_conversion_common_ndk",
-        "libaudio_aidl_conversion_common_ndk_cpp",
-        "libaudio_aidl_conversion_core_ndk",
-        "libaudio_aidl_conversion_effect_ndk",
+        "libaudio_aidl_conversion_common_cpp_system",
+        "libaudio_aidl_conversion_common_ndk_system",
+        "libaudio_aidl_conversion_common_ndk_cpp_system",
+        "libaudio_aidl_conversion_core_ndk_system",
+        "libaudio_aidl_conversion_effect_ndk_system",
         "libaudioaidlcommon",
+        "libaudioparameterparser",
         "libbinder_ndk",
     ],
     header_libs: [
@@ -221,9 +219,6 @@ cc_defaults {
     ],
     cflags: [
         "-DBACKEND_CPP_NDK",
-        "-Wall",
-        "-Werror",
-        "-Wextra",
         "-Wthread-safety",
     ],
 }
@@ -244,8 +239,16 @@ cc_library_shared {
 }
 
 filegroup {
+    name: "audio_core_hal_aidl_vendor_extension_wrapper_src",
+    srcs: [
+        "HalAdapterVendorExtensionWrapper.cpp",
+    ],
+}
+
+filegroup {
     name: "core_audio_hal_aidl_src_files",
     srcs: [
+        ":audio_core_hal_aidl_vendor_extension_wrapper_src",
         "ConversionHelperAidl.cpp",
         "DeviceHalAidl.cpp",
         "DevicesFactoryHalAidl.cpp",

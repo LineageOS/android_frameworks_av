@@ -319,6 +319,12 @@ public:
                                              bool forVolume,
                                              AudioDeviceTypeAddrVector *devices) = 0;
 
+    /**
+     * Initializes the routing cache with the given file descriptor.
+     */
+    virtual void initRoutingCache(int fd) = 0;
+
+
     // Audio effect management
     virtual audio_io_handle_t getOutputForEffect(const effect_descriptor_t *desc) = 0;
     virtual status_t registerEffect(const effect_descriptor_t *desc,
@@ -683,7 +689,7 @@ public:
     /* Set audio port configuration */
     virtual status_t setAudioPortConfig(const struct audio_port_config *config, int delayMs) = 0;
 
-    virtual void onAudioPortListUpdate() = 0;
+    virtual void onAudioPortListUpdate(audio_port_type_t type) = 0;
 
     virtual void onAudioPatchListUpdate() = 0;
 

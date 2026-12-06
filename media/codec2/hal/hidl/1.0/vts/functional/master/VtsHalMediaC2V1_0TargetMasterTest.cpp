@@ -77,6 +77,10 @@ TEST_P(Codec2MasterHalTest, ListComponents) {
             const c2_status_t status =
                     android::Codec2Client::CreateComponentByName(
                             listTraits[i].name.c_str(), listener, &component, &mClient);
+            if (component != nullptr) {
+                component->release();
+                component = nullptr;
+            }
             ASSERT_EQ(status, C2_OK)
                     << "Create component failed for " << listTraits[i].name.c_str();
         }

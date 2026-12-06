@@ -27,6 +27,7 @@
 #include "aidl/android/companion/virtualcamera/IVirtualCameraCallback.h"
 #include "aidl/android/hardware/camera/device/BnCameraDeviceSession.h"
 #include "aidl/android/hardware/camera/device/CameraMetadata.h"
+#include "aidl/android/hardware/camera/device/ErrorCode.h"
 #include "aidl/android/hardware/camera/device/ICameraDeviceCallback.h"
 
 namespace android {
@@ -116,7 +117,15 @@ class VirtualCameraSession
   // Fatal session error, notifies framework and stops the streams
   void onSessionError();
 
-  void notifyDeviceError();
+  void sendDeviceErrorMsg();
+
+  // send an error message to the camera framework
+  void sendErrorMsg(
+      int32_t streamId, int32_t frameId,
+      ::aidl::android::hardware::camera::device::ErrorCode errorCode);
+
+  // the virtual camera service is notified of a client owner error
+  void onNotifyRequestError(int32_t frameId);
 
  private:
   ndk::ScopedAStatus processCaptureRequest(
@@ -178,6 +187,15 @@ class VirtualCameraSession
           inputConfig) REQUIRES(mLock);
 
   void closeUnusedRenderThreads() EXCLUDES(mLock);
+
+  void notifyInputStreamClosed(int streamId) EXCLUDES(mLock);
+
+  // Flushes in-flight and queued capture requests in all active render threads.
+  // Passes frameNumber to each render thread to abort tasks <= frameNumber.
+  // Must be called with mLock held.
+  void flushRenderThreadsLocked(
+      int frameNumber = VirtualCameraRenderThread::kFlushAllFrames)
+      REQUIRES(mLock);
 };
 
 }  // namespace virtualcamera

@@ -123,6 +123,9 @@ class VirtualCameraDevice
   // Closes the current camera session and notifies camera framework of device error
   void closeSession(bool notifyError = false);
 
+  // Notifies the virtual camera of a capture request error for the given frame.
+  void notifyRequestError(int32_t frameId);
+
   // Maximal number of RAW streams - virtual camera doesn't support RAW streams.
   static constexpr int32_t kMaxNumberOfRawStreams = 0;
 

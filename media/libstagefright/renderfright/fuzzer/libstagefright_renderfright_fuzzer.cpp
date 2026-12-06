@@ -159,7 +159,6 @@ void RenderFrightFuzzer::getLayerSetting(renderengine::LayerSettings& layerSetti
 
     layerSetting.alpha = mFdp.ConsumeFloatingPoint<float>();
     layerSetting.sourceDataspace = mFdp.PickValueInArray(kDataSpace);
-    layerSetting.backgroundBlurRadius = mFdp.ConsumeFloatingPoint<float>();
     layerSetting.source.buffer.buffer = buffer;
     layerSetting.source.buffer.isOpaque = mFdp.ConsumeBool();
     layerSetting.source.buffer.fence = Fence::NO_FENCE;
@@ -191,7 +190,6 @@ void RenderFrightFuzzer::process() {
                         .setUseColorManagerment(mFdp.ConsumeBool())
                         .setEnableProtectedContext(mFdp.ConsumeBool())
                         .setPrecacheToneMapperShaderOnly(mFdp.ConsumeBool())
-                        .setSupportsBackgroundBlur(mFdp.ConsumeBool())
                         .setContextPriority(mFdp.PickValueInArray(kSetContextPriority))
                         .setRenderEngineType(mFdp.PickValueInArray(kSetRenderEngineType))
                         .build();

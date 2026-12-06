@@ -17,6 +17,7 @@
 #ifndef LE_FX_ENGINE_DSP_CORE_INTERPOLATOR_BASE_H_
 #define LE_FX_ENGINE_DSP_CORE_INTERPOLATOR_BASE_H_
 
+#include <algorithm>
 #include <vector>
 namespace le_fx {
 

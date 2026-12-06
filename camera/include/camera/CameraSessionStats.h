@@ -184,6 +184,8 @@ public:
     CameraExtensionSessionStats mCameraExtensionSessionStats;
 
     std::pair<int32_t, int32_t> mMostRequestedFpsRange;
+    int32_t mExtensionNightModeIndicator;
+    int32_t mAeMode;
 
     // Constructors
     CameraSessionStats();

@@ -45,11 +45,6 @@ cc_test {
         "liblog",
     ],
 
-    cflags: [
-        "-Werror",
-        "-Wall",
-    ],
-
     sanitize: {
         cfi: true,
         misc_undefined: [

@@ -285,7 +285,9 @@ struct ItemLoc {
     status_t getLoc(off64_t *offset, size_t *size,
             off64_t idatOffset, size_t idatSize) const {
         // TODO: fix extent handling, fix constructionMethod = 2
-        CHECK(extents.size() == 1);
+        if (extents.size() != 1) {
+            return ERROR_MALFORMED;
+        }
         if (constructionMethod == 0) {
             *offset = baseOffset + extents[0].extentOffset;
             *size = extents[0].extentLength;

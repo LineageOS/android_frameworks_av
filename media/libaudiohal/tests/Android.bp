@@ -40,7 +40,7 @@ cc_test {
         "CoreAudioHalAidl_test.cpp",
     ],
     defaults: ["libaudiohal_aidl_test_default"],
-    header_libs: ["libaudiohalimpl_headers"],
+    header_libs: ["libaudiohalimpl_headers_system"],
     static_libs: ["libflagtest"],
 }
 
@@ -64,7 +64,7 @@ cc_test {
         "libaudiohal_aidl_test_default",
         "use_libaidlvintf_gtest_helper_static",
     ],
-    header_libs: ["libaudiohalimpl_headers"],
+    header_libs: ["libaudiohalimpl_headers_system"],
 }
 
 cc_test {
@@ -74,7 +74,7 @@ cc_test {
         "EffectHalVersionCompatibility_test.cpp",
     ],
     defaults: ["libaudiohal_aidl_test_default"],
-    header_libs: ["libaudiohalimpl_headers"],
+    header_libs: ["libaudiohalimpl_headers_system"],
     static_libs: ["libgmock"],
 }
 
@@ -85,6 +85,16 @@ cc_test {
         "EffectHalAidl_test.cpp",
     ],
     defaults: ["libaudiohal_aidl_test_default"],
-    header_libs: ["libaudiohalimpl_headers"],
+    header_libs: ["libaudiohalimpl_headers_system"],
     static_libs: ["libgmock"],
+}
+
+cc_test {
+    name: "HalAdapterVendorExtensionWrapperTest",
+    srcs: [
+        ":audio_core_hal_aidl_vendor_extension_wrapper_src",
+        "HalAdapterVendorExtensionWrapper_test.cpp",
+    ],
+    defaults: ["libaudiohal_aidl_test_default"],
+    header_libs: ["libaudiohalimpl_headers_system"],
 }

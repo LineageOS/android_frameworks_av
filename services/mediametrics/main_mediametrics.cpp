@@ -20,24 +20,31 @@
 
 #include "MediaMetricsService.h"
 
-#ifdef  METRICS_IN_MODULE
 #include <android/binder_manager.h>
 #include <android/binder_process.h>
-#else
+
+// we want to limit just how much space this process consumes. Our problem is
+// that this uses the limitProcessMemory() routine, which is platform-only, making
+// it unavailable we we compile this using the NDK for movement to our mainline module.
+// limitProcessMemory() comes from frameworks/av/media/utils/
+// and depends on (platform-only) bionic/libc/platform/bionic/malloc.h
+//
+// we wrapped the relevant pieces with this #if CAN_USE_LIMITPROCESSMEMORY to simplify
+// finding all the places that need to change if/when a replacement is found.
+//
+// TODO: find an NDK-compatible replacement or lobby to enable the function for NDK.
+
+#define CAN_USE_LIMITPROCESSMEMORY 0
+
+#if CAN_USE_LIMITPROCESSMEMORY
 #include <mediautils/LimitProcessMemory.h>
-#include <binder/IPCThreadState.h>
-#include <binder/IServiceManager.h>
-#include <binder/ProcessState.h>
 #endif
 
 int main(int argc __unused, char **argv)
 {
     using namespace android; // NOLINT (clang-tidy)
 
-#ifdef METRICS_IN_MODULE
-    // XXX: need a module-side way to limit process memory
-    ALOGD("TODO: need module-side way to limit process memory");
-#else
+#if CAN_USE_LIMITPROCESSMEMORY
     limitProcessMemory(
         "media.metrics.maxmem", /* property that defines limit */
         (size_t)128 * (1 << 20), /* SIZE_MAX, upper limit in bytes */
@@ -53,14 +60,10 @@ int main(int argc __unused, char **argv)
     const size_t origSize = strlen(argv[0]) + 1; // include null termination.
     strlcpy(argv[0], MediaMetricsService::kServiceName, origSize);
 
-#ifdef METRICS_IN_MODULE
-    // TODO: can we always do it this way?
-    ALOGD("main_mediametrics compiled for module");
-
     // ABinderProcess_setThreadPoolMaxThreadCount(8);
     ABinderProcess_startThreadPool();
 
-    MediaMetricsService* myServicep = ::new MediaMetricsService();
+    auto myServicep = ndk::SharedRefBase::make<MediaMetricsService>();
     binder_exception_t err = AServiceManager_addService(
                     myServicep->asBinder().get(), MediaMetricsService::kServiceName);
     if (err != 0) {
@@ -71,19 +74,6 @@ int main(int argc __unused, char **argv)
 
     // and, finally, we go off to be part of the threadpool
     ABinderProcess_joinThreadPool();
-#else
-    ALOGD("main_mediametrics compiled for framework");
-
-    defaultServiceManager()->addService(
-            String16(MediaMetricsService::kServiceName), new MediaMetricsService());
-
-    sp<ProcessState> processState(ProcessState::self());
-    // processState->setThreadPoolMaxThreadCount(8);
-    processState->startThreadPool();
-    IPCThreadState::self()->joinThreadPool();
-
-
-#endif
 
     return EXIT_SUCCESS;
 }

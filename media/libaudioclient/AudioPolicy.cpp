@@ -79,6 +79,83 @@ bool AudioMixMatchCriterion::isExcludeCriterion() const {
     return mRule & RULE_EXCLUSION_MASK;
 }
 
+bool AudioMixMatchCriterion::operator==(const AudioMixMatchCriterion& other) const {
+    if (mRule != other.mRule) return false;
+    switch (mRule & ~RULE_EXCLUSION_MASK) {
+        case RULE_MATCH_ATTRIBUTE_USAGE:
+            return mValue.mUsage == other.mValue.mUsage;
+        case RULE_MATCH_ATTRIBUTE_CAPTURE_PRESET:
+            return mValue.mSource == other.mValue.mSource;
+        case RULE_MATCH_UID:
+            return mValue.mUid == other.mValue.mUid;
+        case RULE_MATCH_USERID:
+            return mValue.mUserId == other.mValue.mUserId;
+        case RULE_MATCH_AUDIO_SESSION_ID:
+            return mValue.mAudioSessionId == other.mValue.mAudioSessionId;
+    }
+    return false;
+}
+
+std::ostream& operator<<(std::ostream& os, const AudioMixMatchCriterion& c) {
+    os << "AudioMixMatchCriterion{rule: ";
+    switch (c.mRule) {
+        case RULE_MATCH_ATTRIBUTE_USAGE:
+            os << "RULE_MATCH_ATTRIBUTE_USAGE";
+            break;
+        case RULE_EXCLUDE_ATTRIBUTE_USAGE:
+            os << "RULE_EXCLUDE_ATTRIBUTE_USAGE";
+            break;
+        case RULE_MATCH_ATTRIBUTE_CAPTURE_PRESET:
+            os << "RULE_MATCH_ATTRIBUTE_CAPTURE_PRESET";
+            break;
+        case RULE_EXCLUDE_ATTRIBUTE_CAPTURE_PRESET:
+            os << "RULE_EXCLUDE_ATTRIBUTE_CAPTURE_PRESET";
+            break;
+        case RULE_MATCH_UID:
+            os << "RULE_MATCH_UID";
+            break;
+        case RULE_EXCLUDE_UID:
+            os << "RULE_EXCLUDE_UID";
+            break;
+        case RULE_MATCH_USERID:
+            os << "RULE_MATCH_USERID";
+            break;
+        case RULE_EXCLUDE_USERID:
+            os << "RULE_EXCLUDE_USERID";
+            break;
+        case RULE_MATCH_AUDIO_SESSION_ID:
+            os << "RULE_MATCH_AUDIO_SESSION_ID";
+            break;
+        case RULE_EXCLUDE_AUDIO_SESSION_ID:
+            os << "RULE_EXCLUDE_AUDIO_SESSION_ID";
+            break;
+        default:
+            os << "0x" << std::hex << c.mRule << std::dec;
+    }
+    os << ", value: ";
+    switch (c.mRule & ~RULE_EXCLUSION_MASK) {
+        case RULE_MATCH_ATTRIBUTE_USAGE:
+            os << "usage " << static_cast<int>(c.mValue.mUsage);
+            break;
+        case RULE_MATCH_ATTRIBUTE_CAPTURE_PRESET:
+            os << "source " << static_cast<int>(c.mValue.mSource);
+            break;
+        case RULE_MATCH_UID:
+            os << "uid " << c.mValue.mUid;
+            break;
+        case RULE_MATCH_USERID:
+            os << "userId " << c.mValue.mUserId;
+            break;
+        case RULE_MATCH_AUDIO_SESSION_ID:
+            os << "audioSessionId " << c.mValue.mAudioSessionId;
+            break;
+        default:
+            os << "unknown";
+    }
+    os << "}";
+    return os;
+}
+
 //
 //  AudioMix implementation
 //
@@ -96,6 +173,7 @@ status_t AudioMix::readFromParcel(Parcel *parcel)
     mAllowPrivilegedMediaPlaybackCapture = parcel->readBool();
     mVoiceCommunicationCaptureAllowed = parcel->readBool();
     mIsPersistent = parcel->readBool();
+    mIsBatchCapture = parcel->readBool();
     size_t size = (size_t)parcel->readInt32();
     if (size > MAX_CRITERIA_PER_MIX) {
         size = MAX_CRITERIA_PER_MIX;
@@ -123,6 +201,7 @@ status_t AudioMix::writeToParcel(Parcel *parcel) const
     parcel->writeBool(mAllowPrivilegedMediaPlaybackCapture);
     parcel->writeBool(mVoiceCommunicationCaptureAllowed);
     parcel->writeBool(mIsPersistent);
+    parcel->writeBool(mIsBatchCapture);
     size_t size = mCriteria.size();
     if (size > MAX_CRITERIA_PER_MIX) {
         size = MAX_CRITERIA_PER_MIX;
@@ -220,4 +299,50 @@ bool AudioMix::isDeviceAffinityCompatible() const {
             && ((mRouteFlags & MIX_ROUTE_FLAG_RENDER) == MIX_ROUTE_FLAG_RENDER));
 }
 
+bool AudioMix::operator==(const AudioMix& other) const {
+    if (mMixType != other.mMixType) return false;
+    if (mRouteFlags != other.mRouteFlags) return false;
+    if (mDeviceType != other.mDeviceType) return false;
+    if (mDeviceAddress != other.mDeviceAddress) return false;
+    if (mCbFlags != other.mCbFlags) return false;
+    if (mAllowPrivilegedMediaPlaybackCapture != other.mAllowPrivilegedMediaPlaybackCapture)
+        return false;
+    if (mVoiceCommunicationCaptureAllowed != other.mVoiceCommunicationCaptureAllowed)
+        return false;
+    if (mIsPersistent != other.mIsPersistent) return false;
+    if (mIsBatchCapture != other.mIsBatchCapture) return false;
+    if (mVirtualDeviceId != other.mVirtualDeviceId) return false;
+    if (mFormat.sample_rate != other.mFormat.sample_rate) return false;
+    if (mFormat.channel_mask != other.mFormat.channel_mask) return false;
+    if (mFormat.format != other.mFormat.format) return false;
+    if (mCriteria.size() != other.mCriteria.size()) return false;
+    for (size_t i = 0; i < mCriteria.size(); ++i) {
+        if (!(mCriteria[i] == other.mCriteria[i])) return false;
+    }
+    if (mToken != other.mToken) return false;
+    return true;
+}
+
+std::ostream& operator<<(std::ostream& os, const AudioMix& mix) {
+    os << "AudioMix{type: ";
+    switch (static_cast<int32_t>(mix.mMixType)) {
+        case MIX_TYPE_PLAYERS:
+            os << "MIX_TYPE_PLAYERS";
+            break;
+        case MIX_TYPE_RECORDERS:
+            os << "MIX_TYPE_RECORDERS";
+            break;
+        case MIX_TYPE_INVALID:
+            os << "MIX_TYPE_INVALID";
+            break;
+        default:
+            os << mix.mMixType;
+    }
+    os << ", routeFlags: " << mix.mRouteFlags
+       << ", deviceType: " << mix.mDeviceType << ", deviceAddress: " << mix.mDeviceAddress.c_str()
+       << ", criteria count: " << mix.mCriteria.size() << "}";
+    return os;
+}
+
 } // namespace android
+

@@ -24,8 +24,6 @@ cc_library {
         "libcodec2_soft_sanitize_all-defaults",
     ],
 
-    header_libs: ["libFLAC-headers"],
-
     srcs: ["C2SoftFlacDec.cpp"],
 
     shared_libs: [

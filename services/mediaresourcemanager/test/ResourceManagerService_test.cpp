@@ -19,15 +19,116 @@
 
 #include <random>
 #include <sstream>
-
+#include <thread>
+#include <chrono>
 #include <android_media_codec.h>
 
 #include <utils/Log.h>
 
+#include <atomic>
+#include <android/binder_libbinder.h>
+#include <binder/Binder.h>
+#include <aidl/android/hardware/media/c2/BnComponent.h>
+#include <aidl/android/hardware/media/c2/IComponentInterface.h>
+#include <aidl/android/hardware/media/c2/IInputSink.h>
+#include <aidl/android/hardware/media/c2/IInputSurface.h>
+#include <aidl/android/hardware/media/c2/IInputSurfaceConnection.h>
+
 #include "ResourceManagerServiceTestUtils.h"
+#include "ResourceTracker.h"
 #include "ResourceManagerService.h"
 
 namespace android {
+using ::aidl::android::hardware::media::c2::BnComponent;
+using ::aidl::android::hardware::media::c2::IComponentInterface;
+using ::aidl::android::hardware::media::c2::IInputSurface;
+using ::aidl::android::hardware::media::c2::IInputSurfaceConnection;
+using ::aidl::android::hardware::media::c2::IInputSink;
+using ::aidl::android::hardware::media::c2::WorkBundle;
+
+namespace common = ::aidl::android::hardware::common;
+
+struct MockComponent : public BnComponent {
+    // Methods from IComponent follow.
+    ::ndk::ScopedAStatus queue(const WorkBundle& workBundle) override {
+        (void)workBundle;
+        return Status::ok();
+    }
+
+    ::ndk::ScopedAStatus flush(WorkBundle *workBundle) override {
+        (void)workBundle;
+        return Status::ok();
+    }
+
+    ::ndk::ScopedAStatus drain(bool withEos) override {
+        (void)withEos;
+        return Status::ok();
+    }
+
+    ::ndk::ScopedAStatus createBlockPool(
+            const IComponent::BlockPoolAllocator &allocator,
+            IComponent::BlockPool *blockPool) override {
+        (void)allocator;
+        (void)blockPool;
+        return Status::ok();
+    }
+
+    ::ndk::ScopedAStatus destroyBlockPool(int64_t blockPoolId) override {
+        (void)blockPoolId;
+        return Status::ok();
+    }
+
+    ::ndk::ScopedAStatus start() override {
+        return Status::ok();
+    }
+
+    ::ndk::ScopedAStatus stop() override {
+        return Status::ok();
+    }
+
+    ::ndk::ScopedAStatus reset() override {
+        return Status::ok();
+    }
+
+    ::ndk::ScopedAStatus release() override {
+        mReleased = true;
+        return Status::ok();
+    }
+
+    ::ndk::ScopedAStatus getInterface(
+            std::shared_ptr<IComponentInterface> *intf) override {
+        (void)intf;
+        return Status::ok();
+    }
+
+    ::ndk::ScopedAStatus configureVideoTunnel(
+            int32_t avSyncHwId,
+            common::NativeHandle* handle) override {
+        (void)avSyncHwId;
+        (void)handle;
+        return Status::ok();
+    }
+
+    ::ndk::ScopedAStatus connectToInputSurface(
+            const std::shared_ptr<IInputSurface>& inputSurface,
+            std::shared_ptr<IInputSurfaceConnection> *connection) override {
+        (void)inputSurface;
+        (void)connection;
+        return Status::ok();
+    }
+
+    ::ndk::ScopedAStatus asInputSink(
+            std::shared_ptr<IInputSink> *sink) override {
+        (void)sink;
+        return Status::ok();
+    }
+
+    bool isReleased() const { return mReleased.load(); }
+
+private:
+    std::atomic<bool> mReleased = false;
+};
+
 
 class ResourceManagerServiceTest : public ResourceManagerServiceTestBase {
 private:
@@ -2412,8 +2513,776 @@ public:
             clientIndex = (clientIndex + 1) % clientInfos.size();
         }
     }
-};
 
+    void testReclaimResourcesFromClientsPendingRemoval_ConcurrentWaits() {
+        if (!mNewRM) {
+            return;
+        }
+
+        std::shared_ptr<IResourceManagerClient> client =
+                createTestClient(kTestPid1, kTestUid1);
+
+        std::vector<MediaResourceParcel> resources;
+        resources.push_back(createSecureVideoCodecResource(1));
+        ClientInfoParcel clientInfo{.pid = static_cast<int32_t>(kTestPid1),
+                                     .uid = static_cast<int32_t>(kTestUid1),
+                                     .id = getId(client),
+                                     .name = "none"};
+
+        mService->addResource(clientInfo, client, resources);
+        mService->markClientForPendingRemoval(clientInfo);
+
+        toTestClient(client)->setShouldBlockInReclaim(true);
+
+        // Thread 1 starts the cleanup and blocks in the mock client
+        std::thread thread1([this]() {
+            mService->reclaimResourcesFromClientsPendingRemoval(kTestPid1);
+        });
+
+        toTestClient(client)->waitForReclaimToBlock();
+
+        // Thread 2 calls concurrently. It should block waiting for Thread 1 to finish.
+        bool thread2Finished = false;
+        std::mutex testMutex;
+        std::condition_variable testCv;
+
+        auto start = std::chrono::steady_clock::now();
+        std::thread thread2([this, &thread2Finished, &testMutex, &testCv]() {
+            Status status = mService->reclaimResourcesFromClientsPendingRemoval(kTestPid1);
+            EXPECT_TRUE(status.isOk());
+            {
+                std::scoped_lock lock(testMutex);
+                thread2Finished = true;
+                testCv.notify_all();
+            }
+        });
+
+        // Wait a short time (e.g. 50ms) and verify Thread 2 has NOT finished yet (it is blocked)
+        {
+            std::unique_lock<std::mutex> lock(testMutex);
+            bool woken = testCv.wait_for(lock, std::chrono::milliseconds(50),
+                                         [&thread2Finished] { return thread2Finished; });
+            EXPECT_FALSE(woken); // Should NOT have finished yet
+        }
+
+        // Now unblock the mock client, allowing Thread 1 (and then Thread 2) to finish
+        toTestClient(client)->setShouldBlockInReclaim(false);
+
+        thread1.join();
+        thread2.join();
+
+        auto end = std::chrono::steady_clock::now();
+        auto duration = std::chrono::duration_cast<std::chrono::milliseconds>(end - start).count();
+
+        // The total time should be small after unblocking (well below the 200ms timeout)
+        EXPECT_LT(duration, 150);
+        EXPECT_TRUE(toTestClient(client)->checkIfReclaimedAndReset());
+    }
+
+    void testReclaimResourcesFromClientsPendingRemoval_Timeout() {
+        if (!mNewRM) {
+            return;
+        }
+
+        std::shared_ptr<IResourceManagerClient> client =
+                createTestClient(kTestPid1, kTestUid1);
+
+        std::vector<MediaResourceParcel> resources;
+        resources.push_back(createSecureVideoCodecResource(1));
+        ClientInfoParcel clientInfo{.pid = static_cast<int32_t>(kTestPid1),
+                                     .uid = static_cast<int32_t>(kTestUid1),
+                                     .id = getId(client),
+                                     .name = "none"};
+
+        mService->addResource(clientInfo, client, resources);
+        mService->markClientForPendingRemoval(clientInfo);
+
+        toTestClient(client)->setShouldBlockInReclaim(true);
+
+        // Thread 1 starts the cleanup and blocks in the mock client
+        std::thread thread1([this]() {
+            mService->reclaimResourcesFromClientsPendingRemoval(kTestPid1);
+        });
+
+        toTestClient(client)->waitForReclaimToBlock();
+
+        // Main thread calls concurrently. Since Thread 1 remains blocked,
+        // this call must time out after 200ms and return WOULD_BLOCK.
+        auto start = std::chrono::steady_clock::now();
+        Status status = mService->reclaimResourcesFromClientsPendingRemoval(kTestPid1);
+        auto end = std::chrono::steady_clock::now();
+        auto duration = std::chrono::duration_cast<std::chrono::milliseconds>(end - start).count();
+
+        // Verify it timed out and returned WOULD_BLOCK
+        EXPECT_FALSE(status.isOk());
+        EXPECT_EQ(status.getStatus(), WOULD_BLOCK);
+        // It should have blocked for at least the 200ms timeout
+        EXPECT_GE(duration, 200);
+        EXPECT_LT(duration, 300); // Allow some scheduling overhead
+
+        // Teardown: unblock mock client and join Thread 1
+        toTestClient(client)->setShouldBlockInReclaim(false);
+        thread1.join();
+
+        EXPECT_TRUE(toTestClient(client)->checkIfReclaimedAndReset());
+    }
+
+    void testReclaimResourcesFromClientsPendingRemoval_MixedTimeoutAndSuccess() {
+        if (!mNewRM) {
+            return;
+        }
+
+        std::shared_ptr<IResourceManagerClient> client =
+                createTestClient(kTestPid1, kTestUid1);
+
+        std::vector<MediaResourceParcel> resources;
+        resources.push_back(createSecureVideoCodecResource(1));
+        ClientInfoParcel clientInfo{.pid = static_cast<int32_t>(kTestPid1),
+                                     .uid = static_cast<int32_t>(kTestUid1),
+                                     .id = getId(client),
+                                     .name = "none"};
+
+        mService->addResource(clientInfo, client, resources);
+        mService->markClientForPendingRemoval(clientInfo);
+
+        // Set the mock client to block for exactly 350ms (longer than the 200ms timeout)
+        toTestClient(client)->setBlockDurationInReclaim(350);
+
+        // Thread 1 starts the cleanup and blocks in the mock client for 350ms
+        std::thread thread1([this]() {
+            mService->reclaimResourcesFromClientsPendingRemoval(kTestPid1);
+        });
+
+        toTestClient(client)->waitForReclaimToBlock();
+
+        // Thread 2 calls concurrently at ~0ms. Since Thread 1 blocks for 350ms,
+        // Thread 2 must time out after 200ms and return WOULD_BLOCK.
+        bool thread2Finished = false;
+        std::mutex testMutex;
+        std::condition_variable testCv;
+
+        std::thread thread2([this, &thread2Finished, &testMutex, &testCv]() {
+            auto start2 = std::chrono::steady_clock::now();
+            Status status = mService->reclaimResourcesFromClientsPendingRemoval(kTestPid1);
+            auto end2 = std::chrono::steady_clock::now();
+            auto duration2 = std::chrono::duration_cast<std::chrono::milliseconds>(
+                    end2 - start2).count();
+
+            EXPECT_FALSE(status.isOk());
+            EXPECT_EQ(status.getStatus(), WOULD_BLOCK);
+            // Thread 2 must have blocked for at least the 200ms timeout
+            EXPECT_GE(duration2, 200);
+            EXPECT_LT(duration2, 300);
+
+            {
+                std::scoped_lock lock(testMutex);
+                thread2Finished = true;
+                testCv.notify_all();
+            }
+        });
+
+        // Thread 3 calls concurrently after 250ms.
+        // At 250ms, Thread 1 has 100ms left. Thread 3 will block.
+        // Thread 1 finishes at 350ms, which is 100ms after Thread 3 called.
+        // Since 100ms < 200ms (timeout), Thread 3 should NOT timeout. It should wake up
+        // and return Status::ok() at 350ms.
+        bool thread3Finished = false;
+        std::thread thread3([this, &thread3Finished, &testMutex, &testCv]() {
+            std::this_thread::sleep_for(std::chrono::milliseconds(250));
+            auto start3 = std::chrono::steady_clock::now();
+            Status status = mService->reclaimResourcesFromClientsPendingRemoval(kTestPid1);
+            auto end3 = std::chrono::steady_clock::now();
+            auto duration3 = std::chrono::duration_cast<std::chrono::milliseconds>(
+                    end3 - start3).count();
+
+            EXPECT_TRUE(status.isOk());
+            // Thread 3 should have waited for the remaining ~100ms and finished quickly
+            EXPECT_LT(duration3, 150);
+            {
+                std::scoped_lock lock(testMutex);
+                thread3Finished = true;
+                testCv.notify_all();
+            }
+        });
+
+        thread1.join();
+        thread2.join();
+        thread3.join();
+
+        EXPECT_TRUE(toTestClient(client)->checkIfReclaimedAndReset());
+    }
+
+    void testSetClientHandle() {
+        if (!mNewRM) {
+            return;
+        }
+
+        std::vector<MediaResourceParcel> resources1;
+        resources1.push_back(MediaResource(MediaResource::Type::kSecureCodec, 1));
+        ClientInfoParcel client1Info{.pid = static_cast<int32_t>(kTestPid1),
+                                     .uid = static_cast<int32_t>(kTestUid1),
+                                     .id = getId(mTestClient1),
+                                     .name = "none"};
+
+        sp<IBinder> dummyHandle = new BBinder();
+        ::ndk::SpAIBinder ndkHandle(AIBinder_fromPlatformBinder(dummyHandle));
+
+        sp<TestProcessInfo> processInfo = sp<TestProcessInfo>::make();
+        ResourceTracker tracker(nullptr, processInfo);
+
+        tracker.addResource(client1Info, mTestClient1, resources1);
+
+        const PidResourceInfosMap &map = tracker.getResourceMap();
+        const auto& mapIndex1 = map.find(kTestPid1);
+        const ResourceInfos &infos1 = mapIndex1->second;
+        EXPECT_EQ(nullptr, infos1.at(getId(mTestClient1)).clientHandle);
+
+        EXPECT_TRUE(tracker.setClientHandle(client1Info, ndkHandle));
+        EXPECT_EQ(ndkHandle, infos1.at(getId(mTestClient1)).clientHandle);
+    }
+
+    void testGetClientInfoAndHandles() {
+        if (!mNewRM) {
+            return;
+        }
+
+        std::vector<MediaResourceParcel> resources1;
+        resources1.push_back(MediaResource(MediaResource::Type::kSecureCodec, 1));
+        ClientInfoParcel client1Info{.pid = static_cast<int32_t>(kTestPid1),
+                                     .uid = static_cast<int32_t>(kTestUid1),
+                                     .id = getId(mTestClient1),
+                                     .name = "none"};
+
+        sp<IBinder> dummyHandle = new BBinder();
+        ::ndk::SpAIBinder ndkHandle(AIBinder_fromPlatformBinder(dummyHandle));
+
+        sp<TestProcessInfo> processInfo = sp<TestProcessInfo>::make();
+        ResourceTracker tracker(nullptr, processInfo);
+
+        std::vector<std::pair<ClientInfo, ::ndk::SpAIBinder>> clients;
+        EXPECT_FALSE(tracker.getClientInfoAndHandles(kTestPid1, clients));
+
+        tracker.addResource(client1Info, mTestClient1, resources1);
+        tracker.setClientHandle(client1Info, ndkHandle);
+
+        EXPECT_TRUE(tracker.getClientInfoAndHandles(kTestPid1, clients));
+        ASSERT_EQ(1u, clients.size());
+        EXPECT_EQ(kTestPid1, clients[0].first.mPid);
+        EXPECT_EQ(kTestUid1, clients[0].first.mUid);
+        EXPECT_EQ(getId(mTestClient1), clients[0].first.mClientId);
+        EXPECT_EQ(ndkHandle, clients[0].second);
+    }
+
+    void testPidAndUidTrustValidation() {
+        pid_t callingPid = IPCThreadState::self()->getCallingPid();
+        uid_t callingUid = IPCThreadState::self()->getCallingUid();
+
+        std::vector<MediaResourceParcel> resources1;
+        resources1.push_back(MediaResource(MediaResource::Type::kSecureCodec, 1));
+        ClientInfoParcel client1Info{.pid = static_cast<int32_t>(kTestPid1),
+                                     .uid = static_cast<int32_t>(kTestUid1),
+                                     .id = getId(mTestClient1),
+                                     .name = "none"};
+
+        // ====================================================================
+        // Case 1: Trusted PID and UID (Default)
+        // ====================================================================
+        {
+            // 1.1 addResource with trusted (pid, uid)
+            mService->addResource(client1Info, mTestClient1, resources1);
+
+            const PidResourceInfosMap& map = mService->getResourceMap();
+            // Client should be registered under kTestPid1
+            auto it = map.find(kTestPid1);
+            ASSERT_NE(it, map.end());
+            const ResourceInfos& infos = it->second;
+            auto clientIt = infos.find(getId(mTestClient1));
+            ASSERT_NE(clientIt, infos.end());
+            EXPECT_EQ(kTestUid1, clientIt->second.uid);
+
+            // 1.2 updateResource with trusted pid (New RM)
+            if (mNewRM) {
+                std::vector<MediaResourceParcel> updatedResources;
+                updatedResources.push_back(MediaResource(MediaResource::Type::kSecureCodec, 2));
+                mService->updateResource(client1Info, updatedResources);
+
+                const PidResourceInfosMap& newMap = mService->getResourceMap();
+                auto newIt = newMap.find(kTestPid1);
+                ASSERT_NE(newIt, newMap.end());
+                auto updatedClientIt = newIt->second.find(getId(mTestClient1));
+                ASSERT_NE(updatedClientIt, newIt->second.end());
+                expectEqResourceInfo(updatedClientIt->second, kTestUid1, mTestClient1,
+                                     updatedResources);
+            }
+
+            // 1.3 updateClientImportance with trusted pid (New RM)
+            if (mNewRM) {
+                client1Info.importance = kLowestCodecImportance;
+                aidl::android::media::ClientConfigParcel clientConfig{
+                    .clientInfo = client1Info,
+                };
+                mService->notifyClientConfigChanged(clientConfig);
+
+                const PidResourceInfosMap& newMap = mService->getResourceMap();
+                auto newIt = newMap.find(kTestPid1);
+                ASSERT_NE(newIt, newMap.end());
+                auto updatedClientIt = newIt->second.find(getId(mTestClient1));
+                ASSERT_NE(updatedClientIt, newIt->second.end());
+                EXPECT_EQ(kLowestCodecImportance, updatedClientIt->second.importance);
+            }
+
+            // Clean up trusted client
+            mService->removeClient(client1Info);
+        }
+
+        // ====================================================================
+        // Case 2: Untrusted PID and UID
+        // ====================================================================
+        {
+            mProcessInfo->setPidUidUntrusted(kTestPid1, kTestUid1);
+            mProcessInfo->setPidUntrusted(kTestPid1);
+            client1Info.importance = 0;
+
+            // 2.1 addResource with untrusted (pid, uid)
+            mService->addResource(client1Info, mTestClient1, resources1);
+
+            const PidResourceInfosMap& map = mService->getResourceMap();
+            // kTestPid1 should NOT contain any clients
+            auto untrustedIt = map.find(kTestPid1);
+            EXPECT_TRUE(untrustedIt == map.end() || untrustedIt->second.empty());
+            // Instead, client should be registered under callingPid
+            auto it = map.find(callingPid);
+            ASSERT_NE(it, map.end());
+            const ResourceInfos& infos = it->second;
+            auto clientIt = infos.find(getId(mTestClient1));
+            ASSERT_NE(clientIt, infos.end());
+            EXPECT_EQ(callingUid, clientIt->second.uid);
+
+            // 2.2 updateResource with untrusted pid (New RM)
+            if (mNewRM) {
+                std::vector<MediaResourceParcel> updatedResources;
+                updatedResources.push_back(MediaResource(MediaResource::Type::kSecureCodec, 2));
+                mService->updateResource(client1Info, updatedResources);
+
+                const PidResourceInfosMap& newMap = mService->getResourceMap();
+                auto newIt = newMap.find(callingPid);
+                ASSERT_NE(newIt, newMap.end());
+                auto updatedClientIt = newIt->second.find(getId(mTestClient1));
+                ASSERT_NE(updatedClientIt, newIt->second.end());
+                expectEqResourceInfo(updatedClientIt->second, callingUid, mTestClient1,
+                                     updatedResources);
+            }
+
+            // 2.3 updateClientImportance with untrusted pid (New RM)
+            if (mNewRM) {
+                client1Info.importance = kLowestCodecImportance;
+                aidl::android::media::ClientConfigParcel clientConfig{
+                    .clientInfo = client1Info,
+                };
+                mService->notifyClientConfigChanged(clientConfig);
+
+                const PidResourceInfosMap& newMap = mService->getResourceMap();
+                auto newIt = newMap.find(callingPid);
+                ASSERT_NE(newIt, newMap.end());
+                auto updatedClientIt = newIt->second.find(getId(mTestClient1));
+                ASSERT_NE(updatedClientIt, newIt->second.end());
+                EXPECT_EQ(kLowestCodecImportance, updatedClientIt->second.importance);
+            }
+
+            // Clean up untrusted client (stored under callingPid)
+            ClientInfoParcel cleanupInfo = client1Info;
+            cleanupInfo.pid = callingPid;
+            cleanupInfo.uid = callingUid;
+            mService->removeClient(cleanupInfo);
+        }
+    }
+
+    void testOnProcessFrozen() {
+        // kTestPid1 mTestClient1
+        std::vector<MediaResourceParcel> resources1;
+        resources1.push_back(createSecureVideoCodecResource(1));
+        ClientInfoParcel client1Info{.pid = static_cast<int32_t>(kTestPid1),
+                                     .uid = static_cast<int32_t>(kTestUid1),
+                                     .id = getId(mTestClient1),
+                                     .name = "none"};
+        mService->addResource(client1Info, mTestClient1, resources1);
+
+        // Set a mock client handle.
+        std::shared_ptr<MockComponent> mockComponent = ::ndk::SharedRefBase::make<MockComponent>();
+        ::ndk::SpAIBinder ndkHandle = mockComponent->asBinder();
+        mService->setClientHandle(client1Info, ndkHandle);
+
+        // Notify that the process is frozen.
+        mService->onProcessFrozen(kTestPid1, kTestUid1);
+
+        // Wait for HAL release.
+        if (mNewRM) {
+            bool released = false;
+            for (int i = 0; i < 500; ++i) {
+                if (mockComponent->isReleased()) {
+                    released = true;
+                    break;
+                }
+                usleep(10000); // 10ms
+            }
+            EXPECT_TRUE(released);
+            // It should NOT be removed from the map yet.
+            const PidResourceInfosMap &map = mService->getResourceMap();
+            EXPECT_NE(map.find(kTestPid1), map.end());
+        } else {
+            usleep(50000); // 50ms
+            EXPECT_FALSE(mockComponent->isReleased());
+            const PidResourceInfosMap &map = mService->getResourceMap();
+            EXPECT_NE(map.find(kTestPid1), map.end());
+        }
+
+        // Clean up
+        mService->removeClient(client1Info);
+    }
+
+    void testOnProcessUnfrozen() {
+        // kTestPid1 mTestClient1
+        std::vector<MediaResourceParcel> resources1;
+        resources1.push_back(createSecureVideoCodecResource(1));
+        ClientInfoParcel client1Info{.pid = static_cast<int32_t>(kTestPid1),
+                                     .uid = static_cast<int32_t>(kTestUid1),
+                                     .id = getId(mTestClient1),
+                                     .name = "none"};
+        mService->addResource(client1Info, mTestClient1, resources1);
+
+        // Set a mock client handle.
+        std::shared_ptr<MockComponent> mockComponent = ::ndk::SharedRefBase::make<MockComponent>();
+        ::ndk::SpAIBinder ndkHandle = mockComponent->asBinder();
+        mService->setClientHandle(client1Info, ndkHandle);
+
+        // Notify that the process is frozen.
+        mService->onProcessFrozen(kTestPid1, kTestUid1);
+
+        // Wait for HAL release and marking for pending removal.
+        if (mNewRM) {
+            bool released = false;
+            for (int i = 0; i < 500; ++i) {
+                if (mockComponent->isReleased()) {
+                    released = true;
+                    break;
+                }
+                usleep(10000); // 10ms
+            }
+            EXPECT_TRUE(released);
+            // It should NOT be removed from the map yet.
+            const PidResourceInfosMap &map = mService->getResourceMap();
+            EXPECT_NE(map.find(kTestPid1), map.end());
+        }
+
+        // Notify that the process is unfrozen.
+        mService->onProcessUnfrozen(kTestPid1, kTestUid1);
+
+        // Wait for reclamation.
+        if (mNewRM) {
+            bool removed = false;
+            for (int i = 0; i < 100; ++i) {
+                const PidResourceInfosMap &map = mService->getResourceMap();
+                if (map.find(kTestPid1) == map.end()) {
+                    removed = true;
+                    break;
+                }
+                usleep(10000); // 10ms
+            }
+            EXPECT_TRUE(removed);
+            EXPECT_TRUE(toTestClient(mTestClient1)->checkIfReclaimedAndReset());
+        } else {
+            usleep(50000); // 50ms
+            const PidResourceInfosMap &map = mService->getResourceMap();
+            EXPECT_NE(map.find(kTestPid1), map.end());
+            EXPECT_FALSE(toTestClient(mTestClient1)->checkIfReclaimedAndReset());
+        }
+    }
+
+    void testOnProcessFrozen_debounce() {
+        if (!mNewRM) {
+            GTEST_SKIP() << "Skipping the test as this is applicable only for the New RM";
+            return;
+        }
+
+        // kTestPid1 mTestClient1
+        std::vector<MediaResourceParcel> resources1;
+        resources1.push_back(createSecureVideoCodecResource(1));
+        ClientInfoParcel client1Info{.pid = static_cast<int32_t>(kTestPid1),
+                                     .uid = static_cast<int32_t>(kTestUid1),
+                                     .id = getId(mTestClient1),
+                                     .name = "none"};
+        mService->addResource(client1Info, mTestClient1, resources1);
+
+        // Set a mock client handle.
+        std::shared_ptr<MockComponent> mockComponent = ::ndk::SharedRefBase::make<MockComponent>();
+        ::ndk::SpAIBinder ndkHandle = mockComponent->asBinder();
+        mService->setClientHandle(client1Info, ndkHandle);
+
+        // Notify that the process is frozen.
+        mService->onProcessFrozen(kTestPid1, kTestUid1);
+
+        // Verify that the component is NOT released immediately (e.g., at 500ms)
+        usleep(500000); // 500ms
+        EXPECT_FALSE(mockComponent->isReleased());
+
+        // Verify that the component IS released after 1.2 seconds
+        bool released = false;
+        for (int i = 0; i < 450; ++i) {
+            if (mockComponent->isReleased()) {
+                released = true;
+                break;
+            }
+            usleep(10000); // 10ms (total remaining wait ~4.5s, enough for 1s threshold)
+        }
+        EXPECT_TRUE(released);
+    }
+
+    void testOnProcessFrozen_cancel() {
+        if (!mNewRM) {
+            GTEST_SKIP() << "Skipping the test as this is applicable only for the New RM";
+            return;
+        }
+
+        // kTestPid1 mTestClient1
+        std::vector<MediaResourceParcel> resources1;
+        resources1.push_back(createSecureVideoCodecResource(1));
+        ClientInfoParcel client1Info{.pid = static_cast<int32_t>(kTestPid1),
+                                     .uid = static_cast<int32_t>(kTestUid1),
+                                     .id = getId(mTestClient1),
+                                     .name = "none"};
+        mService->addResource(client1Info, mTestClient1, resources1);
+
+        // Set a mock client handle.
+        std::shared_ptr<MockComponent> mockComponent = ::ndk::SharedRefBase::make<MockComponent>();
+        ::ndk::SpAIBinder ndkHandle = mockComponent->asBinder();
+        mService->setClientHandle(client1Info, ndkHandle);
+
+        // Notify that the process is frozen.
+        mService->onProcessFrozen(kTestPid1, kTestUid1);
+
+        // Wait a bit (e.g., 200ms) and then notify that the process is unfrozen (cancels freeze).
+        usleep(200000); // 200ms
+        mService->onProcessUnfrozen(kTestPid1, kTestUid1);
+
+        // Wait another 1.2 seconds.
+        usleep(1200000); // 1.2 seconds
+
+        // Verify that the component was NEVER released.
+        EXPECT_FALSE(mockComponent->isReleased());
+
+        // Verify that it is still in the map (not reclaimed).
+        const PidResourceInfosMap &map = mService->getResourceMap();
+        EXPECT_NE(map.find(kTestPid1), map.end());
+        EXPECT_FALSE(toTestClient(mTestClient1)->checkIfReclaimedAndReset());
+    }
+    void testBinderDeath() {
+        // Add a resource for a client
+        std::vector<MediaResourceParcel> resources;
+        resources.push_back(createNonSecureVideoCodecResource());
+        ClientInfoParcel clientInfo{
+                .pid = static_cast<int32_t>(kTestPid1),
+                .uid = static_cast<int32_t>(kTestUid1),
+                .id = getId(mTestClient1),
+                .name = "none"};
+        mService->addResource(clientInfo, mTestClient1, resources);
+
+        // Verify that the resource is added and extract death notifier
+        std::shared_ptr<ClientLifecycleNotifier> deathNotifier = nullptr;
+        {
+            const PidResourceInfosMap &map = mService->getResourceMap();
+            auto it = map.find(kTestPid1);
+            ASSERT_NE(map.end(), it);
+            const auto &infos = it->second;
+            auto it2 = infos.find(getId(mTestClient1));
+            ASSERT_NE(infos.end(), it2);
+            deathNotifier = it2->second.deathNotifier;
+        }
+        ASSERT_NE(nullptr, deathNotifier);
+
+        // Simulate binder death by calling binderDied directly
+        deathNotifier->onBinderDied();
+
+        // Verify that the resource is removed
+        {
+            const PidResourceInfosMap &map = mService->getResourceMap();
+            auto it = map.find(kTestPid1);
+            if (it != map.end()) {
+                const auto &infos = it->second;
+                EXPECT_EQ(infos.end(), infos.find(getId(mTestClient1)));
+            }
+        }
+    }
+
+    void testReclaimPoliciesIdenticalPriority() {
+        if (!mNewRM) {
+            return;
+        }
+
+        mService->setReclaimPolicy(true /*process priority*/, true /*codec importance*/);
+
+        mService->overrideProcessInfo(mTestClient1, 101, 0, 20);
+        mService->overrideProcessInfo(mTestClient2, 102, 0, 20);
+        mService->overrideProcessInfo(mTestClient3, 103, 0, 10);
+
+        std::shared_ptr<IResourceManagerClient> clientA1 = createTestClient(101, kTestUid1, 10);
+        std::shared_ptr<IResourceManagerClient> clientB1 = createTestClient(102, kTestUid2, 50);
+        std::shared_ptr<IResourceManagerClient> clientC = createTestClient(103, kTestUid2, 0);
+
+        std::vector<ClientInfoParcel> clientInfos;
+        addNonSecureVideoCodecResource(clientA1, clientInfos);
+        addNonSecureVideoCodecResource(clientB1, clientInfos);
+
+        ClientInfoParcel requesterInfo{.pid = 103,
+                                       .uid = static_cast<int32_t>(kTestUid2),
+                                       .id = getId(clientC),
+                                       .name = "none",
+                                       .importance = 0};
+
+        EXPECT_TRUE(doReclaimResource(requesterInfo));
+
+        EXPECT_TRUE(toTestClient(clientA1)->checkIfReclaimedAndReset());
+        EXPECT_FALSE(toTestClient(clientB1)->checkIfReclaimedAndReset());
+
+        mService->removeProcessInfoOverride(101);
+        mService->removeProcessInfoOverride(102);
+        mService->removeProcessInfoOverride(103);
+    }
+
+    void testReclaimPoliciesBoundaryValues() {
+        if (!mNewRM) {
+            return;
+        }
+
+        std::shared_ptr<IResourceManagerClient> clientNegImp =
+                createTestClient(kLowPriorityPid, kTestUid1, -10);
+        std::vector<ClientInfoParcel> clientInfos;
+        addNonSecureVideoCodecResource(clientNegImp, clientInfos);
+
+        {
+            const auto& resourceMap = mService->getResourceMap();
+            auto it = resourceMap.find(kLowPriorityPid);
+            ASSERT_NE(resourceMap.end(), it);
+            const auto& infos = it->second;
+            auto it2 = infos.find(getId(clientNegImp));
+            ASSERT_NE(infos.end(), it2);
+            EXPECT_EQ(0, it2->second.importance);
+        }
+
+        std::shared_ptr<IResourceManagerClient> clientLargeImp =
+                createTestClient(kLowPriorityPid, kTestUid1, 10000);
+        clientInfos.clear();
+        addNonSecureVideoCodecResource(clientLargeImp, clientInfos);
+
+        {
+            const auto& resourceMap = mService->getResourceMap();
+            auto it = resourceMap.find(kLowPriorityPid);
+            ASSERT_NE(resourceMap.end(), it);
+            const auto& infos = it->second;
+            auto it2 = infos.find(getId(clientLargeImp));
+            ASSERT_NE(infos.end(), it2);
+            EXPECT_EQ(10000, it2->second.importance);
+        }
+        // CLEAN UP clients from importance tests to avoid interference with priority tests
+        ClientInfoParcel clientNegImpInfo{
+                .pid = kLowPriorityPid,
+                .uid = static_cast<int32_t>(kTestUid1),
+                .id = getId(clientNegImp),
+                .name = "none"};
+        mService->removeClient(clientNegImpInfo);
+
+        ClientInfoParcel clientLargeImpInfo{
+                .pid = kLowPriorityPid,
+                .uid = static_cast<int32_t>(kTestUid1),
+                .id = getId(clientLargeImp),
+                .name = "none"};
+        mService->removeClient(clientLargeImpInfo);
+
+        // Now start priority boundary tests
+        mService->overrideProcessInfo(mTestClient1, 101, 0, -1000);
+        mService->overrideProcessInfo(mTestClient2, 102, 0, 100);
+        mService->overrideProcessInfo(mTestClient3, 103, 0, 0);
+
+        std::shared_ptr<IResourceManagerClient> clientA = createTestClient(101, kTestUid1, 0);
+        std::shared_ptr<IResourceManagerClient> clientB = createTestClient(102, kTestUid2, 0);
+        std::shared_ptr<IResourceManagerClient> clientC = createTestClient(103, kTestUid2, 0);
+
+        clientInfos.clear();
+        addNonSecureVideoCodecResource(clientA, clientInfos);
+
+        ClientInfoParcel requesterInfo{.pid = 103,
+                                       .uid = static_cast<int32_t>(kTestUid2),
+                                       .id = getId(clientC),
+                                       .name = "none",
+                                       .importance = 0};
+
+        mService->setReclaimPolicy(true /*process priority*/, false /*codec importance*/);
+        EXPECT_FALSE(doReclaimResource(requesterInfo));
+        EXPECT_FALSE(toTestClient(clientA)->checkIfReclaimedAndReset());
+
+        clientInfos.clear();
+        addNonSecureVideoCodecResource(clientB, clientInfos);
+        EXPECT_TRUE(doReclaimResource(requesterInfo));
+        EXPECT_TRUE(toTestClient(clientB)->checkIfReclaimedAndReset());
+
+        // Clean up remaining clients
+        ClientInfoParcel clientAInfo{
+                .pid = 101,
+                .uid = static_cast<int32_t>(kTestUid1),
+                .id = getId(clientA),
+                .name = "none"};
+        mService->removeClient(clientAInfo);
+
+        mService->removeProcessInfoOverride(101);
+        mService->removeProcessInfoOverride(102);
+        mService->removeProcessInfoOverride(103);
+    }
+
+    void testReclaimPoliciesIdenticalSizeDifferentImportance() {
+        if (!mNewRM) {
+            return;
+        }
+
+        mService->setReclaimPolicy(false /*process priority*/, true /*codec importance*/);
+
+        // Same PID, different importances.
+        // Created in order of increasing address (likely) to ensure
+        // evaluation order: High -> Low -> Mid.
+        std::shared_ptr<IResourceManagerClient> clientHigh =
+                createTestClient(kTestPid1, kTestUid1, 10); // More important
+        std::shared_ptr<IResourceManagerClient> clientLow =
+                createTestClient(kTestPid1, kTestUid1, 50);  // Least important (target)
+        std::shared_ptr<IResourceManagerClient> clientMid =
+                createTestClient(kTestPid1, kTestUid1, 30);  // Mid importance
+        std::shared_ptr<IResourceManagerClient> requester =
+                createTestClient(kTestPid1, kTestUid1, 0);   // Most important (requester)
+
+        std::vector<ClientInfoParcel> clientInfos;
+        addNonSecureVideoCodecResource(clientHigh, clientInfos);
+        addNonSecureVideoCodecResource(clientLow, clientInfos);
+        addNonSecureVideoCodecResource(clientMid, clientInfos);
+
+        ClientInfoParcel requesterInfo{.pid = kTestPid1,
+                                       .uid = static_cast<int32_t>(kTestUid1),
+                                       .id = getId(requester),
+                                       .name = "none",
+                                       .importance = 0};
+
+        EXPECT_TRUE(doReclaimResource(requesterInfo));
+
+        // With correct tie-breaking, clientLow (50) MUST be reclaimed, others MUST NOT.
+        EXPECT_FALSE(toTestClient(clientHigh)->checkIfReclaimedAndReset());
+        EXPECT_TRUE(toTestClient(clientLow)->checkIfReclaimedAndReset());
+        EXPECT_FALSE(toTestClient(clientMid)->checkIfReclaimedAndReset());
+
+        // Clean up
+        mService->removeClient(requesterInfo);
+        ClientInfoParcel clientMidInfo{.pid = kTestPid1,
+                                       .uid = static_cast<int32_t>(kTestUid1),
+                                       .id = getId(clientMid),
+                                       .name = "none"};
+        mService->removeClient(clientMidInfo);
+    }
+};
 class ResourceManagerServiceNewTest : public ResourceManagerServiceTest {
 public:
     ResourceManagerServiceNewTest(bool newRM = true) : ResourceManagerServiceTest(newRM) {}
@@ -2507,6 +3376,40 @@ TEST_F(ResourceManagerServiceTest,
 
 TEST_F(ResourceManagerServiceTest, concurrentCodecs) {
     testConcurrentCodecs();
+}
+
+TEST_F(ResourceManagerServiceTest, setClientHandle) {
+    testSetClientHandle();
+}
+
+TEST_F(ResourceManagerServiceTest, getClientInfoAndHandles) {
+    testGetClientInfoAndHandles();
+}
+
+TEST_F(ResourceManagerServiceTest, onProcessFrozen) {
+    testOnProcessFrozen();
+}
+
+TEST_F(ResourceManagerServiceTest, onProcessUnfrozen) {
+    testOnProcessUnfrozen();
+}
+TEST_F(ResourceManagerServiceTest, binderDeath) {
+    testBinderDeath();
+}
+TEST_F(ResourceManagerServiceTest, pidAndUidTrustValidation) {
+    testPidAndUidTrustValidation();
+}
+
+TEST_F(ResourceManagerServiceTest, reclaimPoliciesIdenticalPriority) {
+    testReclaimPoliciesIdenticalPriority();
+}
+
+TEST_F(ResourceManagerServiceTest, reclaimPoliciesBoundaryValues) {
+    testReclaimPoliciesBoundaryValues();
+}
+
+TEST_F(ResourceManagerServiceTest, reclaimPoliciesIdenticalSizeDifferentImportance) {
+    testReclaimPoliciesIdenticalSizeDifferentImportance();
 }
 
 /////// test cases for ResourceManagerServiceNew ////
@@ -2609,10 +3512,91 @@ TEST_F(ResourceManagerServiceNewTest, resourceUsage) {
 }
 
 TEST_F(ResourceManagerServiceNewTest, resourceAvailability) {
-    if (!android::media::codec::codec_availability_metrics()) {
-        GTEST_SKIP() << "Skipping the test as codec_availability_metrics isn't defined";
-    }
     testTrackAvailableResources();
+}
+
+TEST_F(ResourceManagerServiceNewTest, reclaimResourcesFromClientsPendingRemovalConcurrentWaits) {
+    if (!android::media::codec::reclaim_resources_pending_removal_coalesce_fix()) {
+        GTEST_SKIP() << "Skipping the test " << __func__
+                     << " as reclaim_resources_pending_removal_coalesce_fix is disabled";
+    }
+    testReclaimResourcesFromClientsPendingRemoval_ConcurrentWaits();
+}
+
+TEST_F(ResourceManagerServiceNewTest, reclaimResourcesFromClientsPendingRemovalTimeout) {
+    if (!android::media::codec::reclaim_resources_pending_removal_coalesce_fix()) {
+        GTEST_SKIP() << "Skipping the test " << __func__
+                     << " as reclaim_resources_pending_removal_coalesce_fix is disabled";
+    }
+    testReclaimResourcesFromClientsPendingRemoval_Timeout();
+}
+
+TEST_F(ResourceManagerServiceNewTest, reclaimResourcesFromClientsPendingRemovalMixed) {
+    if (!android::media::codec::reclaim_resources_pending_removal_coalesce_fix()) {
+        GTEST_SKIP() << "Skipping the test " << __func__
+                     << " as reclaim_resources_pending_removal_coalesce_fix is disabled";
+    }
+    testReclaimResourcesFromClientsPendingRemoval_MixedTimeoutAndSuccess();
+}
+
+TEST_F(ResourceManagerServiceNewTest, onProcessFrozen) {
+    if (!android::media::codec::reclaim_resources_on_process_frozen()) {
+        GTEST_SKIP() << "Skipping the test " << __func__
+                     << " as reclaim_resources_on_process_frozen isn't defined";
+    }
+    testOnProcessFrozen();
+}
+
+TEST_F(ResourceManagerServiceNewTest, onProcessUnfrozen) {
+    if (!android::media::codec::reclaim_resources_on_process_frozen()) {
+        GTEST_SKIP() << "Skipping the test " << __func__
+                     << " as reclaim_resources_on_process_frozen isn't defined";
+    }
+    testOnProcessUnfrozen();
+}
+
+TEST_F(ResourceManagerServiceNewTest, onProcessFrozen_debounce) {
+    if (!android::media::codec::reclaim_resources_on_process_frozen()) {
+        GTEST_SKIP() << "Skipping the test " << __func__
+                     << " as reclaim_resources_on_process_frozen isn't defined";
+    }
+    testOnProcessFrozen_debounce();
+}
+
+TEST_F(ResourceManagerServiceNewTest, onProcessFrozen_cancel) {
+    if (!android::media::codec::reclaim_resources_on_process_frozen()) {
+        GTEST_SKIP() << "Skipping the test " << __func__
+                     << " as reclaim_resources_on_process_frozen isn't defined";
+    }
+    testOnProcessFrozen_cancel();
+}
+
+TEST_F(ResourceManagerServiceNewTest, setClientHandle) {
+    testSetClientHandle();
+}
+
+TEST_F(ResourceManagerServiceNewTest, getClientInfoAndHandles) {
+    testGetClientInfoAndHandles();
+}
+
+TEST_F(ResourceManagerServiceNewTest, pidAndUidTrustValidation) {
+    testPidAndUidTrustValidation();
+}
+
+TEST_F(ResourceManagerServiceNewTest, binderDeath) {
+    testBinderDeath();
+}
+
+TEST_F(ResourceManagerServiceNewTest, reclaimPoliciesIdenticalPriority) {
+    testReclaimPoliciesIdenticalPriority();
+}
+
+TEST_F(ResourceManagerServiceNewTest, reclaimPoliciesBoundaryValues) {
+    testReclaimPoliciesBoundaryValues();
+}
+
+TEST_F(ResourceManagerServiceNewTest, reclaimPoliciesIdenticalSizeDifferentImportance) {
+    testReclaimPoliciesIdenticalSizeDifferentImportance();
 }
 
 } // namespace android

@@ -11,7 +11,10 @@ cc_library_headers {
     name: "libsfplugin_ccodec_utils_headers",
     vendor_available: true,
     min_sdk_version: "29",
-    apex_available: [ "//apex_available:platform", "com.android.media.swcodec", ],
+    apex_available: [
+        "//apex_available:platform",
+        "com.android.media.swcodec",
+    ],
 
     export_include_dirs: [
         ".",
@@ -22,7 +25,10 @@ cc_library {
     name: "libsfplugin_ccodec_utils",
     vendor_available: true,
     min_sdk_version: "29",
-    apex_available: [ "//apex_available:platform", "com.android.media.swcodec", ],
+    apex_available: [
+        "//apex_available:platform",
+        "com.android.media.swcodec",
+    ],
 
     double_loadable: true,
 
@@ -30,11 +36,6 @@ cc_library {
         "Codec2BufferUtils.cpp",
         "Codec2CommonUtils.cpp",
         "Codec2Mapper.cpp",
-    ],
-
-    cflags: [
-        "-Werror",
-        "-Wall",
     ],
 
     export_include_dirs: [

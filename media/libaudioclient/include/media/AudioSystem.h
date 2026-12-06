@@ -838,7 +838,7 @@ public:
                 AudioPortCallback() {}
         virtual ~AudioPortCallback() {}
 
-        virtual void onAudioPortListUpdate() = 0;
+        virtual void onAudioPortListUpdate(audio_port_type_t type) = 0;
         virtual void onAudioPatchListUpdate() = 0;
         virtual void onServiceDied() = 0;
 
@@ -980,7 +980,7 @@ public:
 
         // IAudioPolicyServiceClient
         binder::Status onAudioVolumeGroupChanged(int32_t group, int32_t flags) override;
-        binder::Status onAudioPortListUpdate() override;
+        binder::Status onAudioPortListUpdate(media::AudioPortType type) override;
         binder::Status onAudioPatchListUpdate() override;
         binder::Status onDynamicPolicyMixStateUpdate(const std::string& regId,
                                                      int32_t state) override;

@@ -47,25 +47,13 @@ typedef struct AMediaCrypto AMediaCrypto;
 
 typedef uint8_t AMediaUUID[16];
 
-/**
- * Available since API level 21.
- */
-bool AMediaCrypto_isCryptoSchemeSupported(const AMediaUUID uuid) __INTRODUCED_IN(21);
+bool AMediaCrypto_isCryptoSchemeSupported(const AMediaUUID uuid);
 
-/**
- * Available since API level 21.
- */
-bool AMediaCrypto_requiresSecureDecoderComponent(const char *mime) __INTRODUCED_IN(21);
+bool AMediaCrypto_requiresSecureDecoderComponent(const char *mime);
 
-/**
- * Available since API level 21.
- */
-AMediaCrypto* AMediaCrypto_new(const AMediaUUID uuid, const void *initData, size_t initDataSize) __INTRODUCED_IN(21);
+AMediaCrypto* AMediaCrypto_new(const AMediaUUID uuid, const void *initData, size_t initDataSize);
 
-/**
- * Available since API level 21.
- */
-void AMediaCrypto_delete(AMediaCrypto* crypto) __INTRODUCED_IN(21);
+void AMediaCrypto_delete(AMediaCrypto* crypto);
 
 __END_DECLS
 

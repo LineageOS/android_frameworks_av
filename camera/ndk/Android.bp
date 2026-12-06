@@ -101,9 +101,6 @@ cc_library_shared {
     ],
     cflags: [
         "-DEXPORT=__attribute__((visibility(\"default\")))",
-        "-Wall",
-        "-Werror",
-        "-Wextra",
         "-fvisibility=hidden",
     ],
     // TODO: jchowdhary@, use header_libs instead b/131165718
@@ -117,8 +114,24 @@ cc_library_shared {
     version_script: "libcamera2ndk.map.txt",
 }
 
-cc_library_shared {
-    name: "libcamera2ndk_vendor",
+cc_defaults {
+    name: "libcamera2ndk_vendor_defaults",
+    shared_libs: [
+        "libbinder_ndk",
+        "libcamera_metadata",
+        "libcutils",
+        "libhardware",
+        "libhidlbase",
+        "liblog",
+        "libmediandk",
+        "libnativewindow",
+        "libutils",
+    ],
+    static_libs: [
+        "android.hardware.camera.common@1.0-helper",
+        "libaidlcommonsupport",
+        "libarect",
+    ],
     vendor: true,
     srcs: [
         "NdkCameraCaptureSession.cpp",
@@ -132,7 +145,6 @@ cc_library_shared {
         "ndk_vendor/impl/ACameraManager.cpp",
         "ndk_vendor/impl/utils.cpp",
     ],
-
     export_include_dirs: ["include"],
     export_shared_lib_headers: [
         "libcutils",
@@ -147,54 +159,71 @@ cc_library_shared {
         "-D__ANDROID_VNDK__",
         "-fvisibility=hidden",
     ],
-
-    shared_libs: [
-        "android.frameworks.cameraservice.common-V1-ndk",
-        "android.frameworks.cameraservice.device-V3-ndk",
-        "android.frameworks.cameraservice.service-V3-ndk",
-        "libbinder_ndk",
-        "libcamera_metadata",
-        "libcutils",
-        "libfmq",
-        "libhardware",
-        "libhidlbase",
-        "liblog",
-        "libmediandk",
-        "libnativewindow",
-        "libstagefright_foundation",
-        "libutils",
-    ],
-    static_libs: [
-        "android.hardware.camera.common@1.0-helper",
-        "libaidlcommonsupport",
-        "libarect",
-    ],
     // TODO: jchowdhary@, use header_libs instead b/131165718
     include_dirs: [
         "system/media/private/camera/include",
     ],
 }
 
+cc_library_shared {
+    name: "libcamera2ndk_vendor",
+    defaults: [
+        "libcamera2ndk_vendor_defaults",
+    ],
+    shared_libs: [
+        "android.frameworks.cameraservice.common-V1-ndk",
+        "android.frameworks.cameraservice.device-V3-ndk",
+        "android.frameworks.cameraservice.service-V3-ndk",
+        "libfmq",
+        "libstagefright_foundation",
+    ],
+}
+
+cc_library {
+    name: "libcamera2ndk_vendor_test",
+    defaults: [
+        "libcamera2ndk_vendor_defaults",
+    ],
+    shared_libs: [
+        "libbase",
+    ],
+    whole_static_libs: [
+        "android.frameworks.cameraservice.common-V1-ndk",
+        "android.frameworks.cameraservice.device-V3-ndk",
+        "android.frameworks.cameraservice.service-V3-ndk",
+        "libstagefright_foundation",
+        "android.hardware.common-V2-ndk",
+        "android.hardware.common.fmq-V1-ndk",
+    ],
+    static_libs: [
+        "libfmq",
+    ],
+}
+
 cc_test {
     name: "ACameraNdkVendorTest",
     vendor: true,
+    test_suites: ["device-tests"],
     srcs: [
         "ndk_vendor/tests/ACameraManagerTest.cpp",
         "ndk_vendor/tests/AImageReaderVendorTest.cpp",
     ],
     shared_libs: [
-        "libcamera2ndk_vendor",
+        "libbase",
+        "libbinder_ndk",
+        "libhardware",
         "libcamera_metadata",
         "libcutils",
         "libhidlbase",
         "liblog",
         "libmediandk",
         "libnativewindow",
-        "libui",
         "libutils",
     ],
     static_libs: [
         "android.hardware.camera.common@1.0-helper",
+        "libcamera2ndk_vendor_test",
+        "libfmq",
     ],
     cflags: [
         "-D__ANDROID_VNDK__",

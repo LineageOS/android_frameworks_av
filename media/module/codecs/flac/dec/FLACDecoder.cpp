@@ -128,7 +128,7 @@ static void copyTo16Signed(
         unsigned nSamples,
         unsigned nChannels,
         unsigned bitsPerSample) {
-    const int leftShift = 16 - (int)bitsPerSample; // cast to int to prevent unsigned overflow.
+    const int leftShift = 16 - (int)bitsPerSample;
     if (leftShift >= 0) {
         for (unsigned i = 0; i < nSamples; ++i) {
             for (unsigned c = 0; c < nChannels; ++c) {
@@ -159,19 +159,17 @@ static void copyToFloat(
     }
 }
 
-// static
-FLACDecoder *FLACDecoder::Create() {
-    FLACDecoder *decoder = new (std::nothrow) FLACDecoder();
-    if (decoder == NULL || decoder->init() != OK) {
-        delete decoder;
-        return NULL;
+std::unique_ptr<FLACDecoder> FLACDecoder::Create() {
+    auto decoder = std::make_unique<FLACDecoder>();
+    if (decoder->init() != OK) {
+        return nullptr;
     }
     return decoder;
 }
 
 FLACDecoder::FLACDecoder()
-    : mDecoder(NULL),
-      mBuffer(NULL),
+    : mDecoder(nullptr),
+      mBuffer(nullptr),
       mBufferLen(0),
       mBufferPos(0),
       mBufferDataSize(0),
@@ -187,11 +185,7 @@ FLACDecoder::FLACDecoder()
 
 FLACDecoder::~FLACDecoder() {
     ALOGV("dtor:");
-    if (mDecoder != NULL) {
-        FLAC__stream_decoder_delete(mDecoder);
-        mDecoder = NULL;
-    }
-    if (mBuffer != NULL) {
+    if (mBuffer != nullptr) {
         free(mBuffer);
     }
 }
@@ -199,20 +193,20 @@ FLACDecoder::~FLACDecoder() {
 status_t FLACDecoder::init() {
     ALOGV("init:");
     // setup libFLAC stream decoder
-    mDecoder = FLAC__stream_decoder_new();
-    if (mDecoder == NULL) {
+    mDecoder.reset(FLAC__stream_decoder_new());
+    if (mDecoder == nullptr) {
         ALOGE("init: failed to create libFLAC stream decoder");
         return NO_INIT;
     }
-    FLAC__stream_decoder_set_md5_checking(mDecoder, false);
-    FLAC__stream_decoder_set_metadata_ignore_all(mDecoder);
+    FLAC__stream_decoder_set_md5_checking(mDecoder.get(), false);
+    FLAC__stream_decoder_set_metadata_ignore_all(mDecoder.get());
     FLAC__stream_decoder_set_metadata_respond(
-            mDecoder, FLAC__METADATA_TYPE_STREAMINFO);
+            mDecoder.get(), FLAC__METADATA_TYPE_STREAMINFO);
     /*
     FLAC__stream_decoder_set_metadata_respond(
-            mDecoder, FLAC__METADATA_TYPE_PICTURE);
+            mDecoder.get(), FLAC__METADATA_TYPE_PICTURE);
     FLAC__stream_decoder_set_metadata_respond(
-            mDecoder, FLAC__METADATA_TYPE_VORBIS_COMMENT);
+            mDecoder.get(), FLAC__METADATA_TYPE_VORBIS_COMMENT);
     */
     static auto read_callback =
         [] (const FLAC__StreamDecoder * /* decoder */,
@@ -242,12 +236,12 @@ status_t FLACDecoder::init() {
 
     FLAC__StreamDecoderInitStatus initStatus =
         FLAC__stream_decoder_init_stream(
-                mDecoder,
+                mDecoder.get(),
                 read_callback,
-                NULL /* seek_callback */,
-                NULL /* tell_callback */,
-                NULL /* length_callback */,
-                NULL /* eof_callback */,
+                nullptr /* seek_callback */,
+                nullptr /* tell_callback */,
+                nullptr /* length_callback */,
+                nullptr /* eof_callback */,
                 write_callback,
                 metadata_callback,
                 error_callback,
@@ -264,7 +258,7 @@ void FLACDecoder::flush() {
     mBufferPos = 0;
     mBufferDataSize = 0;
     mStreamInfoValid = false;
-    if (!FLAC__stream_decoder_reset(mDecoder)) {
+    if (!FLAC__stream_decoder_reset(mDecoder.get())) {
         ALOGE("flush: failed to reset FLAC stream decoder");
     }
 }
@@ -284,8 +278,8 @@ status_t FLACDecoder::parseMetadata(const uint8_t *inBuffer, size_t inBufferLen)
         return err;
     }
 
-    if (!FLAC__stream_decoder_process_until_end_of_metadata(mDecoder)) {
-        if (!FLAC__stream_decoder_reset(mDecoder)) {
+    if (!FLAC__stream_decoder_process_until_end_of_metadata(mDecoder.get())) {
+        if (!FLAC__stream_decoder_reset(mDecoder.get())) {
             ALOGE("parseMetadata: failed to reset FLAC stream decoder");
             return FAILED_TRANSACTION;
         }
@@ -352,7 +346,7 @@ status_t FLACDecoder::decodeOneFrame(const uint8_t *inBuffer, size_t inBufferLen
 
     mWriteRequested = true;
     mWriteCompleted = false;
-    if (!FLAC__stream_decoder_process_single(mDecoder)) {
+    if (!FLAC__stream_decoder_process_single(mDecoder.get())) {
         ALOGE("decodeOneFrame: process_single failed");
         return ERROR_MALFORMED;
     }

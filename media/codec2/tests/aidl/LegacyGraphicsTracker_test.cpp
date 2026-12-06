@@ -112,7 +112,8 @@ struct TestProducerListener : public android::BnProducerListener {
         }
     }
     virtual bool needsReleaseNotify() override { return true; }
-    virtual void onBuffersDiscarded(const std::vector<int32_t>&) override {}
+    virtual void onBuffersDiscarded(const std::vector<int32_t>&,
+                                    const std::vector<uint64_t>&) override {}
 
     std::weak_ptr<LegacyGraphicsTracker> mTracker;
     std::shared_ptr<BqStatistics> mStat;

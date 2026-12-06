@@ -21,6 +21,8 @@
 #include <deque>
 #include <map>
 #include <memory>
+#include <mutex>
+#include <set>
 #include <vector>
 #include <span>
 #include <mutex>
@@ -60,7 +62,18 @@ public:
 };
 
 /**
- * BufferChannelBase implementation for CCodec.
+ * @brief Concrete BufferChannelBase implementation managing frame queues and block
+ * allocations for CCodec.
+ *
+ * CCodecBufferChannel is the core buffer management pipeline. It interfaces between
+ * MediaCodec buffer requests and the raw hardware/software Codec2 HAL blocks.
+ *
+ * Its main tasks include:
+ * - Allocating flat and graphics buffers from appropriate Codec2 pools (@c C2BlockPool).
+ * - Implementing lock-free input feed strategies using delay metrics from @c PipelineWatcher.
+ * - Queueing transactional raw frame operations (@c C2Work) over IPC.
+ * - Processing finished frame completions, rendering video frames to native windows, and
+ *   handling key formats.
  */
 class CCodecBufferChannel
     : public BufferChannelBase, public std::enable_shared_from_this<CCodecBufferChannel> {
@@ -72,7 +85,26 @@ public:
     void setCrypto(const sp<ICrypto> &crypto) override;
     void setDescrambler(const sp<IDescrambler> &descrambler) override;
 
+    /**
+     * @brief Queues a standard, flat client input buffer to the Codec2 pipeline.
+     * @param buffer MediaCodecBuffer containing the input frame payload and metadata.
+     * @return OK if successful; -ENOENT if the buffer is unrecognized/invalid.
+     */
     status_t queueInputBuffer(const sp<MediaCodecBuffer> &buffer) override;
+
+    /**
+     * @brief Decrypts and queues a secure cryptographic input buffer.
+     * @param buffer MediaCodecBuffer containing safe secure descriptors.
+     * @param secure True if the underlying components are running in trusted hardware/TEE.
+     * @param key Decryption session key pointers.
+     * @param iv Initial initialization vectors.
+     * @param mode Cryptographic mode (e.g., standard AES block formats).
+     * @param pattern Sub-sample structural decryption block pattern metrics.
+     * @param subSamples Structural pointer listing byte bounds of clean vs encrypted blocks.
+     * @param numSubSamples Count of sub-sample blocks.
+     * @param errorDetailMsg Container returning safe diagnostic strings on failure.
+     * @return OK on success; negative systems error codes on decryption/alloc crashes.
+     */
     status_t queueSecureInputBuffer(
             const sp<MediaCodecBuffer> &buffer,
             bool secure,
@@ -83,6 +115,10 @@ public:
             const CryptoPlugin::SubSample *subSamples,
             size_t numSubSamples,
             AString *errorDetailMsg) override;
+
+    /**
+     * @brief Queues a secure cryptographic batch buffer containing multiple operational frames.
+     */
     status_t queueSecureInputBuffers(
             const sp<MediaCodecBuffer> &buffer,
             bool secure,
@@ -108,8 +144,18 @@ public:
             const sp<MediaCodecBuffer> &buffer,
             bool secure,
             AString* errorDetailMsg) override;
+    /**
+     * @brief Renders a decoded output video frame to the registered native surface.
+     * @param buffer Output graphic block buffer to present.
+     * @param timestampNs Target display presentation timing tag (nanoseconds).
+     * @return OK on success; generic errors on surface connection issues.
+     */
     status_t renderOutputBuffer(
             const sp<MediaCodecBuffer> &buffer, int64_t timestampNs) override;
+
+    /**
+     * @brief Polls and updates rendering queue metrics from the native window surface.
+     */
     void pollForRenderedBuffers() override;
     void onBufferReleasedFromOutputSurface(uint32_t generation) override;
     void onBufferAttachedToOutputSurface(uint32_t generation) override;
@@ -147,6 +193,29 @@ public:
      * Set parameters.
      */
     status_t setParameters(std::vector<std::unique_ptr<C2Param>> &params);
+
+    /**
+     * Set the indices of local parameters from CCodecConfig.
+     *
+     * These should not include params supported by the codec component.
+     * These can be per-frame or not per-frame.
+     */
+    void setLocalParamIndices(const std::set<C2Param::Index> &indices);
+
+    /**
+     * Gets the current local parameter indices.
+     */
+    std::set<C2Param::Index> getLocalParamIndices();
+
+    /**
+     * Dynamically removes parameters from local indices and clears them from stashed metadata.
+     */
+    void removeLocalParamIndices(const std::set<C2Param::Index> &indices);
+
+    /**
+     * Gets and erases stashed per-frame parameters for a given frame index.
+     */
+    std::vector<std::unique_ptr<C2Param>> getAndErasePerFrameParams(c2_cntr64_t frameIndex);
 
     /**
      * Start queueing buffers to the component. This object should never queue
@@ -318,7 +387,11 @@ private:
         int64_t mediaTimeUs;
         int64_t desiredRenderTimeNs;
         nsecs_t latchTime;
+#if COM_ANDROID_GRAPHICS_LIBGUI_FLAGS(WB_MEDIA_MIGRATION)
+        nsecs_t displayPresentTime;
+#else
         sp<Fence> presentFence;
+#endif
     };
 
     void feedInputBufferIfAvailable();
@@ -340,9 +413,13 @@ private:
             const sp<hardware::HidlMemory>& memory);
 
     void initializeFrameTrackingFor(ANativeWindow * window);
-    void trackReleasedFrame(const IGraphicBufferProducer::QueueBufferOutput& qbo,
-                            int64_t mediaTimeUs, int64_t desiredRenderTimeNs);
+    void trackReleasedFrame(uint64_t nextFrameNumber, int64_t mediaTimeUs,
+                            int64_t desiredRenderTimeNs);
+#if COM_ANDROID_GRAPHICS_LIBGUI_FLAGS(WB_MEDIA_MIGRATION)
+    void processRenderedFrames();
+#else
     void processRenderedFrames(const FrameEventHistoryDelta& delta);
+#endif
     int64_t getRenderTimeNs(const TrackedFrame& frame);
     bool fetchAndCopyEncryptedInfoBuffer(
             const std::span<const uint8_t> input,
@@ -363,19 +440,27 @@ private:
     std::shared_ptr<C2BlockPool> mInputAllocator;
     QueueSync mQueueSync;
     std::vector<std::unique_ptr<C2Param>> mParamsToBeSet;
+    std::mutex mParamsToBeSetLock;
+    std::mutex mLocalParamIndicesLock;
+    std::set<C2Param::Index> mLocalParamIndices;
     sp<AMessage> mOutputFormat;
 
+    /**
+     * @brief Encapsulates all input state and structures, protected by @c mInput.
+     */
     struct Input {
         Input();
 
+        /// Active client-facing input buffer collection manager.
         std::unique_ptr<InputBuffers> buffers;
-        size_t numSlots;
-        FlexBuffersImpl extraBuffers;
+        size_t numSlots;                  ///< Active slot counts.
+        FlexBuffersImpl extraBuffers;     ///< Dynamic expansion buffers.
         size_t numExtraSlots;
-        uint32_t inputDelay;
-        uint32_t pipelineDelay;
-        c2_cntr64_t lastFlushIndex;
+        uint32_t inputDelay;              ///< Component feed input delay constraint.
+        uint32_t pipelineDelay;           ///< Configured internal pipeline latency limit.
+        c2_cntr64_t lastFlushIndex;       ///< Frame index of the last pipeline flush transaction.
 
+        /// Block helper assembling fragmented audio/video stream segments.
         FrameReassembler frameReassembler;
     };
     Mutexed<Input> mInput;
@@ -460,6 +545,12 @@ private:
     std::atomic_bool mTunneled;
 
     std::vector<std::shared_ptr<C2InfoBuffer>> mInfoBuffers;
+
+    struct FrameMetadata {
+        std::vector<std::unique_ptr<C2Param>> params;
+    };
+    std::mutex mPerFrameMetadatasLock;
+    std::map<uint64_t, FrameMetadata> mPerFrameMetadatas;
 };
 
 // Conversion of a c2_status_t value to a status_t value may depend on the

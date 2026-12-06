@@ -27,10 +27,12 @@ package {
 
 cc_test {
     name: "mediacodecTest",
+    team: "trendy_team_media_codec_framework",
     gtest: true,
 
     srcs: [
         "MediaCodecTest.cpp",
+        "CryptoAsyncTest.cpp",
         "MediaTestHelper.cpp",
     ],
 
@@ -42,6 +44,7 @@ cc_test {
         "libgui",
         "libmedia",
         "libmedia_codeclist",
+        "libmedia_omx",
         "libmediametrics",
         "libmediandk",
         "libstagefright",
@@ -52,11 +55,6 @@ cc_test {
 
     static_libs: [
         "libgmock",
-    ],
-
-    cflags: [
-        "-Werror",
-        "-Wall",
     ],
 
     sanitize: {

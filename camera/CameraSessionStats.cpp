@@ -309,7 +309,9 @@ CameraSessionStats::CameraSessionStats() :
         mVideoStabilizationMode(-1),
         mSessionIndex(0),
         mErrorState(0),
-        mCameraExtensionSessionStats() {}
+        mCameraExtensionSessionStats(),
+        mExtensionNightModeIndicator(0),
+        mAeMode(-1) {}
 
 CameraSessionStats::CameraSessionStats(const std::string& cameraId,
         int facing, int newCameraState, const std::string& clientName,
@@ -333,7 +335,9 @@ CameraSessionStats::CameraSessionStats(const std::string& cameraId,
                 mVideoStabilizationMode(-1),
                 mSessionIndex(0),
                 mErrorState(0),
-                mCameraExtensionSessionStats() {}
+                mCameraExtensionSessionStats(),
+                mExtensionNightModeIndicator(0),
+                mAeMode(-1) {}
 
 status_t CameraSessionStats::readFromParcel(const android::Parcel* parcel) {
     if (parcel == NULL) {
@@ -497,6 +501,18 @@ status_t CameraSessionStats::readFromParcel(const android::Parcel* parcel) {
         return err;
     }
 
+    int32_t extensionNightModeIndicator = 0;
+    if ((err = parcel->readInt32(&extensionNightModeIndicator)) != OK) {
+        ALOGE("%s: Failed to read extensionNightModeIndicator from parcel", __FUNCTION__);
+        return err;
+    }
+
+    int32_t aeMode = 0;
+    if ((err = parcel->readInt32(&aeMode)) != OK) {
+        ALOGE("%s: Failed to read aeMode from parcel", __FUNCTION__);
+        return err;
+    }
+
     mCameraId = toStdString(id);
     mFacing = facing;
     mNewCameraState = newCameraState;
@@ -522,6 +538,8 @@ status_t CameraSessionStats::readFromParcel(const android::Parcel* parcel) {
     mErrorState = errorState;
     mCameraExtensionSessionStats = extStats;
     mMostRequestedFpsRange = mostRequestedFpsRange;
+    mExtensionNightModeIndicator = extensionNightModeIndicator;
+    mAeMode = aeMode;
 
     return OK;
 }
@@ -661,6 +679,16 @@ status_t CameraSessionStats::writeToParcel(android::Parcel* parcel) const {
 
     if ((err = parcel->writeBool(mSharedMode)) != OK) {
         ALOGE("%s: Failed to write sharedMode flag!", __FUNCTION__);
+        return err;
+    }
+
+    if ((err = parcel->writeInt32(mExtensionNightModeIndicator)) != OK) {
+        ALOGE("%s: Failed to write extensionNightModeIndicator!", __FUNCTION__);
+        return err;
+    }
+
+    if ((err = parcel->writeInt32(mAeMode)) != OK) {
+        ALOGE("%s: Failed to write aeMode!", __FUNCTION__);
         return err;
     }
 

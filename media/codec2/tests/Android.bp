@@ -5,6 +5,7 @@ package {
     // to get the below license kinds:
     //   SPDX-license-identifier-Apache-2.0
     default_applicable_licenses: ["frameworks_av_license"],
+    default_team: "trendy_team_media_codec_framework",
 }
 
 cc_test {
@@ -28,10 +29,6 @@ cc_test {
     ],
 
     cpp_std: "gnu++17",
-    cflags: [
-        "-Werror",
-        "-Wall",
-    ],
 }
 
 cc_test {
@@ -48,22 +45,24 @@ cc_test {
         "vndk/C2FenceTest.cpp",
     ],
 
+    header_libs: [
+        "libcodec2_internal",
+    ],
+
     static_libs: [
         "libgmock",
+        "android.media.codec-aconfig-cc",
     ],
 
     shared_libs: [
         "libcodec2",
         "libcodec2_vndk",
         "libcutils",
+        "libbase",
         "liblog",
         "libui",
         "libutils",
-    ],
-
-    cflags: [
-        "-Werror",
-        "-Wall",
+        "libaconfig_storage_read_api_cc",
     ],
 }
 
@@ -84,10 +83,5 @@ cc_test {
         "libcodec2",
         "libcodec2_vndk",
         "libutils",
-    ],
-
-    cflags: [
-        "-Werror",
-        "-Wall",
     ],
 }

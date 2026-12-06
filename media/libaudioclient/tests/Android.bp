@@ -11,10 +11,6 @@ package {
 cc_defaults {
     name: "libaudioclient_tests_defaults",
     test_suites: ["device-tests"],
-    cflags: [
-        "-Wall",
-        "-Werror",
-    ],
     shared_libs: [
         "android.media.audiopolicy-aconfig-cc",
         "libbinder",
@@ -33,15 +29,17 @@ cc_defaults {
 cc_defaults {
     name: "audio_aidl_conversion_test_defaults",
     defaults: [
-        "latest_android_media_audio_common_types_cpp_static",
+        "system_android_media_audio_common_types_cpp_static",
         "libaudioclient_tests_defaults",
     ],
     static_libs: [
         "audioclient-types-aidl-cpp",
+        "audiopolicy-types-aidl-cpp",
         "av-types-aidl-cpp",
-        "libaudio_aidl_conversion_common_cpp",
+        "libaudio_aidl_conversion_common_cpp_system",
         "libaudioclient_aidl_conversion",
         "libstagefright_foundation",
+        "libaudiopolicy",
     ],
 }
 
@@ -50,7 +48,10 @@ cc_test {
     defaults: [
         "audio_aidl_conversion_test_defaults",
     ],
-    srcs: ["audio_aidl_legacy_conversion_tests.cpp"],
+    srcs: [
+        "audio_aidl_legacy_conversion_tests.cpp",
+        "policy_aidl_conversion_tests.cpp",
+    ],
 }
 
 cc_test {
@@ -113,7 +114,7 @@ cc_defaults {
         "libmediautils",
         "libprocessgroup",
         "libshmemcompat",
-        "mediametricsservice-aidl-V1-cpp",
+        "mediametricsservice-aidl-V1-ndk",
         "packagemanager_aidl-cpp",
         "shared-file-region-aidl-cpp",
     ],
@@ -124,7 +125,7 @@ cc_defaults {
         "audiopolicy-types-aidl-cpp",
         "av-types-aidl-cpp",
         "effect-aidl-cpp",
-        "libaudiofoundation",
+        "libaudiofoundation_system",
         "libaudiomanager",
         "libaudiopolicy",
         "libflagtest",

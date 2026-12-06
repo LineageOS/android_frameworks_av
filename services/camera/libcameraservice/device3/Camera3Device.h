@@ -31,8 +31,6 @@
 #include <utils/Timers.h>
 
 #include <camera/CaptureResult.h>
-#include <gui/Flags.h>
-
 #include "CameraServiceWatchdog.h"
 #include <aidl/android/hardware/camera/device/CameraBlob.h>
 
@@ -240,7 +238,8 @@ class Camera3Device :
         return INVALID_OPERATION;
     };
 
-    virtual status_t clearSharedStreamingRequest(int64_t* /*lastFrameNumber = NULL*/) override {
+    virtual status_t clearSharedStreamingRequest(
+            int /*clientPid*/, int64_t* /*lastFrameNumber = NULL*/) override {
         return INVALID_OPERATION;
     };
 
@@ -411,7 +410,10 @@ class Camera3Device :
     bool hasDeviceError();
 
     // Get Error State
-    int32_t getErrorState();
+    int32_t getErrorState() override;
+
+    int32_t getNightModeIndicator() override;
+    int32_t getAeMode() override;
 
     /**
      * The injection camera session to replace the internal camera
@@ -722,6 +724,31 @@ class Camera3Device :
 
     class CaptureRequest : public LightRefBase<CaptureRequest> {
       public:
+        CaptureRequest() = default;
+        CaptureRequest(const CaptureRequest& other) :
+                mSettingsList(other.mSettingsList),
+                mInputStream(other.mInputStream),
+                mInputBuffer(other.mInputBuffer),
+                mInputBufferSize(other.mInputBufferSize),
+                mOutputStreams(other.mOutputStreams),
+                mOutputSurfaces(other.mOutputSurfaces),
+                mResultExtras(other.mResultExtras),
+                mBatchSize(other.mBatchSize),
+                mRepeating(other.mRepeating),
+                mRotateAndCropAuto(other.mRotateAndCropAuto),
+                mRotateAndCropChanged(other.mRotateAndCropChanged),
+                mAutoframingAuto(other.mAutoframingAuto),
+                mAutoframingChanged(other.mAutoframingChanged),
+                mTestPatternChanged(other.mTestPatternChanged),
+                mZoomRatioIs1x(other.mZoomRatioIs1x),
+                mRequestTimeNs(other.mRequestTimeNs),
+                mDistortionCorrectionUpdated(other.mDistortionCorrectionUpdated),
+                mRotationAndCropUpdated(other.mRotationAndCropUpdated),
+                mAutoframingUpdated(other.mAutoframingUpdated),
+                mZoomRatioUpdated(other.mZoomRatioUpdated),
+                mUHRCropAndMeteringRegionsUpdated(other.mUHRCropAndMeteringRegionsUpdated) {
+        }
+
         PhysicalCameraSettingsList          mSettingsList;
         sp<camera3::Camera3Stream>          mInputStream;
         camera_stream_buffer_t              mInputBuffer;
@@ -1144,6 +1171,12 @@ class Camera3Device :
 
         status_t setInjectedSessionParams(const CameraMetadata& sessionParams);
 
+        CameraMetadata getInjectedSessionParams();
+
+        void injectSessionParamsIntoMetadata(
+                CameraMetadata& metadata,
+                const CameraMetadata& injectedSessionParams);
+
         void injectSessionParams(
             const sp<CaptureRequest> &request,
             const CameraMetadata& injectedSessionParams);
@@ -1241,9 +1274,6 @@ class Camera3Device :
 
         // Relay error to parent device object setErrorState
         void               setErrorState(int32_t errorType, const char *fmt, ...);
-
-        // If the input request is in mRepeatingRequests. Must be called with mRequestLock hold
-        bool isRepeatingRequestLocked(const sp<CaptureRequest>&);
 
         // Clear repeating requests. Must be called with mRequestLock held.
         status_t clearRepeatingRequestsLocked(/*out*/ int64_t *lastFrameNumber = NULL);
@@ -1554,7 +1584,7 @@ class Camera3Device :
     bool mUseHalBufManager = false;
     std::set<int32_t > mHalBufManagedStreamIds;
     bool mSessionHalBufManager = false;
-    // Lock to ensure requestStreamBuffers() callbacks and request thread buffer allocations
+    // Lock to ensure requestStreamBuffers() callbacks
     // are serialized along with output surface updates
     std::mutex mRequestBufferInterfaceLock;
 
@@ -1684,6 +1714,8 @@ class Camera3Device :
     // Pid is a platform service.
     bool mIsNativeClient;
 
+    std::mutex mUpdateStreamLock;
+
     // Injection camera related methods.
     class Camera3DeviceInjectionMethods : public virtual RefBase {
       public:
@@ -1770,6 +1802,7 @@ class Camera3Device :
     status_t deriveAndSetTransformLocked(camera3::Camera3OutputStreamInterface& stream,
                                    int mirrorMode, int surfaceId);
 
+    void logInfoForDrainErrorLocked();
 
 }; // class Camera3Device
 

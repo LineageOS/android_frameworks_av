@@ -82,6 +82,9 @@ class MetadataBuilder {
   // See ANDROID_INFO_DEVICE_ID in CameraMetadataTag.aidl.
   MetadataBuilder& setDeviceId(int32_t deviceId);
 
+  // See ANDROID_INFO_DEVICE_TYPE in CameraMetadataTag.aidl.
+  MetadataBuilder& setDeviceType(uint8_t deviceType);
+
   // Whether this camera device has a flash unit
   // See ANDROID_FLASH_INFO_AVAILABLE in CameraMetadataTag.aidl.
   MetadataBuilder& setFlashAvailable(bool flashAvailable);

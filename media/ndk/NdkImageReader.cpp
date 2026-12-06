@@ -297,8 +297,12 @@ AImageReader::init() {
             mWidth, mHeight, mFormat, mUsage, mMaxImages, getpid(),
             createProcessUniqueId());
 
+    // ImageReaders were historically considered to be "controlledByApp", but that notion is poorly
+    // defined and better expressed via an alternative set of APIs.
+    bool controlledByApp =
+            !com::android::graphics::libgui::flags::remove_controlled_by_app_imagereader_only();
     std::tie(mBufferItemConsumer, mSurface) =
-            BufferItemConsumer::create(mHalUsage, mMaxImages, /*controlledByApp*/ true);
+            BufferItemConsumer::create(mHalUsage, mMaxImages, controlledByApp);
     if (mBufferItemConsumer == nullptr) {
         ALOGE("Failed to allocate BufferItemConsumer");
         return AMEDIA_ERROR_UNKNOWN;

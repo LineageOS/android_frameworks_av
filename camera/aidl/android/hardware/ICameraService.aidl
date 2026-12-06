@@ -24,6 +24,7 @@ import android.hardware.camera2.ICameraDeviceUser;
 import android.hardware.camera2.ICameraDeviceCallbacks;
 import android.hardware.camera2.ICameraInjectionCallback;
 import android.hardware.camera2.ICameraInjectionSession;
+import android.hardware.camera2.ICameraInjectionToken;
 import android.hardware.camera2.params.SessionConfiguration;
 import android.hardware.camera2.params.VendorTagDescriptor;
 import android.hardware.camera2.params.VendorTagDescriptorCache;
@@ -187,6 +188,8 @@ interface ICameraService
     /**
      * Inject Session Params into an existing camera session.
      *
+     * @deprecated Use {@link #injectSessionParamsN} instead.
+     *
      * @param cameraId the camera id session to inject session params into. Note that
      *                 if there is no active session for the input cameraid, this operation
      *                 will be a no-op. In addition, future camera sessions for cameraid will
@@ -195,6 +198,33 @@ interface ICameraService
      */
     void injectSessionParams(@utf8InCpp String cameraId,
             in CameraMetadataNative sessionParams);
+
+    /**
+     * Inject Session Params into an existing camera session.
+     *
+     * The difference between injectSessionParamsN() and injectSessionParams is
+     * that the session parameters injected via this method stay cached for the
+     * {packageName, userId, cameraId} combination. If a client is actively using the camera,
+     * {iff the packageName, current foreground userId, camera id in use} ==
+     * {packageName, userId, camera id} supplied with this call,
+     * session parameters are injected into the current session and cached.
+     * If a client is not active, in subsequent matching session configurations, the cached
+     * session parameters are used.
+     *
+     * @param packageName the package name of the client to inject session params for.
+     * @param clientUserId the user id of the client to inject session params for.
+     * @param cameraId the camera id session to inject session params into.
+     * @param sessionParams the session params to override for the existing session.
+     * @param token binder interface to be used as an identity token and to watch death
+     *              notifications on. All calls to injectSessionParamsN must use the same
+     *              token, and only one process is allowed to inject params at a time.
+     *              Other processes will fail with INVALID_OPERATION.
+     */
+    void injectSessionParamsN(@utf8InCpp String packageName,
+            int clientUid,
+            @utf8InCpp String cameraId,
+            in CameraMetadataNative sessionParams,
+            in ICameraInjectionToken token);
 
     /**
      * Remove listener for changes to camera device and flashlight state.

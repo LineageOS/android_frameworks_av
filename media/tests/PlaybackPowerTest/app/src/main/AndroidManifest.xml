@@ -26,6 +26,7 @@
   <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
   <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
   <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC"/>
+  <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS"/>
   <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
   <uses-permission android:name="android.permission.WAKE_LOCK"/>
 
@@ -43,13 +44,14 @@
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
             <intent-filter>
-               <action android:name="com.android.test.playbackpower.VIEW"/>
+                <action android:name="com.android.test.playbackpower.VIEW"/>
                 <category android:name="android.intent.category.DEFAULT"/>
+                <data android:scheme="android.resource"/>
+                <data android:scheme="asset"/>
+                <data android:scheme="content"/>
+                <data android:scheme="file"/>
                 <data android:scheme="http"/>
                 <data android:scheme="https"/>
-                <data android:scheme="content"/>
-                <data android:scheme="asset"/>
-                <data android:scheme="file"/>
                 <data android:scheme="ssai"/>
             </intent-filter>
         </activity>

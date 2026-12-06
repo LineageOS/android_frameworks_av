@@ -54,6 +54,8 @@ public:
 
     void stopMelComputation();
 
+    sp<audio_utils::MelProcessor> getMelProcessor() const { return mMelProcessor.load(); }
+
 #if 0   // until necessary
     sp<StreamOutHalInterface> stream() const { return mStream; }
 #endif

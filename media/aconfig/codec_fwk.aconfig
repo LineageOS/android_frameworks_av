@@ -5,21 +5,18 @@ container: "system"
 
 # go/keep-sorted start block=yes newline_separated=yes by_regex=name:\s*"([^"]+)"
 flag {
+  name: "adaptive_buffer_batching"
+  namespace: "codec_fwk"
+  description: "Feature flag for Codec2 adaptive input and output buffer batching"
+  bug: "539691199"
+}
+
+flag {
   name: "agtm_metadata"
   is_exported: true
   namespace: "codec_fwk"
   description: "Feature flag for AGTM metadata support"
   bug: "467136864"
-}
-
-flag {
-  name: "ahardware_buffer_fetch_bugfix"
-  namespace: "codec_fwk"
-  description: "Feature flag to enabling ahardwarebuffer graphic buffer fetch (Bugfix)"
-  bug: "456253311"
-  metadata {
-    purpose: PURPOSE_BUGFIX
-  }
 }
 
 flag {
@@ -48,17 +45,20 @@ flag {
 }
 
 flag {
-  name: "codec_availability_metrics"
-  namespace: "codec_fwk"
-  description: "Feature flag for codec availability metrics collection"
-  bug: "402463766"
-}
-
-flag {
   name: "codec_buffer_state_cleanup"
   namespace: "codec_fwk"
   description: "Bugfix flag for more buffer state cleanup in MediaCodec"
   bug: "343502509"
+  metadata {
+    purpose: PURPOSE_BUGFIX
+  }
+}
+
+flag {
+  name: "codec_onerror_ack"
+  namespace: "codec_fwk"
+  description: "Bugfix flag for keeping codec buffers mapped until error callback is acknowledged"
+  bug: "294504864"
   metadata {
     purpose: PURPOSE_BUGFIX
   }
@@ -143,13 +143,6 @@ flag {
 }
 
 flag {
-  name: "in_process_sw_audio_codec_support"
-  namespace: "codec_fwk"
-  description: "Feature flag for in-process software audio codec support"
-  bug: "325520135"
-}
-
-flag {
   name: "in_process_sw_codec_lfi"
   namespace: "codec_fwk"
   description: "Feature flag for supporting in-process software codec using LFI"
@@ -157,10 +150,10 @@ flag {
 }
 
 flag {
-  name: "input_surface_throttle"
+  name: "input_surface_throttle_fix"
   namespace: "codec_fwk"
-  description: "Bugfix flag for input surface throttle"
-  bug: "342269852"
+  description: "Bugfix flag for input surface throttling when array mode is bypassed"
+  bug: "513236861"
   metadata {
     purpose: PURPOSE_BUGFIX
   }
@@ -196,13 +189,6 @@ flag {
 }
 
 flag {
-  name: "null_output_surface_support"
-  namespace: "codec_fwk"
-  description: "Feature flag for null output Surface support"
-  bug: "325550522"
-}
-
-flag {
   name: "num_input_slots"
   namespace: "codec_fwk"
   description: "Feature flag for exposing number of input slots"
@@ -211,11 +197,35 @@ flag {
 }
 
 flag {
+  name: "offload_frame_capture_to_sf"
+  namespace: "codec_fwk"
+  description: "Feature flag for offloading frame capture rendering to SurfaceFlinger"
+  bug: "494820821"
+}
+
+flag {
   name: "p210_format_support"
   is_exported: true
   namespace: "codec_fwk"
   description: "Feature flag for Android support for P210 YCbCr format"
   bug: "368395888"
+}
+
+flag {
+  name: "reclaim_resources_on_process_frozen"
+  namespace: "codec_fwk"
+  description: "Feature flag for reclaiming codec resources when process is frozen"
+  bug: "443067978"
+}
+
+flag {
+  name: "reclaim_resources_pending_removal_coalesce_fix"
+  namespace: "codec_fwk"
+  description: "Bugfix flag for serializing and coalescing concurrent resource reclamation sweeps"
+  bug: "528452717"
+  metadata {
+    purpose: PURPOSE_BUGFIX
+  }
 }
 
 flag {
@@ -231,20 +241,6 @@ flag {
   namespace: "codec_fwk"
   description: "Feature flag for region of interest support"
   bug: "325549730"
-}
-
-flag {
-  name: "remove_arraymode_for_linear_output_buffers"
-  namespace: "codec_fwk"
-  description: "Feature flag for removing Array mode for linear output buffers"
-  bug: "418813731"
-}
-
-flag {
-  name: "rendering_depth_removal"
-  namespace: "codec_fwk"
-  description: "Feature flag for removing rendering depth"
-  bug: "275527219"
 }
 
 flag {
@@ -269,16 +265,6 @@ flag {
 }
 
 flag {
-  name: "secure_codecs_require_crypto"
-  namespace: "codec_fwk"
-  description: "Bugfix flag for requiring setting crypto for secure codecs"
-  bug: "365162324"
-  metadata {
-    purpose: PURPOSE_BUGFIX
-  }
-}
-
-flag {
   name: "set_callback_stall"
   namespace: "codec_fwk"
   description: "Bugfix flag for setCallback stall"
@@ -293,16 +279,6 @@ flag {
   namespace: "codec_fwk"
   description: "Bugfix flag for setting state early to avoid a race condition"
   bug: "298613712"
-  metadata {
-    purpose: PURPOSE_BUGFIX
-  }
-}
-
-flag {
-  name: "stop_hal_before_surface"
-  namespace: "codec_fwk"
-  description: "Bugfix flag for setting state early to avoid a race condition"
-  bug: "339247977"
   metadata {
     purpose: PURPOSE_BUGFIX
   }

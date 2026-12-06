@@ -109,7 +109,7 @@ bool isPublicFormat(int32_t format);
 binder::Status createConfiguredSurface(
         camera3::OutputStreamInfo& streamInfo, bool isStreamInfoValid,
         const OutputConfiguration &outputConfiguration,
-        sp<Surface> &out_surface, const sp<SurfaceType>& surface,
+        sp<Surface> &out_surface, const sp<Surface>& surface,
         const std::string &logicalCameraId, const CameraMetadata& deviceInfo,
         const CameraMetadata &physicalCameraMetadata,
         const std::vector<int32_t> &sensorPixelModesUsed,  int64_t dynamicRangeProfile,

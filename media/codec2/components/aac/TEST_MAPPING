@@ -1,0 +1,15 @@
+{
+  "presubmit": [
+    {
+      "name": "C2SoftAacDecTest"
+    },
+    {
+      "name": "MctsMediaV2TestCases",
+      "options": [
+        {
+          "instrumentation-arg": "codec-prefix:=c2.android.aac"
+        }
+      ]
+    }
+  ]
+}

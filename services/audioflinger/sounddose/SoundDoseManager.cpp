@@ -22,14 +22,19 @@
 
 // go/keep-sorted start
 #include "android/media/SoundDoseRecord.h"
-#include <algorithm>
 #include <android-base/stringprintf.h>
+#include <android/binder_ibinder_platform.h>
+#include <audio_utils/Time.h>
 #include <audio_utils/threads.h>
+#include <media/AidlConversionCppNdk.h>
+#include <utils/Log.h>
+// go/keep-sorted end
+
+// go/keep-sorted start
+#include <algorithm>
 #include <cinttypes>
 #include <ctime>
 #include <functional>
-#include <media/AidlConversionCppNdk.h>
-#include <utils/Log.h>
 // go/keep-sorted end
 
 namespace android {
@@ -41,15 +46,6 @@ namespace {
 // Port handle used when CSD is computed on all devices. Should be a different value than
 // AUDIO_PORT_HANDLE_NONE which is associated with a sound dose callback failure
 constexpr audio_port_handle_t CSD_ON_ALL_DEVICES_PORT_HANDLE = -1;
-
-int64_t getMonotonicSecond() {
-    struct timespec now_ts;
-    if (clock_gettime(CLOCK_MONOTONIC, &now_ts) != 0) {
-        ALOGE("%s: cannot get timestamp", __func__);
-        return -1;
-    }
-    return now_ts.tv_sec;
-}
 
 constexpr float kDefaultRs2LowerBound = 80.f;  // dBA
 
@@ -123,6 +119,13 @@ bool SoundDoseManager::setHalSoundDoseInterface(const std::string &module,
         if (mHalSoundDoseCallback == nullptr) {
             mHalSoundDoseCallback =
                 ndk::SharedRefBase::make<HalSoundDoseCallback>(this);
+            // We must cache the binder in mHalSoundDoseCallbackBinder, as the binder object
+            // returned through the NDK call asBinder() is not persistent until transmitted
+            // through binder RPC.
+            mHalSoundDoseCallbackBinder = mHalSoundDoseCallback->asBinder();
+            AIBinder_setMinSchedulerPolicy(
+                    mHalSoundDoseCallbackBinder.get(), SCHED_NORMAL, ANDROID_PRIORITY_AUDIO);
+            AIBinder_setInheritRt(mHalSoundDoseCallbackBinder.get(), true);
         }
         halSoundDoseCallback = mHalSoundDoseCallback;
     }
@@ -666,7 +669,7 @@ void SoundDoseManager::onNewMelValues(const std::vector<float>& mels, size_t off
             return;
         }
 
-        const int64_t timestampSec = getMonotonicSecond();
+        const int64_t timestampSec = systemTime(SYSTEM_TIME_BOOTTIME) / NANOS_PER_SECOND;
 
         if (attenuated) {
             records = mMelAggregator->aggregateAndAddNewMelRecord(audio_utils::MelRecord(
@@ -773,34 +776,58 @@ sp<media::ISoundDose> SoundDoseManager::getSoundDoseInterface(
     return mSoundDose;
 }
 
-std::string SoundDoseManager::dump() const {
+std::string SoundDoseManager::dump(int spaces) const {
     std::string output;
+    std::string prefix(spaces, ' ');
+
     {
         const std::lock_guard _l(mLock);
         if (!mEnabledCsd) {
-            base::StringAppendF(&output, "CSD is disabled");
+            base::StringAppendF(&output, "%sCSD is disabled\n", prefix.c_str());
             return output;
         }
     }
 
-    mMelAggregator->foreachCsd([&output](audio_utils::CsdRecord csdRecord) {
+    mMelAggregator->foreachCsd([&output, &prefix](audio_utils::CsdRecord csdRecord) {
         base::StringAppendF(&output,
-                            "CSD %f with average MEL %f in interval [%" PRId64 ", %" PRId64 "]",
-                            csdRecord.value, csdRecord.averageMel, csdRecord.timestamp,
-                            csdRecord.timestamp + csdRecord.duration);
-        base::StringAppendF(&output, "\n");
+                "%sCSD %f with average MEL %f in interval [%" PRId64 ", %" PRId64 "]\n",
+                prefix.c_str(), csdRecord.value, csdRecord.averageMel,
+                csdRecord.timestamp, csdRecord.timestamp + csdRecord.duration);
     });
 
-    base::StringAppendF(&output, "\nCached Mel Records:\n");
-    mMelAggregator->foreachCachedMel([&output](const audio_utils::MelRecord& melRecord) {
-        base::StringAppendF(&output, "Continuous MELs for portId=%d, ", melRecord.portId);
-        base::StringAppendF(&output, "starting at timestamp %" PRId64 ": ", melRecord.timestamp);
+    base::StringAppendF(&output, "\n%sCached Mel Records:\n", prefix.c_str());
+    mMelAggregator->foreachCachedMel([&output, &prefix](const audio_utils::MelRecord& melRecord) {
+        base::StringAppendF(&output, "%s  Patch PortId: %d  ", prefix.c_str(),
+                            melRecord.portId);
+        base::StringAppendF(&output, "Timestamp: %" PRId64 " (created %s): ",
+                            melRecord.timestamp,
+                            audio_utils::formatSystemTime(melRecord.creationTimeNs).c_str());
 
         for (const auto& mel : melRecord.mels) {
             base::StringAppendF(&output, "%.2f ", mel);
         }
         base::StringAppendF(&output, "\n");
     });
+
+    base::StringAppendF(&output, "\n%sActive Processors:\n", prefix.c_str());
+    {
+        const std::lock_guard _l(mLock);
+        if (mActiveProcessors.empty()) {
+            base::StringAppendF(&output, "%s  None\n", prefix.c_str());
+        } else {
+            for (const auto& [handle, processorWp] : mActiveProcessors) {
+                auto processor = processorWp.promote();
+                if (processor != nullptr) {
+                    base::StringAppendF(&output,
+                            "%s  - Stream IO Handle: %d  Patch PortId: %d\n",
+                            prefix.c_str(), handle, processor->getDeviceId());
+                } else {
+                    base::StringAppendF(&output, "%s  - Stream IO Handle: %d, <empty>\n",
+                            prefix.c_str(), handle);
+                }
+            }
+        }
+    }
 
     return output;
 }

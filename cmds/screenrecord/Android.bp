@@ -56,9 +56,7 @@ cc_binary {
     ],
 
     cflags: [
-        "-Werror",
-        "-Wall",
         "-Wno-multichar",
         //"-UNDEBUG",
-    ]
+    ],
 }

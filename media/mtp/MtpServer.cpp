@@ -35,8 +35,8 @@
 #include "IMtpDatabase.h"
 #include "MtpDescriptors.h"
 #include "MtpDevHandle.h"
-#include "MtpFfsCompatHandle.h"
 #include "MtpFfsHandle.h"
+#include <android_hardware_usb_flags.h>
 #include "MtpObjectInfo.h"
 #include "MtpProperty.h"
 #include "MtpServer.h"
@@ -45,7 +45,25 @@
 #include "android-base/strings.h"
 
 namespace android {
+
+// Event log ID for security vulnerability events.
+// 0x534e4554 is the hexadecimal representation of ASCII 'SNET' (SafetyNet)
 static const int SN_EVENT_LOG_ID = 0x534e4554;
+
+static bool isSafeMtpObjectName(const char* name, const char* bugId) {
+    if (name == nullptr || name[0] == '\0' ||
+        (strcmp(name, ".") == 0) || (strcmp(name, "..") == 0) || (strchr(name, '/') != NULL)) {
+        char errMsg[300];
+
+        snprintf(errMsg, sizeof(errMsg), "Invalid name: %s", name ? name : "");
+        ALOGE("%s (b/%s)", errMsg, bugId);
+        android_errorWriteWithInfoLog(SN_EVENT_LOG_ID, bugId, -1, errMsg,
+                                      strlen(errMsg));
+
+        return false;
+    }
+    return true;
+}
 
 static const MtpOperationCode kSupportedOperationCodes[] = {
     MTP_OPERATION_GET_DEVICE_INFO,
@@ -122,12 +140,15 @@ MtpServer::MtpServer(IMtpDatabase* database, int controlFd, bool ptp,
         mSendObjectFileSize(0),
         mSendObjectModifiedTime(0)
 {
-    bool ffs_ok = access(FFS_MTP_EP0, W_OK) == 0;
-    if (ffs_ok) {
-        bool aio_compat = android::base::GetBoolProperty("sys.usb.ffs.aio_compat", false);
-        mHandle = aio_compat ? new MtpFfsCompatHandle(controlFd) : new MtpFfsHandle(controlFd);
+    bool useFfs = android::hardware::usb::flags::enable_mtp_legacy_dev_handle_removal() ||
+                  access(FFS_MTP_EP0, W_OK) == 0;
+    if (useFfs) {
+        mHandle = new MtpFfsHandle(controlFd);
     } else {
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
         mHandle = new MtpDevHandle();
+#pragma clang diagnostic pop
     }
 }
 
@@ -999,15 +1020,7 @@ MtpResponseCode MtpServer::doSendObjectInfo() {
     if (!parseDateTime(modified, modifiedTime))
         modifiedTime = 0;
 
-    if ((strcmp(name, ".") == 0) || (strcmp(name, "..") == 0) ||
-        (strchr(name, '/') != NULL)) {
-        char errMsg[80];
-
-        snprintf(errMsg, sizeof(errMsg), "Invalid name: %s", (const char *) name);
-        ALOGE("%s (b/130656917)", errMsg);
-        android_errorWriteWithInfoLog(SN_EVENT_LOG_ID, "130656917", -1, errMsg,
-                                      strlen(errMsg));
-
+    if (!isSafeMtpObjectName(name, "130656917")) {
         return MTP_RESPONSE_INVALID_PARAMETER;
     }
     if (path[path.size() - 1] != '/')
@@ -1093,6 +1106,10 @@ MtpResponseCode MtpServer::doMoveObject() {
             return MTP_RESPONSE_INVALID_PARENT_OBJECT;
     }
 
+    if (!isSafeMtpObjectName(info.mName, "496410118")) {
+        return MTP_RESPONSE_INVALID_PARAMETER;
+    }
+
     if (path[path.size() - 1] != '/')
         path.append("/");
     path.append(info.mName);
@@ -1174,6 +1191,10 @@ MtpResponseCode MtpServer::doCopyObject() {
     // check space first
     if ((uint64_t) fileLength > storage->getFreeSpace())
         return MTP_RESPONSE_STORAGE_FULL;
+
+    if (!isSafeMtpObjectName(info.mName, "496410118")) {
+        return MTP_RESPONSE_INVALID_PARAMETER;
+    }
 
     if (path[path.size() - 1] != '/')
         path.append("/");

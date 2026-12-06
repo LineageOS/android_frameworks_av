@@ -97,10 +97,6 @@ cc_defaults {
         "libstagefright_m4vh263enc",
     ],
 
-    cflags: [
-        "-Wall",
-        "-Werror",
-    ],
     fuzz_config: {
         cc: [
             "android-media-fuzzing-reports@google.com",

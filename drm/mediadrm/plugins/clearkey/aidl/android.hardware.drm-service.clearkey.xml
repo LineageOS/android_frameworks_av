@@ -1,7 +1,8 @@
 <manifest version="1.0" type="device">
     <hal format="aidl">
         <name>android.hardware.drm</name>
-        <version>2</version>
+        <version>3</version>
         <fqname>IDrmFactory/clearkey</fqname>
     </hal>
 </manifest>
+

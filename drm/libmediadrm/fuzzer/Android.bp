@@ -52,7 +52,7 @@ cc_fuzz {
         "libdl",
         "libmedia",
         "libmediadrmmetrics_lite",
-        "libmediametrics#1",
+        "libmediametrics",
         "libmediautils",
         "libstagefright_foundation",
         "android.hardware.drm@1.0",

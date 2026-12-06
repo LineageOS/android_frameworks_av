@@ -25,7 +25,10 @@ package {
 
 cc_test {
     name: "IMediaPlayerTest",
-    test_suites: ["device-tests", "mts"],
+    test_suites: [
+        "device-tests",
+        "mts",
+    ],
     gtest: true,
 
     srcs: [
@@ -42,8 +45,4 @@ cc_test {
         "media_permission-aidl-cpp",
     ],
     compile_multilib: "first",
-    cflags: [
-        "-Werror",
-        "-Wall",
-    ],
 }

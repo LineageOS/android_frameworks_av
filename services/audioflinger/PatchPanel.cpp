@@ -144,13 +144,12 @@ static std::string patchToStr(const struct audio_patch& patch, audio_patch_handl
 }
 
 /* Connect a patch between several source and sink ports */
+// Unlocks AudioFlinger_Mutex when calling IAfThreadBase::sendCreateAudioPatchConfigEvent
+// to avoid deadlocks if the thread loop needs to acquire AudioFlinger_Mutex
+// before processing the create patch request.
 status_t PatchPanel::createAudioPatch_l(const struct audio_patch* patch,
                                    audio_patch_handle_t *handle,
                                    bool endpointPatch)
- //unlocks AudioFlinger::mLock when calling IAfThreadBase::sendCreateAudioPatchConfigEvent
- //to avoid deadlocks if the thread loop needs to acquire AudioFlinger::mLock
- //before processing the create patch request.
- NO_THREAD_SAFETY_ANALYSIS
 {
     if (handle == NULL || patch == NULL) {
         return BAD_VALUE;
@@ -176,12 +175,7 @@ status_t PatchPanel::createAudioPatch_l(const struct audio_patch* patch,
             ALOGV("%s() removing patch handle %d", __func__, *handle);
             Patch &removedPatch = iter->second;
             // free resources owned by the removed patch if applicable
-            // 1) if a software patch is present, release the playback and capture threads and
-            // tracks created. This will also release the corresponding audio HAL patches
-            if (removedPatch.isSoftware()) {
-                removedPatch.clearConnections_l(this);
-            }
-            // 2) if the new patch and old patch source or sink are devices from different
+            // If the new patch and old patch source or sink are devices from different
             // hw modules,  clear the audio HAL patches now because they will not be updated
             // by call to create_audio_patch() below which will happen on a different HW module
             if (removedPatch.mHalHandle != AUDIO_PATCH_HANDLE_NONE) {
@@ -215,7 +209,7 @@ status_t PatchPanel::createAudioPatch_l(const struct audio_patch* patch,
                 // Note that no patch leak at hal layer as halHandle is reused.
                 reuseExistingHalPatch = (hwDevice == 0) && patchesHaveSameRoute(*patch, oldPatch);
             }
-            erasePatch(*handle, reuseExistingHalPatch);
+            erasePatch_l(*handle, reuseExistingHalPatch);
         }
     }
 
@@ -369,7 +363,7 @@ status_t PatchPanel::createAudioPatch_l(const struct audio_patch* patch,
                     closeThread = true;
                 }
                 newPatch.mRecord.setThread(thread->asIAfRecordThread().get(), closeThread);
-                status = newPatch.createConnections_l(this);
+                status = newPatch.createConnections_l(sp<IAfPatchPanel>::fromExisting(this));
                 if (status != NO_ERROR) {
                     goto exit;
                 }
@@ -399,7 +393,7 @@ status_t PatchPanel::createAudioPatch_l(const struct audio_patch* patch,
                     // remove stale audio patch with same input as sink if any
                     for (auto& iter : mPatches) {
                         if (iter.second.mAudioPatch.sinks[0].ext.mix.handle == thread->id()) {
-                            erasePatch(iter.first);
+                            erasePatch_l(iter.first);
                             break;
                         }
                     }
@@ -484,7 +478,7 @@ status_t PatchPanel::createAudioPatch_l(const struct audio_patch* patch,
                 newPatch.setThread(thread);
 
                 if (reusedHandle != AUDIO_PATCH_HANDLE_NONE) {
-                    erasePatch(reusedHandle, reuseExistingHalPatch);
+                    erasePatch_l(reusedHandle, reuseExistingHalPatch);
                 }
             }
 
@@ -495,7 +489,7 @@ status_t PatchPanel::createAudioPatch_l(const struct audio_patch* patch,
                 for (auto& iter : mPatches) {
                     if (iter.second.mAudioPatch.sources[0].ext.mix.handle == thread->id() &&
                             !iter.second.mIsEndpointPatch) {
-                        erasePatch(iter.first);
+                        erasePatch_l(iter.first);
                         break;
                     }
                 }
@@ -540,7 +534,7 @@ exit:
         }
         mPatches.insert(std::make_pair(*handle, std::move(newPatch)));
     } else {
-        newPatch.clearConnections_l(this);
+        newPatch.clearConnections_l(sp<IAfPatchPanel>::fromExisting(this));
     }
     return status;
 }
@@ -724,13 +718,11 @@ status_t PatchPanel::Patch::createConnections_l(const sp<IAfPatchPanel>& panel)
     }
 
     // tie playback and record tracks together
-    // In the case of PassthruPatchRecord no I/O activity happens on RecordThread,
-    // everything is driven from PlaybackThread. Thus AudioBufferProvider methods
-    // of PassthruPatchRecord can only be called if the corresponding PatchTrack
-    // is alive. There is no need to hold a reference, and there is no need
-    // to clear it. In fact, since playback stopping is asynchronous, there is
-    // no proper time when clearing could be done.
-    mRecord.setTrackAndPeer(tempRecordTrack, tempPatchTrack, !usePassthruPatchRecord);
+    // PlaybackThread drives buffer consumption by pulling from RecordTrack/PatchRecord.
+    // To prevent strong reference cycles and ensure topological destruction without
+    // Use-After-Free races during asynchronous playback stopping, only the downstream
+    // PatchTrack holds a strong reference to the upstream PatchRecord, forming a DAG.
+    mRecord.setTrackAndPeer(tempRecordTrack, tempPatchTrack, false /*holdReference*/);
     mPlayback.setTrackAndPeer(tempPatchTrack, tempRecordTrack, true /*holdReference*/);
 
     // start capture and playback
@@ -744,15 +736,13 @@ void PatchPanel::Patch::clearConnections_l(const sp<IAfPatchPanel>& panel)
 {
     ALOGV("%s() mRecord.handle %d mPlayback.handle %d",
             __func__, mRecord.handle(), mPlayback.handle());
+    // Stop tracks first before closing connections and releasing endpoint patches.
     mRecord.stopTrack();
     mPlayback.stopTrack();
+    // closeConnections_l() releases endpoint patches via panel->releaseAudioPatch_l()
+    // and tears down tracks, internal threads, and peer proxy references.
     mRecord.closeConnections_l(panel);
     mPlayback.closeConnections_l(panel);
-    // Break PeerProxy sp<> cycle.
-    // Must be called after mRecord.closeConnections_l() to make sure the fast capture
-    // track if any is not active any more.
-    mRecord.clearTrackPeer();
-
 }
 
 status_t PatchPanel::Patch::getLatencyMs(double* latencyMs) const
@@ -842,12 +832,11 @@ String8 PatchPanel::Patch::dump(audio_patch_handle_t myHandle) const
 }
 
 /* Disconnect a patch */
+// Unlocks AudioFlinger_Mutex when calling IAfThreadBase::sendReleaseAudioPatchConfigEvent
+// to avoid deadlocks if the thread loop needs to acquire AudioFlinger_Mutex
+// before processing the release patch request.
 status_t PatchPanel::releaseAudioPatch_l(audio_patch_handle_t handle)
- //unlocks AudioFlinger::mLock when calling IAfThreadBase::sendReleaseAudioPatchConfigEvent
- //to avoid deadlocks if the thread loop needs to acquire AudioFlinger::mLock
- //before processing the release patch request.
- NO_THREAD_SAFETY_ANALYSIS
- {
+{
     ALOGV("%s handle %d", __func__, handle);
     status_t status = NO_ERROR;
     bool doReleasePatch = true;
@@ -856,9 +845,15 @@ status_t PatchPanel::releaseAudioPatch_l(audio_patch_handle_t handle)
     if (iter == mPatches.end()) {
         return BAD_VALUE;
     }
-    Patch &removedPatch = iter->second;
+    // Copy patch, halHandle, isEndpointPatch, and patchStr by value prior to
+    // temporarily dropping the mutex below to protect against iterator/reference
+    // invalidation if mPatches is modified concurrently while the mutex is unlocked.
+    const Patch& removedPatch = iter->second;
     const bool isSwBridge = removedPatch.isSoftware();
-    const struct audio_patch &patch = removedPatch.mAudioPatch;
+    const struct audio_patch patch = removedPatch.mAudioPatch;
+    const audio_patch_handle_t halHandle = removedPatch.mHalHandle;
+    const bool isEndpointPatch = removedPatch.mIsEndpointPatch;
+    const std::string patchStr = patchToStr(patch, handle);
 
     const struct audio_port_config &src = patch.sources[0];
     switch (src.type) {
@@ -870,8 +865,7 @@ status_t PatchPanel::releaseAudioPatch_l(audio_patch_handle_t handle)
                 break;
             }
 
-            if (removedPatch.isSoftware()) {
-                removedPatch.clearConnections_l(this);
+            if (isSwBridge) {
                 break;
             }
 
@@ -887,10 +881,10 @@ status_t PatchPanel::releaseAudioPatch_l(audio_patch_handle_t handle)
                     }
                 }
                 mAfPatchPanelCallback->mutex().unlock();
-                status = thread->sendReleaseAudioPatchConfigEvent(removedPatch.mHalHandle);
+                status = thread->sendReleaseAudioPatchConfigEvent(halHandle);
                 mAfPatchPanelCallback->mutex().lock();
             } else {
-                status = hwDevice->releaseAudioPatch(removedPatch.mHalHandle);
+                status = hwDevice->releaseAudioPatch(halHandle);
             }
         } break;
         case AUDIO_PORT_TYPE_MIX: {
@@ -912,12 +906,12 @@ status_t PatchPanel::releaseAudioPatch_l(audio_patch_handle_t handle)
             // Check whether the removed patch Hal Handle is used in another non-Endpoint patch.
             // Since this is a non-Endpoint patch, the removed patch is not considered (it is
             // removed later from mPatches).
-            if (removedPatch.mIsEndpointPatch) {
+            if (isEndpointPatch) {
                 for (auto& p: mPatches) {
                     if (!p.second.mIsEndpointPatch
-                            && p.second.mHalHandle == removedPatch.mHalHandle) {
+                            && p.second.mHalHandle == halHandle) {
                         ALOGV("%s() Sw Bridge endpoint used existing halHandle=%d, do not release",
-                              __func__,  p.second.mHalHandle);
+                              __func__,  halHandle);
                         doReleasePatch = false;
                         break;
                     }
@@ -925,7 +919,7 @@ status_t PatchPanel::releaseAudioPatch_l(audio_patch_handle_t handle)
             }
             if (doReleasePatch) {
                 mAfPatchPanelCallback->mutex().unlock();
-                status = thread->sendReleaseAudioPatchConfigEvent(removedPatch.mHalHandle);
+                status = thread->sendReleaseAudioPatchConfigEvent(halHandle);
                 mAfPatchPanelCallback->mutex().lock();
             }
         } break;
@@ -933,15 +927,28 @@ status_t PatchPanel::releaseAudioPatch_l(audio_patch_handle_t handle)
             status = BAD_VALUE;
     }
 
-    std::string patchStr = patchToStr(removedPatch.mAudioPatch, handle);
     const bool reuse = !doReleasePatch || isSwBridge;
-    erasePatch(handle, reuse);
+    erasePatch_l(handle, reuse);
     mEvents.log("del %s reused %s", patchStr.c_str(), reuse ? "true" : "false");
     return status;
 }
 
-void PatchPanel::erasePatch(audio_patch_handle_t handle, bool reuseExistingHalPatch) {
-    mPatches.erase(handle);
+void PatchPanel::erasePatch_l(audio_patch_handle_t handle, bool reuseExistingHalPatch) {
+    if (auto iter = mPatches.find(handle); iter != mPatches.end()) {
+        // Move the Patch out of mPatches and erase its entry from the map before invoking
+        // clearConnections_l(). This ensures that the Patch is safely decoupled from mPatches
+        // and avoids iterator and node invalidation: clearConnections_l() triggers
+        // closeConnections_l() on its endpoints, which can recursively call releaseAudioPatch_l()
+        // and erasePatch_l() to remove the underlying endpoint patches, thereby modifying mPatches.
+        Patch patch = std::move(iter->second);
+        mPatches.erase(iter);
+        if (patch.isSoftware()) {
+            // Note: sp<IAfPatchPanel>::fromExisting(this) prevents creating an unmanaged
+            // temporary strong pointer that would decrement the refcount and cause premature
+            // destruction of this PatchPanel instance.
+            patch.clearConnections_l(sp<IAfPatchPanel>::fromExisting(this));
+        }
+    }
     removeSoftwarePatchFromInsertedModules(handle);
     if (!reuseExistingHalPatch) {
         mAfPatchPanelCallback->getPatchCommandThread()->releaseAudioPatch(handle);

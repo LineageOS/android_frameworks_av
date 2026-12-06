@@ -27,6 +27,8 @@ bool isAtLeastU();
 
 bool isAtLeastV();
 
+bool isAtLeast37();
+
 bool isVendorApiOrFirstApiAtLeastT();
 
 /**

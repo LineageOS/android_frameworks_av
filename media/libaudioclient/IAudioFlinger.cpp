@@ -45,7 +45,7 @@ using media::audio::common::FlushFromFrameSupport;
 #define VALUE_OR_RETURN_BINDER(x)                                 \
     ({                                                            \
        auto _tmp = (x);                                           \
-       if (!_tmp.ok()) return Status::fromStatusT(_tmp.error());  \
+       if (!_tmp.has_value()) return Status::fromStatusT(_tmp.error());  \
        std::move(_tmp.value()); \
      })
 

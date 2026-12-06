@@ -1392,7 +1392,8 @@ int main(int argc, char* const argv[]) {
             break;
         case 'd':
         {
-            const PhysicalDisplayId id = android::PhysicalDisplayId::fromValue(atoll(optarg));
+            const PhysicalDisplayId id =
+                    android::PhysicalDisplayId::fromValue(strtoull(optarg, nullptr, 10));
             if (SurfaceComposerClient::getPhysicalDisplayToken(id)) {
                 gPhysicalDisplayId = id;
                 break;

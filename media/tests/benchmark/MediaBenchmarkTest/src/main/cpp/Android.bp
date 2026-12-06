@@ -35,9 +35,4 @@ cc_test_library {
         "libmediabenchmark_decoder",
         "libmediabenchmark_encoder",
     ],
-
-    cflags: [
-        "-Wall",
-        "-Werror",
-    ],
 }
