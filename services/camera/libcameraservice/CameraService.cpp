@@ -5915,6 +5915,11 @@ status_t CameraService::ServiceListener::initialize(bool isProcessLocalTest) {
         ALOGV("ServiceListener add frozen state change callback");
         mFrozenCallback = sp<CameraFrozenStateCallback>::make(this, mListenerPid);
         ret = remoteBinder->addFrozenStateChangeCallback(mFrozenCallback);
+        if (ret == INVALID_OPERATION) {
+            ALOGV("Kernel does not support binder freeze notifications");
+            mFrozenCallback = nullptr;
+            ret = NO_ERROR;
+        }
     }
     return ret;
 }
