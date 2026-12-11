@@ -235,7 +235,10 @@ cc_library {
         "-Wextra",
         "-Werror",
         "-Wno-ignored-qualifiers",
-    ],
+    ] + select(soong_config_variable("camera", "skip_hidl_jpeg_blob_unlock"), {
+        "true": ["-DTARGET_CAMERA_SKIP_HIDL_JPEG_BLOB_UNLOCK"],
+        default: [],
+    }),
 }
 
 cc_library_static {
