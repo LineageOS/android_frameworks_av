@@ -331,7 +331,9 @@ status_t Camera3OutputStream::fixUpHidlJpegBlobHeader(ANativeWindowBuffer* anwBu
             .blobSizeBytes = static_cast<int32_t>(blobSizeBytes)
     };
     memcpy(aidlHeaderStart, &aidlHeader, sizeof(CameraBlob));
+#ifndef TARGET_CAMERA_SKIP_HIDL_JPEG_BLOB_UNLOCK
     graphicBuffer->unlock();
+#endif
     return OK;
 }
 
