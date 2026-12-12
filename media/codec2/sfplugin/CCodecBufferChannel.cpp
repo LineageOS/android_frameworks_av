@@ -1212,6 +1212,7 @@ void CCodecBufferChannel::feedInputBufferIfAvailable() {
         if (now - mLastInputBufferAvailableTs > kPipelinePausedTimeoutMs) {
             ALOGV("long time elapsed since last input available, let's queue a specific work to "
                     "HAL to notify something");
+            mLastInputBufferAvailableTs = now;
             queueDummyWork();
         }
     }
@@ -2489,6 +2490,13 @@ bool CCodecBufferChannel::handleWork(
     bool notifyClient = false;
 
     if (work->result == C2_OK){
+        if ((work->input.flags & C2FrameData::FLAG_DROP_FRAME)
+                && work->input.buffers.empty()
+                && (work->worklets.empty() || !work->worklets.front()
+                    || work->worklets.front()->output.buffers.empty())) {
+            ALOGV("[%s] empty work returned; omitted.", mName);
+            return false; // omitted
+        }
         notifyClient = true;
     } else if (work->result == C2_OMITTED) {
         ALOGV("[%s] empty work returned; omitted.", mName);
