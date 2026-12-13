@@ -1,0 +1,21 @@
+{
+  "comments": [
+    {
+      "unresolved": true,
+      "key": {
+        "uuid": "5ce5e116_b8983292",
+        "filename": "/PATCHSET_LEVEL",
+        "patchSetId": 1
+      },
+      "lineNbr": 0,
+      "author": {
+        "id": 24442
+      },
+      "writtenOn": "2026-12-13T17:49:19Z",
+      "side": 1,
+      "message": "MediaTek doesn\u0027t diverge from AOSP for this behavior; therefore, you should fix your C2 codecs config instead",
+      "revId": "2730e618d66e2773665f50b5e5629ca99f4559e2",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    }
+  ]
+}
