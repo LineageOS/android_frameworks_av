@@ -51,6 +51,24 @@
       "message": "I\u0027ve seen a similar commit authored by someone elsewhere, so pick with proper authorships and if assisted by LLM, mention that as well, coz the commit message just looks like AI afterall",
       "revId": "9cf74f7f792184ef7dae31aae46a9e2eb4b1c626",
       "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    },
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "881be226_b2454185",
+        "filename": "/PATCHSET_LEVEL",
+        "patchSetId": 2
+      },
+      "lineNbr": 0,
+      "author": {
+        "id": 39015
+      },
+      "writtenOn": "2026-12-13T17:15:40Z",
+      "side": 1,
+      "message": "Yeah, used AI to write the commit description (on PS1 I just slapped the logs in without an explanation), added Assisted-by: LLM now.\nI didn\u0027t pick this from anywhere though, couldn\u0027t find any existing fix so I debugged it from duchamp logs. Please link the commit if you have it.",
+      "parentUuid": "60c68ea8_e2d97057",
+      "revId": "9cf74f7f792184ef7dae31aae46a9e2eb4b1c626",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
     }
   ]
 }
