@@ -16,6 +16,24 @@
       "message": "MediaTek doesn\u0027t diverge from AOSP for this behavior; therefore, you should fix your C2 codecs config instead",
       "revId": "2730e618d66e2773665f50b5e5629ca99f4559e2",
       "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    },
+    {
+      "unresolved": true,
+      "key": {
+        "uuid": "49d216c1_bbc36d56",
+        "filename": "/PATCHSET_LEVEL",
+        "patchSetId": 1
+      },
+      "lineNbr": 0,
+      "author": {
+        "id": 38176
+      },
+      "writtenOn": "2026-12-13T21:24:06Z",
+      "side": 1,
+      "message": "Well, I fixed them, but issue is that AOSP itself has two different checks for same feature. They added support for optional \"can-swap-width-height\" in MediaCodecInfo (frameworks/base) since https://android.googlesource.com/platform/frameworks/base/+/1c436bd911373810b2ac14088dd16762daf94191, but MediaCodecList still treats it as unsupported unless value is non-zero",
+      "parentUuid": "5ce5e116_b8983292",
+      "revId": "2730e618d66e2773665f50b5e5629ca99f4559e2",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
     }
   ]
 }
