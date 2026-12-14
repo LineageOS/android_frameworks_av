@@ -16,6 +16,24 @@
       "message": "https://review.lineageos.org/c/LineageOS/android_frameworks_av/+/502750\nThis was the one i was talking about, but seems half-done, fine in that case",
       "revId": "18f4c1d20ad707dbd159744402568d1c4ad770b8",
       "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    },
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "3464b583_32b21a89",
+        "filename": "/PATCHSET_LEVEL",
+        "patchSetId": 3
+      },
+      "lineNbr": 0,
+      "author": {
+        "id": 39015
+      },
+      "writtenOn": "2026-12-14T10:32:46Z",
+      "side": 1,
+      "message": "Yeah, 502750 is just the abandoned A17 cherry-pick of 502514 (https://review.lineageos.org/c/LineageOS/android_frameworks_av/+/502514), which is the commit that introduced this playback freeze on A16 in apps like Instagram and WhatsApp. That\u0027s what this commit fixes (A17 isn\u0027t affected since 502750 was never merged there).",
+      "parentUuid": "fa9a10ba_e4bfa0b3",
+      "revId": "18f4c1d20ad707dbd159744402568d1c4ad770b8",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
     }
   ]
 }
