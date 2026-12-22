@@ -23,13 +23,13 @@
 #include "Converter.h"
 #include "MediaPuller.h"
 #include "RepeaterSource.h"
+#include "include/avc_utils.h"
 #include "WifiDisplaySource.h"
 
 #include <binder/IServiceManager.h>
 #include <cutils/properties.h>
 #include <media/IHDCP.h>
 #include <media/IMediaHTTPService.h>
-#include <media/stagefright/foundation/avc_utils.h>
 #include <media/stagefright/foundation/ABitReader.h>
 #include <media/stagefright/foundation/ABuffer.h>
 #include <media/stagefright/foundation/ADebug.h>
@@ -43,7 +43,6 @@
 #include <media/stagefright/NuMediaExtractor.h>
 #include <media/stagefright/SurfaceMediaSource.h>
 #include <media/stagefright/Utils.h>
-#include <media/IOMX.h>
 
 #include <OMX_IVCommon.h>
 
@@ -748,7 +747,7 @@ void WifiDisplaySource::PlaybackSession::onSinkFeedback(const sp<AMessage> &msg)
 
 status_t WifiDisplaySource::PlaybackSession::setupMediaPacketizer(
         bool enableAudio, bool enableVideo) {
-    mExtractor = new NuMediaExtractor(NuMediaExtractor::EntryPoint::OTHER);
+    mExtractor = new NuMediaExtractor;
 
     status_t err = mExtractor->setDataSource(
             NULL /* httpService */, mMediaPath.c_str());
@@ -1070,11 +1069,8 @@ status_t WifiDisplaySource::PlaybackSession::addVideoSource(
 }
 
 status_t WifiDisplaySource::PlaybackSession::addAudioSource(bool usePCMAudio) {
-    audio_attributes_t attr = AUDIO_ATTRIBUTES_INITIALIZER;
-    attr.source = AUDIO_SOURCE_REMOTE_SUBMIX;
-
     sp<AudioSource> audioSource = new AudioSource(
-            &attr,
+            AUDIO_SOURCE_REMOTE_SUBMIX,
             mOpPackageName,
             48000 /* sampleRate */,
             2 /* channelCount */);
