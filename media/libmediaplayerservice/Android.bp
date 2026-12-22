@@ -23,13 +23,11 @@ filegroup {
     srcs: [
         "ActivityManager.cpp",
         "DeathNotifier.cpp",
-        "HDCP.cpp",
         "MediaPlayerFactory.cpp",
         "MediaPlayerService.cpp",
         "MediaRecorderClient.cpp",
         "MetadataRetrieverClient.cpp",
         "StagefrightMetadataRetriever.cpp",
-        "RemoteDisplay.cpp",
         "StagefrightRecorder.cpp",
         "TestPlayerStub.cpp",
     ],
@@ -78,7 +76,6 @@ cc_defaults {
         "libnetd_client",
         "libpowermanager",
         "libstagefright",
-        "libstagefright_wfd",
         "libstagefright_foundation",
         "libstagefright_httplive",
         "libstagefright_surface_utils",
@@ -124,10 +121,6 @@ cc_library {
 
     export_header_lib_headers: [
         "libmediautils_headers",
-    ],
-
-    include_dirs: [
-        "frameworks/av/media/libstagefright/wifi-display",
     ],
 
     export_include_dirs: [
