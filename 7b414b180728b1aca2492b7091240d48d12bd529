@@ -1,0 +1,21 @@
+{
+  "comments": [
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "a86802b9_c830fb6f",
+        "filename": "/PATCHSET_LEVEL",
+        "patchSetId": 1
+      },
+      "lineNbr": 0,
+      "author": {
+        "id": 13648
+      },
+      "writtenOn": "2026-12-28T18:15:11Z",
+      "side": 1,
+      "message": "I think we can skit this with https://review.lineageos.org/q/topic:%22aml-oss-libamlaudiohal%22. Not sure if any other device needs such change.",
+      "revId": "7b414b180728b1aca2492b7091240d48d12bd529",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    }
+  ]
+}
