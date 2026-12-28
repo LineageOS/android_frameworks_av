@@ -1,0 +1,21 @@
+{
+  "comments": [
+    {
+      "unresolved": true,
+      "key": {
+        "uuid": "64db58f8_a5ffdb37",
+        "filename": "/PATCHSET_LEVEL",
+        "patchSetId": 1
+      },
+      "lineNbr": 0,
+      "author": {
+        "id": 13648
+      },
+      "writtenOn": "2026-12-28T14:11:31Z",
+      "side": 1,
+      "message": "Should not be required with https://review.lineageos.org/q/topic:%22CP4A-wfd%22",
+      "revId": "5ff5155954e052847b3009143878e139e84bc334",
+      "serverId": "1ec6b3db-b2c1-4fa4-84a2-4c7efe89ba71"
+    }
+  ]
+}
