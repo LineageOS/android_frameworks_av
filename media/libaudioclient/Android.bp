@@ -266,8 +266,7 @@ cc_defaults {
 cc_library {
     name: "libaudioclient_aidl_conversion",
     host_supported: true,
-    // Override `vendor_available` inherited via defaults.
-    vendor_available: false,
+    vendor_available: true,
     srcs: ["AidlConversion.cpp"],
     shared_libs: [
         "audioclient-types-aidl-cpp",
@@ -364,6 +363,7 @@ aidl_interface {
     name: "audioclient-types-aidl",
     unstable: true,
     host_supported: true,
+    vendor_available: true,
     double_loadable: true,
     local_include_dir: "aidl",
     srcs: [

@@ -138,7 +138,7 @@ cc_library {
         "libaudio_aidl_conversion_common_cpp-defaults",
         "system_android_media_audio_common_types_cpp_export_shared",
     ],
-    vendor_available: false,
+    vendor_available: true,
     host_supported: true,
 }
 
