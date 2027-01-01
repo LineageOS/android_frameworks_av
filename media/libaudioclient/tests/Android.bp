@@ -209,8 +209,10 @@ cc_test {
 
 cc_test {
     name: "audiosystem_tests",
+    shared_libs: ["audioflinger-aidl-cpp"],
     defaults: ["libaudioclient_gtests_defaults"],
     srcs: [
         "audiosystem_tests.cpp",
+        "render_position_tests.cpp",
     ],
 }

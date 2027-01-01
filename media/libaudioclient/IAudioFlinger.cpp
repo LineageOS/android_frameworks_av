@@ -485,10 +485,10 @@ status_t AudioFlingerClientAdapter::getRenderPosition(uint32_t* halFrames, uint3
     RETURN_STATUS_IF_ERROR(statusTFromBinderStatus(
             mDelegate->getRenderPosition(outputAidl, &aidlRet)));
     if (halFrames != nullptr) {
-        *halFrames = VALUE_OR_RETURN_STATUS(convertIntegral<uint32_t>(aidlRet.halFrames));
+        *halFrames = VALUE_OR_RETURN_STATUS(convertReinterpret<uint32_t>(aidlRet.halFrames));
     }
     if (dspFrames != nullptr) {
-        *dspFrames = VALUE_OR_RETURN_STATUS(convertIntegral<uint32_t>(aidlRet.dspFrames));
+        *dspFrames = VALUE_OR_RETURN_STATUS(convertReinterpret<uint32_t>(aidlRet.dspFrames));
     }
     return OK;
 }
@@ -1142,8 +1142,8 @@ AudioFlingerServerAdapter::getRenderPosition(int32_t output, media::RenderPositi
     uint32_t dspFramesLegacy;
     RETURN_BINDER_IF_ERROR(
             mDelegate->getRenderPosition(&halFramesLegacy, &dspFramesLegacy, outputLegacy));
-    _aidl_return->halFrames = VALUE_OR_RETURN_BINDER(convertIntegral<int32_t>(halFramesLegacy));
-    _aidl_return->dspFrames = VALUE_OR_RETURN_BINDER(convertIntegral<int32_t>(dspFramesLegacy));
+    _aidl_return->halFrames = VALUE_OR_RETURN_BINDER(convertReinterpret<int32_t>(halFramesLegacy));
+    _aidl_return->dspFrames = VALUE_OR_RETURN_BINDER(convertReinterpret<int32_t>(dspFramesLegacy));
     return Status::ok();
 }
 

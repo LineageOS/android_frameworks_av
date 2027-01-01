@@ -17,6 +17,9 @@
 package android.media;
 
 /**
+ * Both fields carry the low 32 bits of unsigned counters. Preserve the sign bit
+ * when converting to and from the legacy uint32_t positions.
+ *
  * @hide
  */
 parcelable RenderPosition {
